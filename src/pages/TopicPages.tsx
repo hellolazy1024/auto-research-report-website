@@ -12,6 +12,7 @@ import ControlPlaneTopic, { ControlPlaneCard } from "./ControlPlaneTopic";
 import AclGraphTopic, { AclGraphTopicCard } from "./AclGraphTopic";
 import { getAclGraphAnalysisStats } from "./aclgraph-analysis";
 import SpecDecTopic, { SpecDecTopicCard } from "./SpecDecTopic";
+import OperatorOptimizationTopic, { OperatorOptimizationTopicCard } from "./OperatorOptimizationTopic";
 import EngineeringTopicWorkbench, { EngineeringTopicCard } from "./EngineeringTopicWorkbench";
 
 export type Entry = {
@@ -76,6 +77,8 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
           <AclGraphTopic />
         ) : topic.id === "speculative-decoding" ? (
           <SpecDecTopic topic={topic} />
+        ) : topic.id === "operator-optimization" ? (
+          <OperatorOptimizationTopic topic={topic} />
         ) : topic.academicPaper && (view !== "report" || !topic.report) ? (
           <TopicAcademicPaper key={topic.academicPaper.version} topic={topic} paper={topic.academicPaper} reportAvailable={index?.schemaVersion === 2 && Boolean(topic.report)} />
         ) : index?.schemaVersion === 2 && topic.report ? (
@@ -113,6 +116,8 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
                 <AclGraphTopicCard key={row.id} />
               ) : row.id === "speculative-decoding" ? (
                 <SpecDecTopicCard key={row.id} topic={row} />
+              ) : row.id === "operator-optimization" ? (
+                <OperatorOptimizationTopicCard key={row.id} topic={row} />
               ) : row.academicPaper ? (
                 <AcademicPaperCard key={row.id} topic={row} paper={row.academicPaper} />
               ) : row.report && index?.schemaVersion === 2 ? (

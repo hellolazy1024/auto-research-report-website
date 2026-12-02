@@ -45,6 +45,36 @@ describe("technical topic directory", () => {
     expect(card).toContain('class="topic-directory-evidence"');
   });
 
+  it("appends operator optimization after the existing topics", () => {
+    const cards = renderDirectory(index.topics);
+    const expectedPaths = [
+      "/topics/aclgraph",
+      "/topics/speculative-decoding",
+      "/topics/distributed-inference-control-plane",
+      "/topics/operator-optimization",
+    ];
+    const positions = expectedPaths.map(path => cards.findIndex(card => card.includes(`href="${path}"`)));
+    expect(positions[0]).toBeGreaterThanOrEqual(0);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(positions.at(-1)).toBe(cards.length - 1);
+    expect(cards.at(-1)).toContain('href="/topics/operator-optimization?view=analysis"');
+  });
+
+  it.each([
+    ["", "大模型推理为什么需要优化算子？"],
+    ["?view=analysis&problem=shared-prefix-hbm-reads", "共享前缀 KV 如何在算子内减少重复读取？"],
+  ])("opens the operator optimization route with %s", (search, heading) => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={[`/topics/operator-optimization${search}`]}>
+        <Routes><Route path="/topics/:topicId" element={<TopicPages index={index} />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(html).toContain("<h1>算子优化</h1>");
+    expect(html).toContain(heading);
+    expect(html).toContain('href="/topics"');
+    if (search) expect(html).toContain('id="problem-shared-prefix-hbm-reads"');
+  });
+
   it("keeps the date, question and reading link for a generic dynamic report", () => {
     const [card] = renderDirectory([{ ...acl, id: "dynamic-review", academicPaper: undefined }]);
     expect(card).toContain(acl.report!.title);

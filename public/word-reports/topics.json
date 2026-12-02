@@ -7016,6 +7016,23 @@
         "days": 2,
         "prs": 3
       }
+    },
+    {
+      "id": "operator-optimization",
+      "title": "算子优化",
+      "description": "梳理大模型推理中的算子数据搬运、片上复用与融合，关注性能收益和适用条件。",
+      "entries": [],
+      "labels": {},
+      "counts": {
+        "total": 0,
+        "byRepository": {}
+      },
+      "coverage": {
+        "firstDay": "",
+        "lastDay": "",
+        "days": 0,
+        "prs": 0
+      }
     }
   ]
 }
