@@ -1,12 +1,29 @@
 """Explicit configuration for the same-origin private research service."""
 
+import json
 import os
-from dataclasses import dataclass
+import re
+import unicodedata
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .agent_runtime.answer_llm import AnswerLLMConfig
 from .archive_contract import ARTIFACT_DIRECTORY, ONLINE_REPORT_DAYS
 from .engine_protocol import EngineConfig
+from .retrieval.systemone_client import (
+    DEFAULT_SYSTEMONE_ENDPOINT,
+    SystemOneConfig,
+    SystemOneError,
+)
+from .retrieval.transport_security import (
+    SecretValue,
+    bounded_integer,
+    flag,
+    positive_seconds,
+    validate_endpoint,
+)
+from .runner import read_private_file
 
 
 def absolute_path(value, label):
@@ -31,6 +48,243 @@ def integer(value, label, minimum, maximum):
 
 
 @dataclass(frozen=True)
+class AgentConfig:
+    enabled: bool = True
+    heartbeat_seconds: float = 15.0
+    disconnect_grace_seconds: float = 15.0
+    outbox_poll_interval_seconds: float = 2.0
+    outbox_max_retries: int = 5
+    tree_cache_max_bytes: int = 512 * 1024 * 1024
+    tree_cache_max_entries: int = 64
+    seed_default_quotas: bool = True
+
+    def __post_init__(self):
+        for name in ("enabled", "seed_default_quotas"):
+            if type(getattr(self, name)) is not bool:
+                raise ValueError("invalid agent flag")
+        for name in (
+            "heartbeat_seconds",
+            "disconnect_grace_seconds",
+            "outbox_poll_interval_seconds",
+        ):
+            object.__setattr__(self, name, positive_seconds(getattr(self, name)))
+        for name, lo, hi in (
+            ("outbox_max_retries", 1, 100),
+            ("tree_cache_max_bytes", 1024, 512 * 1024 * 1024),
+            ("tree_cache_max_entries", 1, 10000),
+        ):
+            object.__setattr__(self, name, bounded_integer(getattr(self, name), lo, hi))
+
+
+@dataclass(frozen=True)
+class SystemOneSettings:
+    api_key: SecretValue | str = field(default="", repr=False)
+    endpoint: str = field(default=DEFAULT_SYSTEMONE_ENDPOINT, repr=False)
+    model: str = field(default="jev-1.14", repr=False)
+    proxy: str | None = field(default=None, repr=False)
+    timeout_seconds: float = 20.0
+    strict_zdr: bool = True
+    enabled: bool = True
+
+    def __post_init__(self):
+        if type(self.enabled) is not bool:
+            raise ValueError("invalid SystemOne flag")
+        key = self.api_key if isinstance(self.api_key, SecretValue) else SecretValue(self.api_key)
+        if key and (len(key.value) > 8192 or any(not 33 <= ord(c) <= 126 for c in key.value)):
+            raise ValueError("invalid SystemOne credential")
+        object.__setattr__(self, "api_key", key)
+        object.__setattr__(self, "timeout_seconds", positive_seconds(self.timeout_seconds))
+        try:
+            self.client_config()
+        except SystemOneError:
+            raise ValueError("invalid SystemOne configuration") from None
+
+    @property
+    def configured(self):
+        return self.enabled and bool(self.api_key)
+
+    def client_config(self):
+        return SystemOneConfig(
+            endpoint=self.endpoint,
+            model=self.model,
+            proxy=self.proxy,
+            timeout=self.timeout_seconds,
+            total_timeout=self.timeout_seconds,
+            strict_zdr=self.strict_zdr,
+            allow_non_zdr_models=not self.strict_zdr,
+        )
+
+
+def read_notes_secrets(path):
+    try:
+        return parse_notes_secrets(read_private_file(path, max_bytes=262_144).decode("utf-8"))
+    except (ValueError, UnicodeError):
+        raise ValueError("invalid private notes secret file") from None
+
+
+def parse_notes_secrets(value):
+    # Track 3 EnvOrFileIntegrationSecretResolver._parse contract, with a flat
+    # return shape for the pre-merge resolver. Never include credentials in errors.
+    def identifier(item):
+        return (
+            isinstance(item, str)
+            and 0 < len(item) <= 200
+            and not any(c.isspace() or unicodedata.category(c).startswith("C") for c in item)
+        )
+
+    def pairs(items):
+        result = {}
+        for key, child in items:
+            if key in result:
+                raise ValueError
+            result[key] = child
+        return result
+
+    def invalid_constant(_):
+        raise ValueError
+
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        data = json.loads(value, object_pairs_hook=pairs, parse_constant=invalid_constant)
+        if not isinstance(data, dict):
+            raise ValueError
+        if "integrations" in data:
+            if set(data) != {"integrations"}:
+                raise ValueError
+            data = data["integrations"]
+        if not isinstance(data, dict):
+            raise ValueError
+        normalized = {}
+        for integration, entry in data.items():
+            if not identifier(integration) or not isinstance(entry, dict) or not entry:
+                raise ValueError
+            structured = "keys" in entry
+            if structured and (
+                not entry.keys() <= {"keys", "active_key_id"} or not isinstance(entry["keys"], dict)
+            ):
+                raise ValueError
+            keys = entry["keys"] if structured else entry
+            for key, secret in keys.items():
+                if (
+                    not identifier(key)
+                    or not isinstance(secret, str)
+                    or len(secret.encode("utf-8")) < 16
+                ):
+                    raise ValueError
+            if structured and "active_key_id" in entry and not identifier(entry["active_key_id"]):
+                raise ValueError
+            normalized[integration] = keys
+        return normalized
+    except (ValueError, TypeError, RecursionError, UnicodeError):
+        raise ValueError("invalid notes secret configuration") from None
+
+
+@dataclass(frozen=True)
+class NotesConfig:
+    secret_file: Path | str | None = field(default=None, repr=False)
+    hmac_secrets: SecretValue | str = field(default="", repr=False)
+    pull_enabled: bool = False
+    pull_providers_json: str | None = field(default=None, repr=False)
+    pull_base_url: str | None = field(default=None, repr=False)
+    pull_source_app: str | None = field(default=None, repr=False)
+    pull_interval_seconds: float = 300.0
+    pull_timeout_seconds: float = 15.0
+    pull_batch_limit: int = 100
+    pull_key_id: str | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if type(self.pull_enabled) is not bool:
+            raise ValueError("invalid notes pull flag")
+        secret = (
+            self.hmac_secrets
+            if isinstance(self.hmac_secrets, SecretValue)
+            else SecretValue(self.hmac_secrets)
+        )
+        object.__setattr__(self, "hmac_secrets", secret)
+        if secret:
+            parse_notes_secrets(secret.value)
+        if self.secret_file is not None:
+            read_notes_secrets(self.secret_file)
+            object.__setattr__(self, "secret_file", Path(self.secret_file))
+        if self.pull_base_url is not None:
+            validate_endpoint(self.pull_base_url)
+        if self.pull_providers_json is not None:
+            try:
+                if (
+                    not isinstance(self.pull_providers_json, str)
+                    or len(self.pull_providers_json) > 8192
+                ):
+                    raise ValueError
+                json.loads(self.pull_providers_json)
+            except (ValueError, TypeError, RecursionError):
+                raise ValueError("invalid notes pull provider configuration") from None
+        for name in ("pull_source_app", "pull_key_id"):
+            value = getattr(self, name)
+            if value is not None and (
+                not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", value)
+            ):
+                raise ValueError("invalid notes pull identity")
+        for name in ("pull_interval_seconds", "pull_timeout_seconds"):
+            object.__setattr__(self, name, positive_seconds(getattr(self, name)))
+        object.__setattr__(self, "pull_batch_limit", bounded_integer(self.pull_batch_limit, 1, 100))
+        if self.pull_timeout_seconds > 120.0:
+            raise ValueError("invalid notes pull timeout")
+        if self.pull_enabled and not (
+            self.configured
+            and (
+                self.pull_providers_json
+                or self.pull_base_url
+                and self.pull_source_app
+                and self.pull_key_id
+            )
+        ):
+            raise ValueError("notes pull requires endpoint, source, key and secret configuration")
+
+    @property
+    def configured(self):
+        return bool(self.secret_file or self.hmac_secrets)
+
+
+@dataclass(frozen=True)
+class ColdRetentionConfig:
+    enabled: bool = True
+    interval_seconds: float = 3600.0
+    inactive_days: int = 180
+    max_owners_per_tick: int = 64
+
+    def __post_init__(self):
+        if type(self.enabled) is not bool:
+            raise ValueError("invalid cold retention flag")
+        object.__setattr__(self, "interval_seconds", positive_seconds(self.interval_seconds))
+        object.__setattr__(self, "inactive_days", bounded_integer(self.inactive_days, 1, 3650))
+        object.__setattr__(
+            self, "max_owners_per_tick", bounded_integer(self.max_owners_per_tick, 1, 10000)
+        )
+
+
+def _section(env, cls, prefix, *, flags=(), numbers=(), integers=(), aliases=None, names=None):
+    values = {}
+    for item in cls.__dataclass_fields__.values():
+        if names is not None and item.name not in names:
+            continue
+        key = (aliases or {}).get(item.name, prefix + item.name.upper())
+        if key not in env:
+            continue
+        value = env[key]
+        if item.name in flags:
+            value = flag(value)
+        elif item.name in numbers:
+            value = positive_seconds(value)
+        elif item.name in integers:
+            value = bounded_integer(value, 0, 2**63 - 1)
+        elif value == "" and item.default is None:
+            value = None
+        values[item.name] = value
+    return cls(**values)
+
+
+@dataclass(frozen=True)
 class WorkbenchConfig:
     origin: str
     data_dir: Path
@@ -46,8 +300,16 @@ class WorkbenchConfig:
     engine: EngineConfig | None = None
     artifact_root: Path | None = None
     reports_dir: Path | None = None
+    research_strict_artifact_verification: bool = False
+    agent: AgentConfig = field(default_factory=AgentConfig)
+    systemone: SystemOneSettings = field(default_factory=SystemOneSettings)
+    answer_llm: AnswerLLMConfig = field(default_factory=AnswerLLMConfig)
+    notes: NotesConfig = field(default_factory=NotesConfig)
+    cold_retention: ColdRetentionConfig = field(default_factory=ColdRetentionConfig)
 
     def __post_init__(self):
+        if type(self.research_strict_artifact_verification) is not bool:
+            raise ValueError("invalid artifact verification policy")
         parsed = urlsplit(self.origin)
         try:
             parsed.port
@@ -125,6 +387,11 @@ class WorkbenchConfig:
     @classmethod
     def from_env(cls, environment=None):
         env = os.environ if environment is None else environment
+        systemone_key = env.get("WORKBENCH_SYSTEMONE_API_KEY") or (
+            env.get("OPENCODE_GO_API_KEY", "")
+            if env.get("WORKBENCH_SYSTEMONE_ENABLED") != "0"
+            else ""
+        )
         flags = {}
         for key in ("WORKBENCH_ALLOW_LOOPBACK_HTTP", "WORKBENCH_MAINTENANCE"):
             value = env.get(key, "0")
@@ -132,6 +399,60 @@ class WorkbenchConfig:
                 raise ValueError(f"{key} must be 0 or 1")
             flags[key] = value == "1"
         return cls(
+            agent=_section(
+                env, AgentConfig, "WORKBENCH_AGENT_", flags=("enabled", "seed_default_quotas")
+            ),
+            systemone=_section(
+                dict(
+                    env,
+                    WORKBENCH_SYSTEMONE_API_KEY=systemone_key,
+                    WORKBENCH_SYSTEMONE_ENABLED=env.get(
+                        "WORKBENCH_SYSTEMONE_ENABLED", "1" if systemone_key else "0"
+                    ),
+                ),
+                SystemOneSettings,
+                "WORKBENCH_SYSTEMONE_",
+                flags=("strict_zdr", "enabled"),
+            ),
+            answer_llm=_section(
+                dict(
+                    env,
+                    WORKBENCH_ANSWER_LLM_API_KEY=env.get("WORKBENCH_ANSWER_LLM_API_KEY")
+                    or env.get("OPENCODE_GO_API_KEY", ""),
+                ),
+                AnswerLLMConfig,
+                "WORKBENCH_ANSWER_LLM_",
+                flags=("strict_zdr", "allow_private_http"),
+                names=(
+                    "api_key",
+                    "base_url",
+                    "model",
+                    "proxy",
+                    "timeout_s",
+                    "max_tokens",
+                    "strict_zdr",
+                    "allow_private_http",
+                ),
+                aliases={"timeout_s": "WORKBENCH_ANSWER_LLM_TIMEOUT_SECONDS"},
+            ),
+            notes=_section(
+                dict(
+                    env,
+                    WORKBENCH_NOTES_SECRET_FILE=env.get("WORKBENCH_NOTES_SECRETS_FILE")
+                    or env.get("WORKBENCH_NOTES_SECRET_FILE", ""),
+                    WORKBENCH_NOTES_HMAC_SECRETS=env.get("WORKBENCH_NOTES_SECRETS_JSON")
+                    or env.get("WORKBENCH_NOTES_HMAC_SECRETS", ""),
+                ),
+                NotesConfig,
+                "WORKBENCH_NOTES_",
+                flags=("pull_enabled",),
+            ),
+            cold_retention=_section(
+                env, ColdRetentionConfig, "WORKBENCH_COLD_RETENTION_", flags=("enabled",)
+            ),
+            research_strict_artifact_verification=flag(
+                env.get("WORKBENCH_RESEARCH_STRICT_ARTIFACT_VERIFICATION", "0")
+            ),
             origin=env.get("WORKBENCH_ORIGIN", ""),
             engine=EngineConfig.from_env(env),
             data_dir=env.get("WORKBENCH_DATA_DIR", ""),

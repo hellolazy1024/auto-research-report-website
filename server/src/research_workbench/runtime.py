@@ -11,13 +11,19 @@ def open_private_directory(directory: Path, *, create=False):
     if ".." in directory.parts:
         raise ValueError("parent traversal is not allowed")
     directory = directory.absolute()
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    descriptor = os.open(directory.anchor, flags)
+    ancestor_flags = (
+        getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    )
+    leaf_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    descriptor = os.open(
+        directory.anchor, ancestor_flags if len(directory.parts) > 1 else leaf_flags
+    )
     try:
-        for component in directory.parts[1:]:
+        for index, component in enumerate(directory.parts[1:]):
             metadata = os.fstat(descriptor)
             if metadata.st_mode & stat.S_IWOTH and not metadata.st_mode & stat.S_ISVTX:
                 raise ValueError("unsafe world-writable ancestor directory")
+            flags = leaf_flags if index == len(directory.parts) - 2 else ancestor_flags
             try:
                 child = os.open(component, flags, dir_fd=descriptor)
             except FileNotFoundError:

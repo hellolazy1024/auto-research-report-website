@@ -38,7 +38,6 @@ describe("command search loaded topics and fallback", () => {
     expect(html).toContain("ACL Graph · 导引");
     expect(html).toContain("ACL Graph · 专题剖析");
     expect(html).toContain("分布式推理控制面");
-    expect(html).not.toContain("/topics/kv-cache");
     for (const text of stale) expect(html).not.toContain(text);
     const results = computeCommandSearchResults({ ...inputs, topics: mode === "loaded" ? topics : undefined });
     expect(results.find(row => row.title === "ACL Graph · 导引")?.to).toBe("/topics/aclgraph");
@@ -78,9 +77,6 @@ describe("pure command search query filtering", () => {
     const results = computeCommandSearchResults({ ...inputs, topics: source, query: "  ACLGRAPH  ", category: "topic" });
     expect(results.length).toBeGreaterThanOrEqual(2);
     expect(results.every(row => row.to.startsWith("/topics/aclgraph"))).toBe(true);
-    expect(results.some(row => /kv-cache|speculative-decoding/.test(row.to))).toBe(false);
-    const kv = computeCommandSearchResults({ ...inputs, topics: source, query: "kv", category: "topic" });
-    expect(kv.some(row => row.to.startsWith("/topics/kv-cache"))).toBe(false);
     const spec = computeCommandSearchResults({ ...inputs, topics: source, query: "speculative", category: "topic" });
     expect(spec.find(row => row.id === "topic-speculative-decoding")?.to).toBe("/topics/speculative-decoding");
   });

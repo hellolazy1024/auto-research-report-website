@@ -381,8 +381,15 @@ export async function verifyPublic(rootDir) {
   const index = JSON.parse(await readFile(path.join(rootDir,"index.json"),"utf8"));
   check(index.schemaVersion === 1 && Array.isArray(index.snapshots), "Invalid index");
   check(index.snapshots.some(s => s.snapshotId === index.currentSnapshotId && !s.withdrawn), "Invalid current snapshot");
+  const identities=new Set(index.snapshots.map(s=>s.snapshotId));
+  check(identities.size===index.snapshots.length,"Duplicate snapshot identity");
   for (const s of index.snapshots) {
     check(/^[a-f0-9]{64}$/.test(s.snapshotId), "Unsafe snapshot identity");
+    check(s.aliases===undefined||Array.isArray(s.aliases),"Invalid snapshot aliases");
+    for(const alias of s.aliases||[]){
+      check(typeof alias==="string"&&/^[a-f0-9]{64}$/.test(alias)&&!identities.has(alias),"Invalid or duplicate snapshot alias");
+      identities.add(alias);
+    }
     if (s.withdrawn) { check(s.bundlePath == null, "Withdrawn history must not link original"); continue; }
     check(s.bundlePath === "versions/" + s.snapshotId + "/bundle.json", "Unsafe bundle path");
     const bytes = await readFile(path.join(rootDir,s.bundlePath));

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="610" viewBox="0 0 1080 610" role="img" aria-labelledby="title desc">
+<title id="title">同一请求在不同观测点上的计时边界</title><desc id="desc">教学例子中客户端排队200毫秒，发送至收到首token420毫秒，服务端排队300毫秒，调度至首token生成80毫秒。全部时间为虚构示意。</desc>
+<rect width="1080" height="610" rx="20" fill="#f8fafc"/>
+<g font-family="Microsoft YaHei,Segoe UI,sans-serif" fill="#0f172a">
+<text x="42" y="48" font-size="27" font-weight="700">“首 token 慢”需要先说清从哪里开始计时</text>
+<text x="42" y="79" font-size="17" fill="#b45309">教学示例：全部数值为虚构，不是论文或真实服务测试结果。</text>
+<g stroke="#cbd5e1" stroke-dasharray="4 5"><path d="M80 120V350M260 120V350M278 120V350M548 120V350M620 120V350M638 120V350M980 120V350"/></g>
+<path d="M80 125H980" stroke="#64748b" stroke-width="2"/>
+<g font-size="15" text-anchor="middle"><text x="80" y="113">0</text><text x="260" y="113">200</text><text x="548" y="113">520</text><text x="638" y="113">620</text><text x="980" y="113">1000 ms</text></g>
+<rect x="80" y="157" width="180" height="42" rx="7" fill="#fde68a"/><text x="170" y="184" text-anchor="middle" font-size="16">客户端排队 200</text>
+<rect x="278" y="215" width="270" height="42" rx="7" fill="#bfdbfe"/><text x="413" y="242" text-anchor="middle" font-size="16">服务端调度排队 300</text>
+<rect x="548" y="273" width="72" height="42" rx="7" fill="#86efac"/>
+<text x="640" y="299" font-size="16">调度 → 首 token 生成 80</text>
+<g font-size="15" fill="#475569"><text x="260" y="348">↑ 发出请求</text><text x="638" y="373">↑ 收到首 token</text><text x="855" y="348">收到最终输出 ↑</text></g>
+<path d="M260 407V397H638V407" stroke="#2563eb" stroke-width="3" fill="none"/><text x="449" y="435" text-anchor="middle" font-size="19" fill="#1d4ed8">客户端 TTFT = 620 − 200 = 420 ms</text>
+<path d="M80 470V460H980V470" stroke="#b45309" stroke-width="3" fill="none"/><text x="530" y="499" text-anchor="middle" font-size="19" fill="#92400e">含客户端排队的端到端延迟 = 1000 ms</text>
+<text x="42" y="546" font-size="17">客户端 E2EL = 800 ms；客户端首 token 前等待 = 200 + 420 = 620 ms。</text>
+<text x="42" y="578" font-size="16" fill="#475569">420 = 300 + 80 + 40；剩余 40 ms 为本例设定的输入与传输开销，不是纯网络时延。</text>
+</g></svg>

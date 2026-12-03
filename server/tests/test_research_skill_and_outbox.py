@@ -447,6 +447,13 @@ def assert_report_purged(env, report_id):
     assert env.kb.verify_fts_integrity(OWNER)
 
 
+def raw_rows(path, sql, args=()):
+    """Observe SQLite isolation without invoking a public recovery/replay gate."""
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute(sql, args)]
+
+
 def test_public_factories_exported_from_package_and_api():
     for module in (agent_skills, skills_api):
         assert module.ResearchSkillBridge is ResearchSkillBridge
@@ -589,14 +596,23 @@ def test_archive_delete_tombstone_purge_and_outbox_are_atomic_and_idempotent(env
             "SELECT 1 FROM wb_research_tombstones WHERE object_id=?", (identity,)
         ).fetchone()
         assert db.execute(
-            "SELECT 1 FROM wb_artifact_operations WHERE kind='purge' AND report_id=?", (identity,)
+            "SELECT 1 FROM wb_artifact_operations WHERE kind='purge' AND report_id=?",
+            (identity,),
         ).fetchone()
         assert db.execute(
-            "SELECT 1 FROM wb_agent_outbox WHERE kind='source_deleted' AND source_id=?", (identity,)
+            "SELECT 1 FROM wb_agent_outbox WHERE kind='source_deleted' AND source_id=?",
+            (identity,),
         ).fetchone()
-        assert env.rows("SELECT * FROM wb_research_tombstones WHERE object_id=?", (identity,)) == []
-        assert env.rows("SELECT * FROM wb_artifact_operations WHERE kind='purge'") == []
-        assert env.rows("SELECT * FROM wb_agent_outbox WHERE kind='source_deleted'") == []
+        assert (
+            raw_rows(
+                env.path,
+                "SELECT * FROM wb_research_tombstones WHERE object_id=?",
+                (identity,),
+            )
+            == []
+        )
+        assert raw_rows(env.path, "SELECT * FROM wb_artifact_operations WHERE kind='purge'") == []
+        assert raw_rows(env.path, "SELECT * FROM wb_agent_outbox WHERE kind='source_deleted'") == []
         observations.append(True)
 
     with monkeypatch.context() as patch:
@@ -605,12 +621,16 @@ def test_archive_delete_tombstone_purge_and_outbox_are_atomic_and_idempotent(env
     assert observations == [True]
     with env.control.transaction() as db:
         db.execute(
-            "UPDATE wb_agent_meta SET kb_generation=kb_generation+7 WHERE owner_user_id=?", (OWNER,)
+            "UPDATE wb_agent_meta SET kb_generation=kb_generation+7 WHERE owner_user_id=?",
+            (OWNER,),
         )
-    assert env.research.delete_archive(OWNER, identity) == deleted
+    assert env.research.delete_archive(OWNER, identity) == {**deleted, "deleteState": "complete"}
     event = env.rows("SELECT * FROM wb_agent_outbox WHERE kind='source_deleted'")
     assert len(event) == 1 and event[0]["kb_generation"] == 1
-    assert env.research.process_artifact_operations()["completed"] == 1
+    assert env.research.process_artifact_operations()["completed"] == 0
+    assert env.rows("SELECT state FROM wb_artifact_operations WHERE kind='purge'") == [
+        {"state": "complete"}
+    ]
     assert env.research.delete_archive(OWNER, identity)["operationId"] == deleted["operationId"]
     assert len(env.rows("SELECT * FROM wb_agent_outbox WHERE kind='source_deleted'")) == 1
 
@@ -1487,7 +1507,10 @@ def test_control_delete_during_private_commit_is_purged_by_postcommit_recheck(en
     identity = env.publish().job["id"]
     worker = env.worker()
     publishing, resume = Event(), Event()
-    original_nodes, original_purge = worker._publish_nodes, worker_module.purge_deleted_report
+    original_nodes, original_purge = (
+        worker._publish_nodes,
+        worker_module.purge_deleted_report,
+    )
     observed = []
 
     def pause_inside_private_transaction(db, *args, **kwargs):
@@ -1498,7 +1521,14 @@ def test_control_delete_during_private_commit_is_purged_by_postcommit_recheck(en
         return count
 
     def observe_purge(*args, **kwargs):
-        observed.append(len(env.private_rows("SELECT * FROM kb_nodes")))
+        observed.append(
+            len(
+                raw_rows(
+                    env.root / "private-agents" / OWNER / "agent_kb.sqlite3",
+                    "SELECT * FROM kb_nodes",
+                )
+            )
+        )
         return original_purge(*args, **kwargs)
 
     monkeypatch.setattr(worker, "_publish_nodes", pause_inside_private_transaction)
@@ -1531,7 +1561,10 @@ def test_late_report_ready_after_source_deleted_cannot_resurrect(env):
     env.research.delete_archive(OWNER, identity)
     assert env.worker().run_once()["acked"] == 1
     assert_report_purged(env, identity)
-    assert env.research.process_artifact_operations()["completed"] == 1
+    assert env.research.process_artifact_operations()["completed"] == 0
+    assert env.rows("SELECT state FROM wb_artifact_operations WHERE kind='purge'") == [
+        {"state": "complete"}
+    ]
     assert env.rows("SELECT * FROM wb_research_reports WHERE report_id=?", (identity,)) == []
     env.event(identity, "report_ready", event_key="late-report-after-delete")
     result = env.worker().run_once()
@@ -1827,7 +1860,9 @@ def test_notes_internalization_respects_active_notes_cutoff_and_retains_user_mar
     assert env.kb.verify_fts_integrity(OWNER)
 
 
-def test_account_deleted_purges_existing_private_kb_and_blocks_late_internalization(env):
+def test_account_deleted_purges_existing_private_kb_and_blocks_late_internalization(
+    env,
+):
     identity = env.publish().job["id"]
     worker = env.worker()
     assert worker.run_once()["acked"] == 1
@@ -1839,7 +1874,11 @@ def test_account_deleted_purges_existing_private_kb_and_blocks_late_internalizat
     assert worker.internalize_notes(OWNER) > 0
     env.event(OWNER, "account_deleted", source_type="account")
     result = worker.run_once()
-    assert result["acked"] == 1 and result["failed"] == 0
+    assert result["acked"] == 2 and result["failed"] == 0
+    assert {row["kind"] for row in result["results"]} == {
+        "account_deleted",
+        "source_deleted",
+    }
     for table in (
         "kb_nodes",
         "highlight_notes",
@@ -1856,7 +1895,13 @@ def test_account_deleted_purges_existing_private_kb_and_blocks_late_internalizat
         "SELECT permanently_blocked FROM kb_tombstones WHERE source_type='account' AND source_id=?",
         (OWNER,),
     ) == [{"permanently_blocked": 1}]
-    for term in (EXCERPT, HIGHLIGHT, NOTE, "zzaccountmemoryprivate", "zzaccountsessionprivate"):
+    for term in (
+        EXCERPT,
+        HIGHLIGHT,
+        NOTE,
+        "zzaccountmemoryprivate",
+        "zzaccountsessionprivate",
+    ):
         assert fts_count(env, term) == 0 and not shadow_contains(env, term)
     assert worker.internalize_session(OWNER, env.session) == 0
     assert worker.internalize_notes(OWNER) == 0
@@ -2289,8 +2334,15 @@ def test_expired_catalog_purge_preserves_user_content_and_explicit_delete_streng
     env.clock[0] = NOW + ONLINE_REPORT_SECONDS
     with env.research._connection(write=True) as db:
         env.research._journal_fact(db, "report", identity, OWNER, env.study["id"], "expired")
-    assert env.research.process_artifact_operations()["completed"] == 1
-    assert env.rows("SELECT * FROM wb_research_reports") == []
+    assert env.research.process_artifact_operations()["completed"] == 0
+    assert env.rows("SELECT state FROM wb_artifact_operations WHERE kind='purge'") == [
+        {"state": "complete"}
+    ]
+    assert env.rows(
+        "SELECT content_state,archive_state,delete_requested_at FROM wb_research_reports"
+    ) == [
+        {"content_state": "unavailable", "archive_state": "archived", "delete_requested_at": None}
+    ]
     env.event(identity, "report_ready")
     assert worker.run_once()["acked"] == 2
     assert env.private_rows("SELECT state FROM kb_sources WHERE source_id=?", (identity,)) == [
@@ -2960,15 +3012,22 @@ def test_expired_journal_replay_and_catalog_purge_cold_archive_without_injected_
     with pytest.raises(RuntimeError), env.research._connection(write=True) as db:
         env.research._journal_fact(db, "report", identity, OWNER, env.study["id"], "expired")
         raise RuntimeError("controlled crash before catalog commit")
-    assert env.rows("SELECT * FROM wb_research_tombstones") == []
-    assert env.rows("SELECT * FROM wb_agent_outbox WHERE kind='source_expired'") == []
+    assert raw_rows(env.path, "SELECT * FROM wb_research_tombstones") == []
+    assert raw_rows(env.path, "SELECT * FROM wb_agent_outbox WHERE kind='source_expired'") == []
     env.research.replay_deletions()
     event_key = f"source_expired:report:{identity}"
     assert env.rows(
         "SELECT event_key,source_version,state FROM wb_agent_outbox WHERE kind='source_expired'"
     ) == [{"event_key": event_key, "source_version": 7, "state": "pending"}]
-    assert env.research.process_artifact_operations()["completed"] == 1
-    assert env.rows("SELECT * FROM wb_research_reports") == []
+    assert env.research.process_artifact_operations()["completed"] == 0
+    assert env.rows("SELECT state FROM wb_artifact_operations WHERE kind='purge'") == [
+        {"state": "complete"}
+    ]
+    assert env.rows(
+        "SELECT content_state,archive_state,delete_requested_at FROM wb_research_reports"
+    ) == [
+        {"content_state": "unavailable", "archive_state": "archived", "delete_requested_at": None}
+    ]
     assert env.private_rows("SELECT state FROM kb_sources WHERE source_id=?", (identity,)) == [
         {"state": "ready"}
     ]
@@ -2979,7 +3038,7 @@ def test_expired_journal_replay_and_catalog_purge_cold_archive_without_injected_
         assert worker.enqueue_expired_reports(limit=1) == 0
         assert env.rows(
             "SELECT source_version FROM wb_agent_outbox WHERE event_key=?", (event_key,)
-        ) == [{"source_version": 1}]
+        ) == [{"source_version": 7}]  # Expiry retains the catalog's authoritative version.
     result = worker.run_once()
     assert (result["claimed"], result["acked"], result["failed"]) == (1, 1, 0), result
     assert result["results"][0]["kind"] == "source_expired"
@@ -3016,9 +3075,21 @@ def test_expiry_backfill_respects_limit_and_stronger_deletions(env, stronger_kin
     with env.research._connection(write=True) as db:
         for identity in reports[:2]:
             env.research._journal_fact(db, "report", identity, OWNER, env.study["id"], "expired")
-    assert env.research.process_artifact_operations()["completed"] == 2
+    assert env.research.process_artifact_operations()["completed"] == 0
+    assert {
+        row["report_id"]
+        for row in env.rows(
+            "SELECT report_id FROM wb_artifact_operations WHERE kind='purge' AND state='complete'"
+        )
+    } == set(reports[:2])
     with env.control.transaction() as db:
         db.execute("DELETE FROM wb_agent_outbox WHERE kind='source_expired'")
+        # Reproduce older deployments whose expiry worker removed catalog rows,
+        # so this test still exercises tombstone backfill alongside the live row.
+        db.executemany(
+            "DELETE FROM wb_research_reports WHERE report_id=?",
+            [(identity,) for identity in reports[:2]],
+        )
     worker = env.worker()
     # The live catalog consumes the first slot; purged tombstones share the cap.
     assert worker.enqueue_expired_reports(limit=1) == 1
@@ -3057,7 +3128,18 @@ def test_private_journal_replay_prevents_restored_kb_resurrection(env):
         worker_module.purge_deleted_report(env.kb, OWNER, identity, now=NOW)
         with env.kb.connection(OWNER) as db:
             snapshot.backup(db)
-    assert fts_count(env, EXCERPT) > 0
+    private_path = env.root / "private-agents" / OWNER / "agent_kb.sqlite3"
+    assert (
+        raw_rows(
+            private_path,
+            "SELECT count(*) AS n FROM kb_nodes_fts WHERE kb_nodes_fts MATCH ?",
+            (EXCERPT,),
+        )[0]["n"]
+        > 0
+    )
+    assert fts_count(env, EXCERPT) == 0  # Public checkout must replay before exposing the backup.
     env.event(identity, "report_ready")
-    assert worker.run_once()["acked"] == 1
+    result = worker.run_once()
+    assert result["acked"] == 2 and result["failed"] == 0
+    assert {row["kind"] for row in result["results"]} == {"report_ready", "source_deleted"}
     assert_report_purged(env, identity)

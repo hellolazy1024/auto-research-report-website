@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import os
+import threading
 from time import time
 
 from ..agent_storage.cold_retention import (
@@ -51,6 +52,7 @@ class AgentOutboxWorker:
         retry_backoff_seconds=5,
         max_backoff_seconds=300,
         max_report_bytes=16 * 1024 * 1024,
+        max_retries=5,
     ):
         for value in (lease_seconds, retry_backoff_seconds, max_backoff_seconds, max_report_bytes):
             if type(value) is not int or value < 1:
@@ -64,6 +66,21 @@ class AgentOutboxWorker:
         self.retry_backoff_seconds, self.max_backoff_seconds = (
             retry_backoff_seconds,
             max_backoff_seconds,
+        )
+        if type(max_retries) is not int or not 1 <= max_retries <= 100:
+            raise ValueError("invalid outbox retry limit")
+        self.max_retries = max_retries
+        self._health_lock = threading.RLock()
+        self._run_lock = threading.Lock()
+        self._health = dict(
+            running=False,
+            last_tick_at=None,
+            last_success_at=None,
+            last_error_code=None,
+            consecutive_failures=0,
+            processed_total=0,
+            retried_total=0,
+            quarantined_total=0,
         )
         self.max_report_bytes = max_report_bytes
         self._before_publish_hook = None
@@ -195,6 +212,20 @@ class AgentOutboxWorker:
             )
             return True
 
+    def _defer(self, event, cutoff):
+        # Claim increments attempts to fence crashes. A successfully scheduled
+        # expiry is not a failed execution: refund that claim atomically with
+        # releasing its lease, so even max_retries=1 can wait until the cutoff.
+        with self.control_store.transaction() as db:
+            changed = db.execute(
+                "UPDATE wb_agent_outbox SET state='pending',attempts=MAX(0,attempts-1),"
+                "lease_token=NULL,lease_until=NULL,next_at=?,error_code='source_archived' "
+                "WHERE event_id=? AND lease_token=? AND state='running'",
+                (cutoff, event["event_id"], event["lease_token"]),
+            ).rowcount
+        if changed:
+            self._mark(event, "pending", "source_archived")
+
     def _retry(self, event, error_code, *, next_at=None):
         if error_code not in SAFE_ERROR_CODES:
             error_code = "internal_error"
@@ -204,25 +235,35 @@ class AgentOutboxWorker:
             next_at = self.clock() + min(
                 self.max_backoff_seconds, self.retry_backoff_seconds * 2**steps
             )
+        quarantined = event["attempts"] >= self.max_retries
+        terminal_state = "done" if quarantined else "pending"
+        marker = "quarantined:" + error_code if quarantined else error_code
         with self.control_store.transaction() as db:
             changed = db.execute(
-                "UPDATE wb_agent_outbox SET state='pending',lease_token=NULL,lease_until=NULL,next_at=?,error_code=? WHERE event_id=? AND lease_token=? AND state='running'",
-                (next_at, error_code, event["event_id"], event["lease_token"]),
+                "UPDATE wb_agent_outbox SET state=?,lease_token=NULL,lease_until=NULL,next_at=?,error_code=? WHERE event_id=? AND lease_token=? AND state='running'",
+                (terminal_state, next_at, marker, event["event_id"], event["lease_token"]),
             ).rowcount
         if changed:
+            with self._health_lock:
+                self._health["quarantined_total" if quarantined else "retried_total"] += 1
             try:
                 owner = validate_strict_user_id(event["owner_user_id"])
                 if self._exists(owner):
                     with self.kb_store.transaction(owner) as db:
                         db.execute(
-                            "UPDATE kb_ingest_outbox SET state='pending',error_code=? WHERE event_id=? AND state NOT IN ('done','cancelled')",
-                            (error_code, event["event_key"]),
+                            "UPDATE kb_ingest_outbox SET state=?,error_code=? WHERE event_id=? AND state NOT IN ('done','cancelled')",
+                            (
+                                "cancelled" if quarantined else "pending",
+                                error_code,
+                                event["event_key"],
+                            ),
                         )
             except Exception:
                 # The durable control retry remains authoritative if private storage is down.
                 pass
+        return quarantined and bool(changed)
 
-    def run_once(self, limit=20):
+    def _run_once(self, limit=20):
         if type(limit) is not int or limit < 1:
             raise ValueError("positive limit required")
         result = {"claimed": 0, "acked": 0, "failed": 0, "skipped": 0, "results": []}
@@ -232,6 +273,14 @@ class AgentOutboxWorker:
                 break
             result["claimed"] += 1
             item = {"eventId": event["event_id"], "kind": event["kind"]}
+            if event["attempts"] > self.max_retries:
+                # Crash/reclaim attempts count too; never run a poisoned payload
+                # again simply because the previous worker died before retry().
+                self._retry(event, "internal_error")
+                result["failed"] += 1
+                item.update(state="quarantined", errorCode="internal_error")
+                result["results"].append(item)
+                continue
             try:
                 owner = validate_strict_user_id(event["owner_user_id"])
                 absent_account = event["kind"] == "account_deleted" and not self._exists(owner)
@@ -274,11 +323,69 @@ class AgentOutboxWorker:
             except Exception as exc:
                 code = getattr(exc, "code", "internal_error")
                 code = code if code in SAFE_ERROR_CODES and code is not None else "internal_error"
-                self._retry(event, code)
+                quarantined = self._retry(event, code)
                 result["failed"] += 1
-                item.update(state="pending", errorCode=code)
+                item.update(state="quarantined" if quarantined else "pending", errorCode=code)
             result["results"].append(item)
         return result
+
+    def set_running(self, running):
+        with self._health_lock:
+            self._health["running"] = bool(running)
+
+    def record_failure(self):
+        with self._health_lock:
+            self._health["last_tick_at"] = self.clock()
+            self._health["last_error_code"] = "internal_error"
+            self._health["consecutive_failures"] += 1
+
+    def run_once(self, limit=20):
+        with self._run_lock:
+            with self._health_lock:
+                self._health["last_tick_at"] = self.clock()
+            try:
+                result = self._run_once(limit)
+            except Exception:
+                self.record_failure()
+                raise
+            with self._health_lock:
+                self._health["processed_total"] += result["acked"]
+                if result["failed"]:
+                    self._health["last_error_code"] = "delivery_failed"
+                    self._health["consecutive_failures"] += 1
+                else:
+                    self._health["last_success_at"] = self.clock()
+                    self._health["last_error_code"] = None
+                    self._health["consecutive_failures"] = 0
+            return result
+
+    def health(self):
+        with self._health_lock:
+            snapshot = dict(self._health)
+        try:
+            with self.control_store.connection() as db:
+                row = db.execute(
+                    "SELECT COUNT(*),MIN(created_at) FROM wb_agent_outbox WHERE state IN ('pending','running')"
+                ).fetchone()
+                quarantined = db.execute(
+                    "SELECT COUNT(*) FROM wb_agent_outbox WHERE state='done' AND error_code LIKE 'quarantined:%'"
+                ).fetchone()[0]
+            age = max(0.0, self.clock() - row[1]) if row[1] is not None else 0.0
+            snapshot.update(
+                pending_count=row[0],
+                quarantined_count=quarantined,
+                oldest_pending_age_seconds=age,
+                lag_seconds=age,
+            )
+        except Exception:
+            snapshot.update(
+                last_error_code="storage_unavailable",
+                pending_count=None,
+                quarantined_count=None,
+                oldest_pending_age_seconds=None,
+                lag_seconds=None,
+            )
+        return snapshot
 
     def _cancel_report(self, event, *, deleted):
         owner, identity, now = event["owner_user_id"], event["source_id"], self.clock()
@@ -509,7 +616,7 @@ class AgentOutboxWorker:
                 cutoff = row["user_readable_until"] if row else private[0] if private else None
                 cutoff = self._shorten_cutoff(owner, identity, cutoff) if private else cutoff
                 if _valid_cutoff(cutoff) and self.clock() < cutoff:
-                    self._retry(event, "source_archived", next_at=cutoff)
+                    self._defer(event, cutoff)
                     return False
                 # A restored private cutoff must never extend the authoritative one.
                 self._shorten_cutoff(owner, identity, cutoff)

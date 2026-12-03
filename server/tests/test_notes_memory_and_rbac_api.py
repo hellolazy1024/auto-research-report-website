@@ -6,6 +6,7 @@ Credentials are generated per fixture and never included in assertion diagnostic
 """
 
 import asyncio
+import gzip
 import hashlib
 import inspect
 import json
@@ -21,7 +22,7 @@ from dataclasses import replace
 from itertools import combinations, count
 from pathlib import Path
 from threading import Barrier, Event
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -35,6 +36,7 @@ from starlette.exceptions import HTTPException
 from research_workbench import security as boundary_module
 from research_workbench.agent_notes import NotesError, NotesService, build_agent_notes_router
 from research_workbench.agent_notes.validation import validate_note_event
+from research_workbench.agent_skills.outbox_worker import AgentOutboxWorker
 from research_workbench.agent_storage import (
     ALL_RBAC_ROLES,
     EXPECTED_WEBSITE_V4_TABLES,
@@ -43,7 +45,11 @@ from research_workbench.agent_storage import (
     UserKBStore,
     migrate_control_plane_to_v4,
 )
-from research_workbench.agent_storage.cold_retention import apply_report_cold_archive
+from research_workbench.agent_storage.cold_retention import (
+    apply_report_cold_archive,
+    archive_inactive_sessions,
+    load_cold_session,
+)
 from research_workbench.archive_contract import (
     ARCHIVE_SCHEMA_VERSION,
     EXPECTED_WEBSITE_TABLES,
@@ -550,7 +556,11 @@ class APIHarness:
                     NOW,
                 ),
             )
-        return {"reportId": REPORT, "sectionId": "section-one", "anchor": "paragraph-one"}
+        return {
+            "reportId": REPORT,
+            "sectionId": "/sections/0",
+            "anchor": "/sections/0/paragraphs/0",
+        }
 
 
 @pytest.fixture(scope="session")
@@ -1875,13 +1885,24 @@ def test_memory_proposal_confirm_list_undo_delete_and_reject_lifecycle(api):
     assert rejected.status_code == 200 and rejected.json()["state"] == "retracted"
     assert rejected.json()["body"] == ""
     assert_error(api.request("POST", f"{MEMORIES_PATH}/{pending}/reject"), 409, "state_conflict")
+    from research_workbench.agent_storage.revocation_log import revocation_selector
+
     with api.kb.connection(OWNER) as db:
-        assert (
-            db.execute(
-                "SELECT count(*) FROM kb_tombstones WHERE source_type='memory' AND permanently_blocked=1"
-            ).fetchone()[0]
-            == 2
-        )
+        denied = {
+            row[0]
+            for row in db.execute(
+                "SELECT source_id FROM kb_tombstones WHERE source_type='memory' AND permanently_blocked=1"
+            )
+        }
+        # Raw identities and their opaque journal selectors both deny replay.
+        assert denied == {
+            first,
+            pending,
+            "memory:" + first,
+            "memory:" + pending,
+            revocation_selector("memory", first),
+            revocation_selector("memory", pending),
+        }
 
 
 def test_memory_mode_requires_explicit_versioned_consent_and_can_be_revoked(api):
@@ -3058,3 +3079,251 @@ def test_archived_markdown_updates_keep_committed_version(api, already_archived)
         assert export(incremental["nextCursor"])["events"] == []
         put(updated_version + 1)
         get_version(updated_version + 1)
+
+
+POSITION_ANCHOR = "wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=1&e=5"
+CONTEXT_SENTINEL = "qzlegacyreportcontextprivatebytes"
+LEGACY_ANCHOR = POSITION_ANCHOR + "".join(
+    f"&{field}={quote(CONTEXT_SENTINEL + ' 原文📝')}"
+    for field in ("pre", "suf", "prefix", "suffix", "exact", "text", "context", "quote")
+)
+
+
+@pytest.mark.parametrize("transport", ["put", "batch"])
+def test_report_anchor_ingestion_discards_all_nonpositional_fields(api, transport):
+    target = {**api.report(), "anchor": LEGACY_ANCHOR}
+    event = note_event(target=target)
+    response = api.put(event) if transport == "put" else api.batch([event])
+    assert response.status_code == 200
+    stored = api.request("GET", item_path()).json()
+    assert stored["target"] == {**target, "anchor": POSITION_ANCHOR}
+    assert stored["highlightText"] == event["highlightText"]
+    assert stored["noteMarkdown"] == event["noteMarkdown"]
+    with api.kb.connection(OWNER) as db:
+        wire = db.execute("SELECT body FROM kb_nodes WHERE kind='notes_wire_metadata'").fetchone()
+        assert json.loads(wire[0])["target"]["anchor"] == POSITION_ANCHOR
+        assert CONTEXT_SENTINEL not in wire[0]
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    [
+        POSITION_ANCHOR + "&s=2&pre=" + CONTEXT_SENTINEL,
+        "wb-sel:v1?ptr=%ZZ&s=1&e=5&pre=" + CONTEXT_SENTINEL,
+        "wb-sel:v2?ptr=%2Fsections%2F0&s=1&e=5&pre=" + CONTEXT_SENTINEL,
+        '{"blockId":"one","pre":"' + CONTEXT_SENTINEL + '"}',
+        "paragraph-one?pre=" + CONTEXT_SENTINEL,
+    ],
+)
+def test_unknown_or_ambiguous_report_anchor_fails_closed_to_its_section(api, anchor):
+    target = {**api.report(), "sectionId": "/sections/0", "anchor": anchor}
+    assert api.put(note_event(target=target)).status_code == 200
+    assert api.request("GET", item_path()).json()["target"]["anchor"] == "/sections/0"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"dailyReportId": "daily-2026-12-01", "anchor": "legacy?pre=external&suf=context"},
+        {
+            "url": "https://example.test/paper",
+            "title": "External paper",
+            "selectors": [
+                {
+                    "type": "TextQuoteSelector",
+                    "exact": "quote",
+                    "prefix": "before",
+                    "suffix": "after",
+                },
+                {"type": "TextPositionSelector", "start": 1, "end": 6},
+            ],
+        },
+    ],
+)
+def test_nonreport_targets_keep_their_own_anchor_and_quote_contract(api, target):
+    event = note_event(target=target)
+    assert validate_note_event(event)["target"] == target
+    assert api.put(event).status_code == 200
+    assert api.request("GET", item_path()).json()["target"] == target
+
+
+def _inject_legacy_note_context(api):
+    # Model a pre-hardening database, including a previously indexed wire node.
+    with api.kb.transaction(OWNER) as db:
+        row = db.execute(
+            "SELECT node_id,body FROM kb_nodes WHERE kind='notes_wire_metadata'"
+        ).fetchone()
+        wire = json.loads(row["body"])
+        wire["target"]["anchor"] = LEGACY_ANCHOR
+        db.execute(
+            "UPDATE kb_nodes SET body=?,search_text=? WHERE node_id=?",
+            (json_bytes(wire).decode(), CONTEXT_SENTINEL, row["node_id"]),
+        )
+
+
+def _assert_retained_note_has_no_report_context(api, authored):
+    with api.kb.connection(OWNER) as db:
+        note = db.execute("SELECT * FROM highlight_notes").fetchone()
+        assert note["highlight_text"] == "" and note["source_archived"] == 1
+        assert note["note_markdown"] == authored and note["deleted_at"] is None
+        wire = db.execute(
+            "SELECT body,search_text FROM kb_nodes WHERE kind='notes_wire_metadata'"
+        ).fetchone()
+        assert json.loads(wire["body"])["target"]["anchor"] == POSITION_ANCHOR
+        assert wire["search_text"] == ""
+        nodes = [dict(row) for row in db.execute("SELECT * FROM kb_nodes")]
+        assert any(
+            row["body"] == authored and row["retention_class"] == "user_note" for row in nodes
+        )
+        assert CONTEXT_SENTINEL not in json.dumps(nodes)
+        assert not db.execute(
+            "SELECT 1 FROM kb_nodes_fts WHERE kb_nodes_fts MATCH ?", (CONTEXT_SENTINEL,)
+        ).fetchall()
+        for row in db.execute("SELECT block FROM kb_nodes_fts_data"):
+            assert CONTEXT_SENTINEL.encode() not in bytes(row[0])
+
+
+@pytest.mark.parametrize("sweep", [False, True], ids=["read-repair", "retention-sweep"])
+@pytest.mark.parametrize("previously_synced", [False, True], ids=["legacy", "already-synced"])
+def test_thirty_day_archive_scrubs_legacy_context_in_storage_and_all_api_views(
+    api, sweep, previously_synced
+):
+    cutoff = NOW + 30 * 86400
+    target = {**api.report(cutoff=cutoff), "anchor": POSITION_ANCHOR}
+    authored = "My retained user-authored note"
+    event = note_event(target=target, highlightText=CONTEXT_SENTINEL, noteMarkdown=authored)
+    assert api.batch([event]).status_code == 200
+    token = api.request("POST", TOKENS_PATH, json={"scopes": ["notes:read"], "expiresInDays": 60})
+    assert token.status_code == 201
+    headers = {"Authorization": "Bearer " + token.json()["token"]}
+    api.clock = lambda: cutoff
+    api.kb.clock = api.clock
+    service = NotesService(
+        member_dependency=require_agent_member,
+        control_store=api.control,
+        kb_store=api.kb,
+        clock=api.clock,
+    )
+    with TestClient(_production_notes_app(api), base_url=ORIGIN) as client:
+        if previously_synced:
+            assert client.get(item_path(), headers=headers).status_code == 200
+        _inject_legacy_note_context(api)
+        # Exercise the read-view defense independently of reconciliation/sweeping.
+        with api.kb.connection(OWNER) as db:
+            record = service._record(db, SOURCE_APP, "note-one")
+            view = service._view(db, OWNER, record)
+            assert view["highlightText"] == ""
+            assert view["target"]["anchor"] == POSITION_ANCHOR
+        if sweep:
+            assert apply_report_cold_archive(api.kb, OWNER, REPORT, now=cutoff)
+            _assert_retained_note_has_no_report_context(api, authored)
+        single = client.get(item_path(), headers=headers)
+        assert single.status_code == 200
+        listed = client.get(ITEMS_PATH, headers=headers)
+        assert listed.status_code == 200
+        path = f"/notes/export?owner_user_id={OWNER}"
+        exported = client.get(
+            path, headers=api.signed_headers(b"", method="GET", path=path, timestamp=cutoff)
+        )
+        assert exported.status_code == 200
+        for view in (single.json(), listed.json()["items"][0], exported.json()["events"][0]):
+            assert view["highlightText"] == "" and view["noteMarkdown"] == authored
+            assert view["target"] == target
+            assert CONTEXT_SENTINEL not in json.dumps(view)
+        _assert_retained_note_has_no_report_context(api, authored)
+
+
+def test_thirty_day_archive_rewrites_legacy_anchor_copies_in_cold_sessions(api):
+    cutoff = NOW + 30 * 86400
+    target = {**api.report(cutoff=cutoff), "anchor": POSITION_ANCHOR}
+    authored = "Keep my authored note"
+    assert (
+        api.batch(
+            [note_event(target=target, highlightText=CONTEXT_SENTINEL, noteMarkdown=authored)]
+        ).status_code
+        == 200
+    )
+    _inject_legacy_note_context(api)
+    session = api.kb.create_session(OWNER, source_ids=[REPORT])
+    api.kb.append_message(
+        OWNER,
+        session,
+        json.dumps({"target": {**target, "anchor": LEGACY_ANCHOR}}),
+        source_ids=[REPORT],
+    )
+    assert archive_inactive_sessions(api.kb, OWNER, now=NOW + 1, inactive_seconds=0) == 1
+    with api.kb.connection(OWNER) as db:
+        key = db.execute(
+            "SELECT cold_storage_key FROM agent_sessions WHERE session_id=?", (session,)
+        ).fetchone()[0]
+    path = api.kb.data_dir / "private-agents" / OWNER / key
+    with gzip.open(path, "rt") as stream:
+        assert CONTEXT_SENTINEL in stream.read()
+    # Loading an old archive redacts before the physical rewrite runs.
+    assert CONTEXT_SENTINEL not in json.dumps(load_cold_session(api.kb, OWNER, session, now=cutoff))
+    assert apply_report_cold_archive(api.kb, OWNER, REPORT, now=cutoff)
+    with gzip.open(path, "rt") as stream:
+        assert CONTEXT_SENTINEL not in stream.read()
+    _assert_retained_note_has_no_report_context(api, authored)
+
+
+@pytest.mark.parametrize("catalog_present", [False, True], ids=["purged-catalog", "catalog"])
+@pytest.mark.parametrize("kind", ["job", "report"])
+def test_expiry_only_tombstones_agree_with_outbox_and_keep_authored_notes(
+    api, catalog_present, kind
+):
+    cutoff = NOW + 30 * 86400
+    target = api.report(cutoff=cutoff)
+    assert api.batch([note_event(target=target)]).status_code == 200
+    with api.control.transaction() as db:
+        db.execute(
+            "INSERT INTO wb_research_tombstones(kind,object_id,owner_user_id,study_id,deleted_at,reason) VALUES(?,?,?,?,?,'expired')",
+            (kind, REPORT, OWNER, PROJECT, cutoff),
+        )
+        db.execute(
+            "UPDATE wb_research_reports SET delete_requested_at=?,content_state='deleting'",
+            (cutoff,),
+        )
+        if not catalog_present:
+            db.execute("DELETE FROM wb_research_reports WHERE report_id=?", (REPORT,))
+    service = NotesService(
+        member_dependency=require_agent_member,
+        control_store=api.control,
+        kb_store=api.kb,
+        clock=lambda: cutoff,
+    )
+    worker = AgentOutboxWorker(api.control, api.kb, None, clock=lambda: cutoff)
+    worker_row, worker_deleted = worker._report_state(OWNER, REPORT)
+    with api.kb.connection(OWNER) as db:
+        state = service.report_state(OWNER, REPORT, db)
+    assert not worker_deleted and state["deleted"] is False and state["archived"] is True
+    assert worker_row["user_readable_until"] == state["user_readable_until"] == cutoff
+    member = api.control.get_member_authz(OWNER)
+    archived = service.get_item(member, SOURCE_APP, "note-one")
+    assert (
+        archived["highlightText"] == "" and archived["noteMarkdown"] == note_event()["noteMarkdown"]
+    )
+    updated = note_event(
+        version=3, target=target, highlightText="", noteMarkdown="Edited after expiry purge"
+    )
+    result = service.write_item(
+        member,
+        SOURCE_APP,
+        "note-one",
+        "after-expiry",
+        json_bytes(updated),
+        item_path(),
+        event=updated,
+    )
+    assert result["status"] == "applied"
+    assert (
+        service.get_item(member, SOURCE_APP, "note-one")["noteMarkdown"] == updated["noteMarkdown"]
+    )
+    # An explicit deletion fact remains stronger than historical expiry.
+    with api.control.transaction() as db:
+        db.execute(
+            "UPDATE wb_research_tombstones SET reason='deleted' WHERE object_id=?", (REPORT,)
+        )
+    assert worker._report_state(OWNER, REPORT)[1]
+    with api.kb.connection(OWNER) as db:
+        assert service.report_state(OWNER, REPORT, db)["deleted"] is True

@@ -218,3 +218,55 @@ test("rejected or withdrawn source findings remain separate from candidate cover
   assert.match(coverage.missingEvidenceMessage,/不作为待跟进候选/);
  }
 });
+
+
+test("published MOD topic contexts and citations resolve to published topics",async()=>{
+ const topics=new Set(JSON.parse(await readFile(path.join(root,"public/word-reports/topics.json"),"utf8")).topics.map(topic=>topic.id));
+ const checkReferences=(coverage,sources)=>{
+  for(const row of coverage) for(const context of row.topicContexts||[])
+   assert.ok(topics.has(context.topicId),context.topicId);
+  for(const source of sources) for(const ref of source.reportReferences||[]){
+   const id=ref.href.match(/^\/topics\/([^/?#]+)/)?.[1];
+   if(id) assert.ok(topics.has(id),ref.href);
+  }
+ };
+ const curation=JSON.parse(await readFile(path.join(root,"data/group-research/curation.json"),"utf8"));
+ checkReferences(curation.projectCoverage,curation.sources);
+ for(const row of registry.modSearchIndex) for(const id of row.topicIds) assert.ok(topics.has(id),id);
+ for(const row of registry.snapshots.filter(snapshot=>!snapshot.withdrawn)){
+  const {payload}=JSON.parse(await readFile(path.join(root,"public/group-research",row.bundlePath),"utf8"));
+  checkReferences(payload.coverage,payload.sourceSnapshots);
+ }
+});
+
+
+test("public snapshot aliases reject invalid or conflicting identities",async()=>{
+ const directory=await mkdtemp(path.join(os.tmpdir(),"group-alias-validation-"));
+ const row=registry.snapshots.find(item=>item.snapshotId===registry.currentSnapshotId);
+ const single={...registry,snapshots:[row]};
+ await mkdir(path.join(directory,path.dirname(row.bundlePath)),{recursive:true});
+ await writeFile(path.join(directory,row.bundlePath),await readFile(path.join(root,"public/group-research",row.bundlePath)));
+ for(const aliases of ["invalid",["../escape"],[row.snapshotId],[row.aliases[0],row.aliases[0]]]){
+  await writeFile(path.join(directory,"index.json"),JSON.stringify({...single,snapshots:[{...row,aliases}]}));
+  await assert.rejects(verifyPublic(directory),/alias/i);
+ }
+ await writeFile(path.join(directory,"index.json"),JSON.stringify(single));
+ assert.equal((await verifyPublic(directory)).currentSnapshotId,row.snapshotId);
+});
+
+test("retrieval profiles resolve every MOD source to its indexed bundle",async()=>{
+ const profiles=JSON.parse(await readFile(path.join(root,"data/group-research/retrieval-profiles.json"),"utf8"));
+ const scope=registry.snapshots.find(row=>row.snapshotId===profiles.scope.snapshotId);
+ assert.equal(profiles.scope.sourceFile,"public/group-research/"+scope.bundlePath);
+ assert.equal(profiles.scope.sourceSha256,scope.bundleSha256);
+ const bundles=new Map();
+ for(const profile of profiles.profiles){
+  const source=profile.source,row=registry.snapshots.find(item=>item.snapshotId===source.snapshotId);
+  assert.ok(row,profile.modId);
+  assert.equal(source.sourceFile,"public/group-research/"+row.bundlePath);
+  if(!bundles.has(source.sourceFile))bundles.set(source.sourceFile,JSON.parse(await readFile(path.join(root,source.sourceFile),"utf8")));
+  const mod=source.jsonPointer.split("/").slice(1).reduce((value,key)=>value[key],bundles.get(source.sourceFile));
+  assert.equal(mod.id,profile.modId);
+  assert.deepEqual(mod.sourceRefs,source.officialSourceRefs);
+ }
+});

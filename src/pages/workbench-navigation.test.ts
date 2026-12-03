@@ -45,7 +45,7 @@ describe("unified auth return paths", () => {
   it.each([undefined, null, "", " ", " /reports", "/reports ", "//evil.com", "https://evil.com", "http://evil.com", "javascript:alert(1)", "data:text/html,x", "vbscript:x", "/\\evil.com", "%2F%2Fevil.com", "/%252f%252fevil.com", "/reports/%255cevil.com", "/topics/%2523evil", "/login", "/login/other", "/login?next=/topics", "/register", "/register-more", "/LOGIN", "/unknown", "/auth/me", "/research/unknown", "/reports/../login", "/reports/%252e%252e/login", "/reports\u0000", "/topics?x=%250d%250a", "/reports?x=%2525255c", "/reports#evil", "/reports?x=%", "/" + "x".repeat(2048)])("rejects unsafe target %s", (input) => {
     expect(safeNextPath(input)).toBe("/research"); expect(safeNextPath(input, "/")).toBe("/");
   });
-  it.each(["/", "/reports", "/reports/2026-11-28?version=abc", "/topics/kv-cache", "/group-mods/mod-1/prs", "/contributors", "/statistics", "/items?repo=vllm", "/runs?day=2026-11-28", "/topics?q=%E7%A0%94%E7%A9%B6"])('preserves known public route %s', path => expect(safeNextPath(path)).toBe(path));
+  it.each(["/", "/reports", "/reports/2026-11-28?version=abc", "/topics/aclgraph", "/group-mods/mod-1/prs", "/contributors", "/statistics", "/items?repo=vllm", "/runs?day=2026-11-28", "/topics?q=%E7%A0%94%E7%A9%B6"])('preserves known public route %s', path => expect(safeNextPath(path)).toBe(path));
   it("normalizes private context, strips admin queries and never nests auth pages", () => {
     expect(safeNextPath("/research?study=s1&job=j1&secret=x")).toBe("/research?study=s1&job=j1");
     expect(safeNextPath("/research?job=j1")).toBe("/research");
@@ -67,7 +67,7 @@ describe("same-site login return", () => {
   it("preserves public route context and only valid private identifiers", () => {
     expect(siteLoginReturn("/reports/2026-11-28", "?version=abc&section=chapter-3")).toBe("/#/reports/2026-11-28?version=abc&section=chapter-3");
     expect(siteLoginReturn("/research/archives", "?unsafe=discard")).toBe("/#/research/archives");
-    expect(siteLoginReturn("/topics/kv-cache")).toBe("/#/topics/kv-cache");
+    expect(siteLoginReturn("/topics/aclgraph")).toBe("/#/topics/aclgraph");
     expect(siteLoginReturn("/group-mods/mod-1/prs")).toBe("/#/group-mods/mod-1/prs");
     expect(siteLoginReturn("/research", "?study=s1&job=j1&token=discard")).toBe("/#/research?study=s1&job=j1");
     expect(siteLoginReturn("/research/admin", "?return_to=https://other.org")).toBe("/#/research/admin");

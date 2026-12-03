@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from time import time
 from uuid import uuid4
 
+from .agent_storage.recovery import OperationReceipt, operation_boundary
 from .archive_contract import (
     ARCHIVE_MIGRATION_PENDING,
     ARTIFACT_DIRECTORY,
@@ -78,8 +79,9 @@ def _copy_journal(source, destination):
 
 def _apply_latest_deletions(database, root, journal, *, clock):
     """Only a NEW offline backup/recovery copy is passed here, never the live DB."""
-    from .auth import AuthStore
-    from .research import ResearchConfig, ResearchStore
+    from .auth.store import _RecoveryAuthStore as AuthStore
+    from .research import ResearchConfig
+    from .research.storage import _RecoveryResearchStore as ResearchStore
 
     auth = AuthStore(database, clock=clock)
     auth.initialize()
@@ -438,3 +440,160 @@ def reconcile_archive_recovery(data_dir, engine_client, *, execute=False):
             _private_json(source / "recovery-reconciled.json", result)
             marker.unlink()
         return result
+
+
+@operation_boundary
+def backup_v4(
+    data_dir,
+    output_dir,
+    *,
+    source_commit: str,
+    dry_run=True,
+    revocation_dir=None,
+    artifact_root=None,
+) -> OperationReceipt:
+    """Publish a quiesced, all-owner v4 bundle with a manifest written last."""
+    import hashlib
+    import tempfile
+    from pathlib import Path
+    from time import time_ns
+
+    from .agent_storage import recovery as ops
+    from .agent_storage import revocation_log as revocations
+
+    ops.validate_hex(source_commit, 40)
+    data, output = ops.safe_path(data_dir), ops.safe_path(output_dir)
+    layout = ops.resolve_layout(data, revocation_dir=revocation_dir, artifact_root=artifact_root)
+    for root in (data, layout["revocation_dir"], layout["artifact_root"]):
+        if output.is_relative_to(root) or root.is_relative_to(output):
+            raise ops.OperationError("unsafe_path", 3)
+    if output.exists():
+        with ops.directory(output) as fd:
+            if os.listdir(fd):
+                raise ops.OperationError("target_conflict", 3)
+    with ops.offline_fence(data):
+        if not dry_run:
+            ops.retain_legacy_journals(data, layout["revocation_dir"])
+            replayed = revocations.replay_revocations(
+                data, revocation_dir=revocation_dir, artifact_root=artifact_root
+            )
+            if not replayed["ready"]:
+                raise ops.OperationError("recovery_pending", 7)
+        with (
+            ops.publication_fences(data, layout),
+            ops.isolated_snapshot(
+                data, revocation_dir=revocation_dir, artifact_root=artifact_root
+            ) as (scratch, logs, artifacts),
+        ):
+            original_ready = (
+                ops.candidate_ready(scratch, revocation_dir=logs, artifact_root=artifacts)
+                if dry_run
+                else True
+            )
+            if dry_run:
+                ops.retain_legacy_journals(scratch, logs)
+                revocations.replay_revocations(
+                    scratch, revocation_dir=logs, artifact_root=artifacts
+                )
+            checked = ops.verify_candidate(scratch, revocation_dir=logs, artifact_root=artifacts)
+            # Create a sibling for an atomic final rename. A rehearsal's output
+            # lives only inside its temporary directory, even if output is absent.
+            if not dry_run:
+                with ops.directory(output.parent, create=True):
+                    pass
+            with tempfile.TemporaryDirectory(
+                prefix=".backup-v4-", dir=None if dry_run else output.parent
+            ) as temporary:
+                candidate = Path(temporary) / "bundle"
+                with ops.directory(candidate, create=True):
+                    pass
+                entries = ops.payload_inventory(scratch, logs, artifacts)
+                for source, relative, kind, _ in entries:
+                    if kind in {"control_db", "private_db"}:
+                        ops.online_backup(source, candidate / relative)
+                    else:
+                        ops.copy_file(source, candidate / relative)
+                for name in ("revocations/owners", "report-artifacts"):
+                    with ops.directory(candidate / name, create=True):
+                        pass
+                for owner in checked["owners"]:
+                    with ops.directory(candidate / "private-agents" / owner, create=True):
+                        pass
+                ops.rebind(
+                    candidate,
+                    candidate / "revocations",
+                    candidate / "report-artifacts",
+                    layout["deployment_id"],
+                )
+                revocations.replay_revocations(candidate)
+                checked = ops.verify_candidate(candidate)
+                ops.flatten_databases(candidate)
+                # Replay can retain additional legacy aliases. Include their
+                # exact bytes and the resulting standalone database images.
+                entries = ops.payload_inventory(
+                    candidate, candidate / "revocations", candidate / "report-artifacts"
+                )
+                included = {relative for _, relative, _, _ in entries}
+                for path in ops.tree_files(candidate):
+                    if str(path.relative_to(candidate)) not in included:
+                        if path.name.endswith(".lock"):
+                            ops.unlink_file(path)
+                        else:
+                            raise ops.OperationError("recovery_pending", 7)
+                ops.rebind(
+                    candidate,
+                    output / "revocations",
+                    output / "report-artifacts",
+                    layout["deployment_id"],
+                )
+                files = [
+                    ops.manifest_file(candidate / rel, rel, kind, owner)
+                    for _, rel, kind, owner in entries
+                ]
+                manifest = dict(
+                    schema_version=1,
+                    format="workbench-backup-v4",
+                    deployment_id=layout["deployment_id"],
+                    source_commit=source_commit,
+                    created_at_ns=time_ns(),
+                    owners=checked["owners"],
+                    databases=ops.database_manifest(candidate, checked["versions"]),
+                    revocation_cursors=checked["recovery"]["cursors"],
+                    files=files,
+                )
+                ops._manifest_shape(manifest)
+                raw = ops.canonical_json(manifest)
+                digest = hashlib.sha256(raw).hexdigest()
+                ops.fsync_tree(candidate)
+                ops.write_bytes(candidate / "manifest.json", raw)
+                ops.write_bytes(candidate / "manifest.sha256", (digest + "\n").encode())
+                ops.fsync_tree(candidate)
+                ops.validate_manifest(candidate, digest)
+                if not dry_run:
+                    with ops.directory(output.parent) as fd:
+                        # rename refuses a nonempty destination, including a late
+                        # arrival after preflight. Never remove existing contents.
+                        if output.exists():
+                            with ops.directory(output) as dest:
+                                if os.listdir(dest):
+                                    raise ops.OperationError("target_conflict", 3)
+                        os.rename(candidate, output.name, dst_dir_fd=fd)
+                        os.fsync(fd)
+            result = dict(
+                manifest=str(output / "manifest.json"),
+                manifest_sha256=digest,
+                source_commit=source_commit,
+                owners=checked["owners"],
+                files=len(files),
+                bytes=sum(entry["size"] for entry in files),
+                versions=checked["versions"],
+                revocation_cursors=checked["recovery"]["cursors"],
+                candidate_ready=True,
+            )
+            return ops.receipt(
+                "backup-v4",
+                dry_run=dry_run,
+                changed=not dry_run,
+                ready=original_ready,
+                result=result,
+            )

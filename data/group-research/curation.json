@@ -34,20 +34,6 @@
           "entryNumber": "V7",
           "title": "日报 2026-11-09 · V7",
           "observationId": "obs:9e4d18e25308b5eeee78fe9c1e705f5d"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=compare&part=kv-pr-66558",
-          "version": "2026-11-17",
-          "title": "专题出处：把 CPU 中仍能复用的前缀也计入排序",
-          "observationId": "obs:9ac77582b65fef47240c9bda1dc82625"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=evidence&q=github%3Avllm-project%2Fvllm%2366558",
-          "version": "2026-11-23",
-          "title": "专题出处：[Core] Count KV connector hi",
-          "observationId": "obs:e616c0a04f419575b03cac0e9ef1e505"
         }
       ]
     },
@@ -83,13 +69,6 @@
           "entryNumber": "A3",
           "title": "日报 2026-10-24 · A3",
           "observationId": "obs:4ff8299e560b481d151e2ac4300a9f27"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=evidence&q=github%3Avllm-project%2Fvllm-ascend%2319708",
-          "version": "2026-11-23",
-          "title": "专题出处：[Feature][Proxy] Add opt-in ",
-          "observationId": "obs:7a462b441d36d2513bd23dc6323d2174"
         }
       ]
     },
@@ -125,13 +104,6 @@
           "entryNumber": "V5",
           "title": "日报 2026-10-26 · V5",
           "observationId": "obs:c489e2d97931666cd955d876a9756ee5"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=evidence&q=github%3Avllm-project%2Fvllm%2359774",
-          "version": "2026-11-23",
-          "title": "专题出处：[ROCm] Octave KV (`ROCM_OCTA",
-          "observationId": "obs:52f6517799d36ec746b879c9e22b4176"
         },
         {
           "role": "topic",
@@ -272,13 +244,6 @@
           "entryNumber": "V2",
           "title": "日报 2026-11-07 · V2",
           "observationId": "obs:993de82e97e1dc5628075a59511e7c0b"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=evidence&q=github%3Avllm-project%2Fvllm%2360130",
-          "version": "2026-11-23",
-          "title": "专题出处：[KV Offload] SimpleCPUOffloa",
-          "observationId": "obs:a3842344cad8789e087fec03280f52ee"
         }
       ]
     },
@@ -410,20 +375,6 @@
           "entryNumber": "V4",
           "title": "日报 2026-11-05 · V4",
           "observationId": "obs:26121621841fd64d8444146d14257c18"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=compare&part=kv-pr-54625",
-          "version": "2026-11-17",
-          "title": "专题出处：先接纳能复用设备内前缀的请求",
-          "observationId": "obs:3fc0c0a3ec7454ad7a36ab742c7f26fd"
-        },
-        {
-          "role": "topic",
-          "href": "/topics/kv-cache?view=evidence&q=github%3Avllm-project%2Fvllm%2354625",
-          "version": "2026-11-23",
-          "title": "专题出处：[Core] Add cache-aware admis",
-          "observationId": "obs:461c331647702d399147a4cca4d1d16c"
         }
       ]
     },
@@ -3240,37 +3191,7 @@
       "modId": "mod:vllm-hust:pegaflow-vllm-connectors",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/10/summary_zh",
-              "identityValue": "pegaflow-vllm-connectors",
-              "valueSha256": "c7b7753f829a2a07a310cdff37393a906c71f12dbe14783df3be5c0df5536ba8"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3308,37 +3229,7 @@
       "modId": "mod:vllm-hust:bidkv",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/12/summary_zh",
-              "identityValue": "bidkv",
-              "valueSha256": "ee6902d9eeb0fce7abd54d6cffa82c7900ade7e7a5a762292f4a969c5032a35b"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3420,37 +3311,7 @@
       "modId": "mod:vllm-hust:kvcompress-ascend",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/17/summary_zh",
-              "identityValue": "kvcompress-ascend",
-              "valueSha256": "39ec827008c9637d7e226ce0318c01c09fb4915e8aabceb0ed7ee52b6e95b400"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3469,37 +3330,7 @@
       "modId": "mod:vllm-hust:prefix-router-migration",
       "officialProfile": "source_ready",
       "comparisonStatus": "has_supported_comparison",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/18/summary_zh",
-              "identityValue": "prefix-router-migration",
-              "valueSha256": "62c89c679f756666c67dd302ae4da10dbac93546fca5260aa22fd146f3fb5fb1"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": null,
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3519,37 +3350,7 @@
       "modId": "mod:vllm-hust:pyramidkv-ascend-migration",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/21/summary_zh",
-              "identityValue": "pyramidkv-ascend-migration",
-              "valueSha256": "0d40c4bbeb82973182e52b93671cd1bfc515361894e6d87dec58f600a7c6ccf6"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3587,37 +3388,7 @@
       "modId": "mod:vllm-hust:quantized-kv-cache-migration",
       "officialProfile": "source_ready",
       "comparisonStatus": "has_supported_comparison",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/26/summary_zh",
-              "identityValue": "quantized-kv-cache-migration",
-              "valueSha256": "a40787a23786f6a275b0c02ec18b9421b8d7ff505ce7d6729e3e69a445b39598"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": null,
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3637,37 +3408,7 @@
       "modId": "mod:vllm-hust:simllm-migration",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/27/summary_zh",
-              "identityValue": "simllm-migration",
-              "valueSha256": "9058b863f3ec93345a85221162f84a5b2deda58952c02a5a2ce419025d30bd50"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3705,37 +3446,7 @@
       "modId": "mod:vllm-hust:kv-transfer-observability-migration",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/30/summary_zh",
-              "identityValue": "kv-transfer-observability-migration",
-              "valueSha256": "af55c8d3be0eb842fbd107875613416f2275716424536caa58eb7301ca1b8d5f"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3811,37 +3522,7 @@
       "modId": "mod:vllm-hust:kv-materialization-arrival-control",
       "officialProfile": "source_ready",
       "comparisonStatus": "has_supported_comparison",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/39/summary_zh",
-              "identityValue": "kv-materialization-arrival-control",
-              "valueSha256": "2557258efb2ca8e9bf839fb99495e5c171b1e818eca616ebd0aa889107295cff"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": null,
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -3904,37 +3585,7 @@
       "modId": "mod:vllm-hust:gdn-state-codec",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/44/summary_zh",
-              "identityValue": "gdn-state-codec",
-              "valueSha256": "e80d9622daf85ddf44d1ce2a1e7b5cf0c3fd8d9bf0b44ace5bc276c8d5f16bca"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -4121,37 +3772,7 @@
       "modId": "mod:vllm-hust:hust-m01-correction",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/59/summary_zh",
-              "identityValue": "hust-m01-correction",
-              "valueSha256": "57b9ce34f504a943b36f39ce2a504937f18a610473930918fd84fc773d2078ed"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -4170,37 +3791,7 @@
       "modId": "mod:vllm-hust:hust-joint-packed",
       "officialProfile": "source_ready",
       "comparisonStatus": "has_supported_comparison",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/60/summary_zh",
-              "identityValue": "hust-joint-packed",
-              "valueSha256": "33e1f43ddead4fa889a32b8e9ebe76d9c5e0fd5f7deca270c4a59c375c133f3b"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": null,
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",
@@ -4341,37 +3932,7 @@
       "modId": "mod:vllm-hust:state-page-copy",
       "officialProfile": "source_ready",
       "comparisonStatus": "not_yet_assessed",
-      "topicContexts": [
-        {
-          "topicId": "kv-cache",
-          "relation": "context_only",
-          "basis": "官方能力域/summary/compatibility与现有专题范围对照；用于导航，不证明方法相同",
-          "sourceRefs": [
-            {
-              "sourceId": "public:data__ecosystem.json",
-              "jsonPointer": "/components/66/summary_zh",
-              "identityValue": "state-page-copy",
-              "valueSha256": "c481c4049b40543354fde5ebecd82df2e87defa34a296c0353bb914d76b08473"
-            }
-          ],
-          "topicVersion": "website-commit:f7271219eb8a1941b0110855197e854eb4944122",
-          "topicSourceRefs": [
-            {
-              "sourceId": "website:src/pages/kv-research.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "/revision",
-              "valueSha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
-              "fileSha256": "2dc7a1198a0238db810ec3a80f60a7e4edba43a8c8148eb15d3742f77e942fc0"
-            },
-            {
-              "sourceId": "website:src/pages/kv-community.json",
-              "commit": "f7271219eb8a1941b0110855197e854eb4944122",
-              "jsonPointer": "",
-              "fileSha256": "95b486fd837892c3e5f040638bd5fd0e35bea5fec7783812ddffa2607297f615"
-            }
-          ]
-        }
-      ],
+      "topicContexts": [],
       "missingEvidenceMessage": "当前核查集尚未为该MOD完成社区方法对照；不表示社区没有相关工作。",
       "scope": "MOD 按官网公开登记与正式分类纳入；PR 初筛范围为 catalog 当前日报及实际路由专题的去重并集。正式对照仅覆盖已经核对双方问题、机制和条件的条目；未核查、候选、否定和实验未运行分别保留，不据此宣称社区无相关工作。",
       "nextAction": "离线补充PR/论文的具体机制与条件定位，再审阅关联；不可用标题匹配自动转成有依据。",

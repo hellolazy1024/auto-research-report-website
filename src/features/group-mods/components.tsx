@@ -5,7 +5,6 @@ import { groupHref, kindLabels, relationLabels, featuredRelation, comparisonSele
 import { publicUrl } from "./data";
 import { inferenceStageNames, modStageView, sourcePhaseLabels, stageMappingVersion } from "./stages";
 import { stageDistribution } from "./selectors";
-import { isWithdrawnTopicLink } from "../../pages/withdrawn-topics";
 
 export function External({href,children}:{href:string;children:React.ReactNode}) {
  const url=publicUrl(href);return url?<a href={url} target="_blank" rel="noopener noreferrer">{children}</a>:<span>{children}</span>;
@@ -33,10 +32,9 @@ export function ModCard({mod,bundle,query}:{mod:Mod;bundle:Bundle;query:URLSearc
 }
 function valueText(v:unknown):string {if(v==null)return "未明确";if(Array.isArray(v))return v.map(valueText).join("；");if(typeof v==="object")return Object.entries(v).map(([k,val])=>k+"："+valueText(val)).join("；");return String(v);}
 export function SourceDetail({source}:{source:Source}) {
- const references=source.reportReferences?.filter(ref=>!isWithdrawnTopicLink(ref.href))||[];
  return <details className="gm-source"><summary><FileSearch size={16} aria-hidden/>来源、版本与核查范围</summary>
   <p><External href={source.url}>{source.title}</External></p><p>{source.reviewScope}</p>
-  {!!references.length&&<><h4>站内研报出处</h4><ul>{references.map((r,i)=><li key={r.href+i}><Link to={r.href}>{r.title}</Link>{r.role==="daily_reference"&&"（正文附加引用）"}</li>)}</ul></>}
+  {!!source.reportReferences?.length&&<><h4>站内研报出处</h4><ul>{source.reportReferences.map((r,i)=><li key={r.href+i}><Link to={r.href}>{r.title}</Link>{r.role==="daily_reference"&&"（正文附加引用）"}</li>)}</ul></>}
   <dl className="gm-kv"><dt>身份</dt><dd>{source.canonicalWorkId}</dd><dt>取材日期</dt><dd>{source.observedOn}</dd>
   {Object.entries(source.version).map(([k,v])=><div className="gm-kv-row" key={k}><dt>{k}</dt><dd>{valueText(v)}</dd></div>)}
   <dt>来源制品 SHA-256</dt><dd><code>{source.contentSha256}</code></dd></dl>
@@ -94,7 +92,7 @@ function EvidenceLinks({relation:r,bundle,code=false}:{relation:Relation;bundle:
  const mod=bundle.payload.mods.find(m=>m.id===r.modId)!;
  const community=bundle.payload.sourceSnapshots.find(s=>s.id===r.sourceSnapshotId);
  const modSources=[...new Set(r.modEvidence.map(e=>e.sourceSnapshotId))].map(id=>bundle.payload.sourceSnapshots.find(s=>s.id===id)).filter((s):s is Source=>!!s);
- return <p className="gm-evidence-links"><span>来源：</span>{modSources.length?modSources.map((s,i)=><External key={s.id} href={s.url}>MOD 原文{modSources.length>1?" "+(i+1):""}</External>):<External href={mod.canonicalPage}>MOD 登记</External>}{community&&<External href={community.url}>{community.kind==="pr"?"PR 原文":"论文原文"}</External>}{community?.reportReferences?.filter(ref=>!isWithdrawnTopicLink(ref.href)).slice(0,2).map((ref,i)=><Link key={ref.href+i} to={ref.href}>{ref.title}</Link>)}{code&&r.codeReferences?.map((e,i)=><External key={e.url+e.label} href={e.url}>{e.side==="mod"?"MOD":"社区"}代码{r.codeReferences!.length>1?" "+(i+1):""}</External>)}</p>;
+ return <p className="gm-evidence-links"><span>来源：</span>{modSources.length?modSources.map((s,i)=><External key={s.id} href={s.url}>MOD 原文{modSources.length>1?" "+(i+1):""}</External>):<External href={mod.canonicalPage}>MOD 登记</External>}{community&&<External href={community.url}>{community.kind==="pr"?"PR 原文":"论文原文"}</External>}{community?.reportReferences?.slice(0,2).map((ref,i)=><Link key={ref.href+i} to={ref.href}>{ref.title}</Link>)}{code&&r.codeReferences?.map((e,i)=><External key={e.url+e.label} href={e.url}>{e.side==="mod"?"MOD":"社区"}代码{r.codeReferences!.length>1?" "+(i+1):""}</External>)}</p>;
 }
 export function Comparison({relation:r,bundle}:{relation:Relation;bundle:Bundle;query?:URLSearchParams}) {
  const source=bundle.payload.sourceSnapshots.find(s=>s.id===r.sourceSnapshotId);

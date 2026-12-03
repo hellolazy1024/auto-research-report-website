@@ -7,7 +7,6 @@ import { Badge,ComparisonCollection,Empty,External,History,ModCard,Profile,Quest
 import type { Bundle,GroupIndex } from "../features/group-mods/types";
 import { inferenceStageNames, isInferenceStage, legacyStageLabels, modStageView } from "../features/group-mods/stages";
 import { StageDistribution } from "../features/group-mods/StageDistribution";
-import { isWithdrawnTopic } from "./withdrawn-topics";
 import "../features/group-mods/group-mods.css";
 
 export default function GroupMods() {
@@ -91,7 +90,7 @@ export function GroupModContent({bundle,index}:{bundle:Bundle;index:GroupIndex})
 function Metric({value,label}:{value:number;label:string}){return <div><strong>{value}</strong><span>{label}</span></div>;}
 function TopicContexts({bundle,modId}:{bundle:Bundle;modId:string}) {
  const coverage=bundle.payload.coverage.find(c=>c.modId===modId);
- const topics=coverage?.topicContexts.filter(c=>!isWithdrawnTopic(c.topicId))||[];
+ const topics=coverage?.topicContexts||[];
  const names:Record<string,string>={"aclgraph":"ACL Graph","speculative-decoding":"推测解码"};
  return topics.length?<section className="gm-panel"><h2>继续阅读相关专题</h2><p>以下是范围导航，不计为已确认的方法关系。</p><div className="gm-actions">{topics.map(c=><Link key={c.topicId} to={"/topics/"+c.topicId}>{names[c.topicId]||c.topicId}</Link>)}</div></section>:null;
 }

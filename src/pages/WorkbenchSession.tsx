@@ -11,11 +11,15 @@ export type WorkbenchSessionState = {
   loginLocal: (username: string, password: string) => Promise<Session>;
   registerLocal: (username: string, password: string, displayName?: string) => Promise<Session>;
   cancelLocalAuth: () => void;
+  /** Forward authentication denials from Agent/Notes requests or SSE transports. */
+  notifyAuthRejected?: (error: WorkbenchError) => void;
+  /** Synchronously abort streams and clear private memory before React rerenders. */
+  onClearMemory?: (listener: () => void) => () => void;
 };
 const Context = createContext<WorkbenchSessionState | null>(null);
 export const useWorkbenchSession = () => useContext(Context);
 const anonymousCodes = new Set(["authentication_required", "not_authenticated", "unauthenticated"]);
-const expiredCodes = new Set(["session_expired", "session_revoked"]);
+const expiredCodes = new Set(["session_expired", "session_revoked", "authz_stale"]);
 const disabledCodes = new Set(["member_disabled", "member_inactive"]);
 const admissionCodes = new Set(["member_not_allowed", "not_admitted", "not_approved"]);
 function businessResult(error: WorkbenchError) {
@@ -30,6 +34,7 @@ function businessMessage(error: WorkbenchError) {
   if (admissionCodes.has(error.code)) return login + (login ? "当前 GitHub 账号尚未开通研究权限，请联系管理员。" : "当前账号尚未开通研究权限，请联系管理员。");
   if (error.code === "session_expired") return "登录会话已过期，请重新登录。";
   if (error.code === "session_revoked") return "登录会话已失效，请重新登录。";
+  if (error.code === "authz_stale") return "账号权限状态已更新，请重新登录。";
   if (error.code === "oauth_failed") return "本次 GitHub 登录未完成，请重新登录。";
   if (error.code === "github_unavailable") return "GitHub 登录暂不可用，请稍后重新登录。";
   return "";
@@ -58,15 +63,27 @@ function EnabledSession({ children }: { children: ReactNode }) {
   const flight = useRef<Promise<void> | null>(null), generation = useRef(0);
   const signingOut = useRef(false), alive = useRef(true);
   const authOp = useRef(0), authAbort = useRef<AbortController | null>(null);
+  const clearListeners = useRef(new Set<() => void>());
+  const onClearMemory = useCallback((listener: () => void) => {
+    clearListeners.current.add(listener);
+    return () => { clearListeners.current.delete(listener); };
+  }, []);
+  const clearMemory = useCallback(() => {
+    for (const listener of [...clearListeners.current]) {
+      try { listener(); } catch { /* One consumer cannot prevent the others from clearing. */ }
+    }
+  }, []);
   const cancelLocalAuth = useCallback(() => {
     authOp.current++; authAbort.current?.abort(); authAbort.current = null; api.cancelAuth();
   }, [api]);
   const acceptSession = useCallback((next: Session) => {
     generation.current++; api.cancelPending(); flight.current = null;
+    if (current.current && (current.current.member.user_id !== next.member.user_id
+      || current.current.member.authz_version !== next.member.authz_version)) clearMemory();
     loginResult.current = ""; logoutPending.current = false; signingOut.current = false;
     setMessage(""); setCheckError(""); setLogoutRetry(null); setChecking(false); setValidating(false);
     api.adoptSession(next); current.current = next; setSession(next);
-  }, [api]);
+  }, [api, clearMemory]);
   const authenticateLocal = useCallback(async (request: (signal: AbortSignal) => Promise<Session>) => {
     cancelLocalAuth();
     if (!alive.current || signingOut.current || logoutPending.current) throw new DOMException("Aborted", "AbortError");
@@ -85,14 +102,21 @@ function EnabledSession({ children }: { children: ReactNode }) {
   const reject = useCallback((error: WorkbenchError) => {
     // Logout classifies its own response; clearing here would turn its 401 into an abort.
     if (!alive.current || signingOut.current) return;
+    cancelLocalAuth();
     const hadSession = !!current.current;
     generation.current++; flight.current = null; api.clear(); current.current = undefined;
+    clearMemory();
     setSession(undefined); setChecking(false); setValidating(false); setCheckError("");
     const notice = businessMessage(error) || (hadSession && anonymousCodes.has(error.code) ? "登录会话已失效，请重新登录。" : "");
     if (notice) loginResult.current = notice;
     // T01 notices are consumed once; a later ordinary anonymous check must not erase one.
     setMessage(loginResult.current);
-  }, [api]);
+  }, [api, clearMemory, cancelLocalAuth]);
+  const notifyAuthRejected = useCallback((error: WorkbenchError) => {
+    if (error.status === 401 || error.status === 403 || error.code === "authz_stale") {
+      reject(error);
+    }
+  }, [reject]);
   const checkSession = useCallback((): Promise<void> => {
     if (!alive.current || signingOut.current || logoutPending.current) return Promise.resolve();
     if (flight.current) return flight.current;
@@ -102,13 +126,15 @@ function EnabledSession({ children }: { children: ReactNode }) {
       try {
         const next = await api.session();
         if (!alive.current || expected !== generation.current || expectedAuthOp !== authOp.current || expectedApiAuthEpoch !== api.currentAuthEpoch()) return;
+        if (current.current && (current.current.member.user_id !== next.member.user_id
+          || current.current.member.authz_version !== next.member.authz_version)) clearMemory();
         loginResult.current = ""; current.current = next; setSession(next); setMessage(""); setCheckError("");
       } catch (error) {
         if (!alive.current || expected !== generation.current || expectedAuthOp !== authOp.current || expectedApiAuthEpoch !== api.currentAuthEpoch() || isAbort(error)) return;
         if (!current.current && authAbort.current !== null && error instanceof WorkbenchError && error.status === 401 && anonymousCodes.has(error.code)) return;
         if (error instanceof WorkbenchError && businessResult(error)) reject(error);
         else {
-          const denied = error instanceof WorkbenchError && [401, 403].includes(error.status);
+          const denied = error instanceof WorkbenchError && ([401, 403].includes(error.status) || error.code === "authz_stale");
           if (denied || (current.current && Date.parse(current.current.expires_at) <= Date.now())) {
             const expired = !!current.current && Date.parse(current.current.expires_at) <= Date.now();
             reject(expired ? new WorkbenchError("", "session_expired", 401) : error as WorkbenchError);
@@ -123,7 +149,7 @@ function EnabledSession({ children }: { children: ReactNode }) {
     });
     flight.current = request;
     return request;
-  }, [api, reject]);
+  }, [api, reject, clearMemory]);
   useEffect(() => {
     alive.current = true; api.onSessionRejected = reject; void checkSession();
     const refresh = () => { if (!document.hidden) void checkSession(); };
@@ -144,6 +170,7 @@ function EnabledSession({ children }: { children: ReactNode }) {
     if (hadInFlightAuth) logoutNeedsServerCheck.current = true;
     generation.current++; flight.current = null; api.cancelPending(); loginResult.current = "";
     signingOut.current = true; logoutPending.current = true; current.current = undefined;
+    clearMemory();
     setSession(undefined); setChecking(true); setValidating(false); setLogoutRetry(null); setCheckError("");
     let logoutRequested = false;
     try {
@@ -192,5 +219,5 @@ function EnabledSession({ children }: { children: ReactNode }) {
     if (locationRef.current.pathname !== adminLocation) navigate(next);
   };
   const connection = session && checkError ? `${checkError} 已暂停新的操作，已接收的生成继续。` : "";
-  return <Context.Provider value={{ api, session, checking, validating, message, checkError, connection, logoutRetry, checkSession, logout, research, rememberResearch, openResearch, acceptSession, loginLocal, registerLocal, cancelLocalAuth }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ api, session, checking, validating, message, checkError, connection, logoutRetry, checkSession, logout, research, rememberResearch, openResearch, acceptSession, loginLocal, registerLocal, cancelLocalAuth, notifyAuthRejected, onClearMemory }}>{children}</Context.Provider>;
 }

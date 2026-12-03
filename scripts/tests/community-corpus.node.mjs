@@ -142,23 +142,10 @@ test("missing/duplicate current pointers, version mismatches, synthetic reports 
   await assert.rejects(access(path.join(f.directory, ".qa")));
 });
 
-test("KV intake excludes search receipts/rejected/pending material; snapshots require admitted membership; topic KV legacy is excluded", async t => {
-  const descriptors = ["kv_research", "kv_community", "kv_weekly"].map(adapter => descriptor(adapter));
-  descriptors.push({ ...descriptor("topic_index"), excludeTopicIds: ["kv-cache", "aclgraph"] });
-  const f = await fixture(t, descriptors);
-  await put(f.directory, descriptors[0].path, { entries: [pr(10), pr(11, { decision: "excluded" }),
-    pr(12, { decision: "pending" }), pr(13, { kind: "paper" })] });
-  await put(f.directory, descriptors[1].path, { edition: "2026-11-23", newEntries: [pr(14)],
-    snapshots: [pr(10, { checkedAt: "2026-11-23", headSha: "new", baseline: { checkedAt: "2026-11-17", headSha: "old" } }), pr(14), pr(91)], stories: [], evidenceReview: { checks: [] },
-    observations: [], followUps: [], search: { candidates: [pr(92), pr(10)] } });
-  await put(f.directory, descriptors[2].path, { sources: [
-    { ...pr(10), id: "recheck", workId: id(10), kind: "pr", url: "https://github.com/a/fork/tree/abc",
-      version: "abc", checkedAt: "2026-11-24" },
-    { id: "paper", kind: "paper", workId: "paper:arxiv:2601.00001", url: url(93) },
-    { id: "proposal", kind: "proposal", workId: "github-issue:example/engine#94", url: "https://github.com/example/engine/issues/94" }
-  ], reports: [], revisions: [] });
-  await put(f.directory, descriptors[3].path, { topics: [
-    { id: "kv-cache", entries: [pr(95, { workId: id(95) })] },
+test("topic intake excludes superseded ACL archives and keeps PR references separate from papers and documentation", async t => {
+  const source = { ...descriptor("topic_index"), excludeTopicIds: ["aclgraph"] };
+  const f = await fixture(t, [source]);
+  await put(f.directory, source.path, { topics: [
     { id: "aclgraph", entries: [pr(98, { workId: id(98) })],
       report: { references: [pr(99)], pendingEvidence: [pr(100)] } },
     { id: "speculative-decoding", entries: [pr(15, { workId: id(15), day: "2026-11-01", version: "current", number: "A1" })],
@@ -170,19 +157,12 @@ test("KV intake excludes search receipts/rejected/pending material; snapshots re
       ], evidenceDetails: [{ id: "E1-detail", mechanism: "机制正文", sourceIds: ["E1"] }] } }
   ] });
   const built = await f.build(), works = new Map(built.works.works.map(work => [work.workId, work]));
-  assert.deepEqual([...works.keys()].sort(), [1, 10, 14, 15, 16].map(n => id(n)).sort());
-  assert.equal(built.manifest.counts.topicNewPRs, 4);
-  assert.equal(built.diagnostics.sources.find(row => row.adapter === "kv_community").excluded.raw_search_candidates, 2);
-  assert.equal(built.diagnostics.sources.find(row => row.adapter === "topic_index").excluded["superseded_kv-cache"], 1);
+  assert.deepEqual([...works.keys()].sort(), [1, 15, 16].map(n => id(n)).sort());
+  assert.equal(built.manifest.counts.topicNewPRs, 2);
   assert.equal(built.diagnostics.sources.find(row => row.adapter === "topic_index").excluded.superseded_aclgraph, 1);
-  assert.equal(works.get(id(10)).observations.find(row => row.referenceKind === "material" && row.sourceFile.includes("kv_weekly")).sourceUrl,
-    "https://github.com/a/fork/tree/abc");
   assert.ok(works.get(id(16)).observations.some(row => row.text.includes("机制正文")));
   assert.ok(works.get(id(16)).observations.every(row => row.topicReportVersion === "frozen-topic-version" && row.topicReportAsOf === "2026-11-18"));
   assert.ok(works.get(id(16)).observations.every(row => row.href.startsWith("/topics/speculative-decoding?view=report&edition=2026-11-18") && !row.href.includes("legacy=1")));
-  const baseline = works.get(id(10)).observations.find(row => row.referenceKind === "baseline_state");
-  assert.equal(baseline.observedAt, "2026-11-17");
-  assert.equal(baseline.prVersion.headSha, "old");
   assert.equal(built.diagnostics.notes.find(row => row.kind === "non_pr_reference_url").url,
     "https://github.com/example/engine/issues/97");
 });
@@ -313,18 +293,18 @@ test("missing or extra ACL analysis chunk imports, whitelist entries, and adapte
 });
 
 test("repository identity conflicts inside a typed PR record cannot silently merge different works", async t => {
-  const source = descriptor("kv_research"), f = await fixture(t, [source]);
-  await put(f.directory, source.path, { entries: [pr(10, { url: url(10, "example/different") })] });
+  const source = descriptor("topic_index"), f = await fixture(t, [source]);
+  await put(f.directory, source.path, { topics: [{ id: "engineering", entries: [pr(10, { workId: id(10), url: url(10, "example/different") })] }] });
   await assert.rejects(f.build(), /Conflicting PR identities/);
 });
 
 test("repeated daily observations and topic copies merge by full identity while retaining all source records", async t => {
-  const source = descriptor("kv_research"), f = await fixture(t, [source]);
+  const source = descriptor("topic_index"), f = await fixture(t, [source]);
   const catalog = JSON.parse(await readFile(path.join(f.directory, "public/word-reports/catalog.json"), "utf8"));
   catalog.days["2026-11-02"] = { current: "later", versions: [{ sha256: "later", path: "2026-11-02/later/report.json" }] };
   await put(f.directory, "public/word-reports/catalog.json", catalog);
   await put(f.directory, "public/word-reports/2026-11-02/later/report.json", report([entry(1)], "2026-11-02", "later"));
-  await put(f.directory, source.path, { entries: [pr(1), pr(1, { id: id(1, "example/other"), url: url(1, "example/other") })] });
+  await put(f.directory, source.path, { topics: [{ id: "engineering", entries: [pr(1), pr(1, { id: id(1, "example/other"), url: url(1, "example/other") })] }] });
   const built = await f.build(), one = built.works.works.find(work => work.workId === id(1));
   assert.equal(one.observations.length, 3);
   assert.equal(new Set(one.observations.map(row => row.id)).size, 3);
@@ -351,14 +331,14 @@ test("flow is a version-aware cross-check and cannot introduce a stale or duplic
 });
 
 async function runtimeFixture(t) {
-  const source = descriptor("kv_research");
+  const source = descriptor("topic_index");
   const runtime = { entryPoint: "src/TopicPages.tsx", indexLoader: "src/Loader.tsx", indexRequest: "topics.json",
     staticJson: [source.path], globs: [{ module: "src/weekly.ts", pattern: "../weekly/*.json",
       directory: "weekly", suffix: ".json", adapter: "specdec_weekly", selection: "all direct imported editions" }] };
   const f = await fixture(t, [source], { runtime });
-  await put(f.directory, source.path, { entries: [pr(10)] });
+  await put(f.directory, source.path, { topics: [{ id: "engineering", entries: [pr(10)] }] });
   await put(f.directory, "src/TopicPages.tsx",
-    'import data from "../materials/kv_research.json";\nimport type X from "../unused.json";\nimport { type Y } from "../unused-two.json";\nexport * from "./weekly";\n');
+    'import data from "../materials/topic_index.json";\nimport type X from "../unused.json";\nimport { type Y } from "../unused-two.json";\nexport * from "./weekly";\n');
   await put(f.directory, "src/Loader.tsx", 'const value = useJson("topics.json");\n');
   await put(f.directory, "src/weekly.ts",
     'const files = import.meta.glob<Edition>("../weekly/*.json", { eager: true, import: "default" });\n');
@@ -373,12 +353,12 @@ async function runtimeFixture(t) {
 
 test("actual runtime imports and exact nonrecursive glob define the topic source boundary; type-only imports are ignored", async t => {
   const f = await runtimeFixture(t), built = await f.build();
-  assert.deepEqual(built.diagnostics.runtimeImportGraph.staticJson, ["materials/kv_research.json"]);
+  assert.deepEqual(built.diagnostics.runtimeImportGraph.staticJson, ["materials/topic_index.json"]);
   assert.deepEqual(built.works.works.map(work => work.workId).sort(), [id(1), id(10), id(20)].sort());
   assert.equal(built.works.works.find(work => work.workId === id(20)).observations.length, 2);
   assert.equal(built.manifest.sourceWhitelist.filter(source => source.adapter === "specdec_weekly").length, 2);
   assert.ok(!built.manifest.inputs.some(input => /unused|draft/.test(input.path)));
-  await put(f.directory, "src/TopicPages.tsx", 'import data from "../materials/kv_research.json";\nimport "../new.json";\nexport * from "./weekly";\n');
+  await put(f.directory, "src/TopicPages.tsx", 'import data from "../materials/topic_index.json";\nimport "../new.json";\nexport * from "./weekly";\n');
   await put(f.directory, "new.json", { entries: [pr(97)] });
   await assert.rejects(f.build(), /Runtime JSON whitelist drift/);
 });
@@ -429,6 +409,25 @@ test("stable serialization is independent of object insertion order and matches 
   assert.equal(canonicalStringify({ b: { d: 4, c: 3 }, a: 1 }), canonicalStringify({ a: 1, b: { c: 3, d: 4 } }));
 });
 
+test("wrapped problem analysis keeps its own topic links and explicit PR pointers", async t => {
+  const source = { ...descriptor("problem_analysis"), topicId: "pipeline-reordering" };
+  const fx = await fixture(t, [source]);
+  await put(fx.directory, source.path, { provenance: { note: "prototype" }, problems: [{
+    id: "microbatch", title: "微批重叠", gap: { researchOpportunity: "待验证" },
+    papers: [{ title: "paper", url: url(999) }],
+    prs: [{ id: "pr-example-44", prId: id(44), repository: "example/engine", number: 44,
+      url: url(44), title: "overlap", optimization: "preserve dependency", evidenceRefs: [{ sourceUrl: url(888) }] }],
+  }] });
+  const built = await fx.build();
+  const work = built.works.works.find(row => row.workId === id(44));
+  assert.ok(work);
+  const observation = work.observations[0];
+  assert.equal(observation.topicId, "pipeline-reordering");
+  assert.equal(observation.jsonPointer, "/problems/0/prs/0");
+  assert.equal(observation.href, "/topics/pipeline-reordering?view=analysis&problem=microbatch&card=pr-example-44");
+  assert.ok(!built.works.works.some(row => [id(888), id(999)].includes(row.workId)));
+});
+
 test("real current site corpus retains the known PR sources and prerequisite without asserting frozen totals", async () => {
   const built = await buildCommunityCorpus({ root, generatedAt: clock });
   for (const range of ["1-2", "3-4", "5-6"]) assert.ok(built.diagnostics.runtimeImportGraph.staticJson.includes("src/pages/aclgraph-data/problems-" + range + ".json"));
@@ -442,14 +441,25 @@ test("real current site corpus retains the known PR sources and prerequisite wit
   assert.equal(counts.totalUniquePRs, built.works.works.length);
   assert.equal(counts.totalObservations, built.works.works.reduce((sum, work) => sum + work.observations.length, 0));
   const works = new Map(built.works.works.map(work => [work.workId, work]));
+  const slo = works.get("github:vllm-project/vllm-ascend#20242");
+  assert.ok(slo?.observations.some(row => row.role === "topic" && row.topicId === "slo-inference-execution"
+    && row.href === "/topics/slo-inference-execution?view=analysis&problem=graph-padding&card=pr-20242"));
+  for (const number of [54136, 55809, 70837, 63096]) {
+    const work = works.get("github:vllm-project/vllm#" + number);
+    assert.ok(work.observations.some(row => row.topicId === "inference-diagnosis"
+      && row.href.includes("/topics/inference-diagnosis?view=analysis")
+      && row.href.includes("card=pr-" + number)));
+  }
   const dependency = works.get("github:vllm-project/vllm#65102");
   const source = dependency.observations.find(row => row.day === "2026-11-02" && row.entryNumber === "V17" && row.role === "daily_reference");
   assert.equal(source.mainWorkId, "github:vllm-project/vllm#65103");
   assert.equal(source.referenceKind, "prerequisite");
   assert.ok(!dependency.observations.some(row => row.role === "daily_main"));
-  assert.ok(!built.manifest.inputs.some(input => /^src\/pages\/kv-/.test(input.path)));
+  const publishedTopics = new Set(JSON.parse(await readFile(path.join(root, "public/word-reports/topics.json"), "utf8")).topics.map(topic => topic.id));
+  assert.ok(built.diagnostics.runtimeImportGraph.staticJson.includes("src/pages/pipeline-reordering-data.json"));
+  publishedTopics.add("pipeline-reordering"); // Static topic is routed directly by TopicPages.
   for (const work of built.works.works) for (const observation of work.observations)
-    assert.ok(!observation.href.startsWith("/topics/kv-cache"), observation.href);
+    if (observation.role === "topic") assert.ok(publishedTopics.has(observation.topicId), observation.href);
   for (const range of ["1-2", "3-4", "5-6"])
     assert.ok(built.manifest.inputs.some(input => input.path === "src/pages/aclgraph-data/problems-" + range + ".json"));
   assert.ok(built.manifest.inputs.every(input => !path.isAbsolute(input.path) && /^[a-f0-9]{64}$/.test(input.sha256)));

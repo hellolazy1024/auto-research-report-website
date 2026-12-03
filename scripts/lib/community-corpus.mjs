@@ -286,14 +286,6 @@ function nestedValues(value, key) {
 
 function topicProjector(documents, notes) {
   const records = [], sourceStats = [];
-  const get = adapter => documents.find(item => item.source.adapter === adapter)?.data;
-  const includedKv = new Map();
-  for (const record of [...(get("kv_research")?.entries || []), ...(get("kv_community")?.newEntries || [])]) {
-    if (record.kind !== "pr" || record.decision !== "included") continue;
-    const identity = recordIdentity(record, "KV library");
-    if (identity) includedKv.set(identity.workId, record);
-  }
-  const weeklySources = new Map((get("kv_weekly")?.sources || []).map(item => [item.id, item]));
   function emit(doc, identity, pointer, raw, href, options = {}) {
     if (!identity) return;
     const primary = options.primary || raw;
@@ -302,7 +294,7 @@ function topicProjector(documents, notes) {
       "createdAt", "updatedAt", "mergedAt"].filter(key => primary[key] !== undefined).map(key => [key, primary[key]]));
     records.push(makeObservation(identity, { role: "topic", sourceFile: doc.source.path, jsonPointer: pointer,
       title, text: flattenText(raw), raw, href, sourceUrl: primary.url || identity.url,
-      topicId: options.topicId || doc.data.topicId || "kv-cache",
+      topicId: options.topicId || doc.data.topicId,
       ...(options.topicReportVersion ? { topicReportVersion: options.topicReportVersion } : {}),
       ...(options.topicReportAsOf ? { topicReportAsOf: options.topicReportAsOf } : {}),
       sourceId: doc.source.id, referenceKind: options.referenceKind || "material",
@@ -318,10 +310,7 @@ function topicProjector(documents, notes) {
     const identity = recordIdentity(raw, doc.source.path + pointer);
     if (identity) emit(doc, identity, pointer, raw, href, options);
   }
-  function kvHref(id, view = "evidence") {
-    return "/topics/kv-cache?" + new URLSearchParams({ view, q: id }).toString();
-  }
-  function contextForIds(doc, raw, pointer, ids, href, lookup = includedKv, options = {}) {
+  function contextForIds(doc, raw, pointer, ids, href, lookup, options = {}) {
     for (const id of unique(ids)) {
       const identity = normalizePrIdentity(id), primary = identity && lookup.get(identity.workId);
       if (!primary) {
@@ -335,95 +324,19 @@ function topicProjector(documents, notes) {
   for (const doc of documents) {
     const start = records.length, data = doc.data, adapter = doc.source.adapter;
     const ignored = {};
-    if (adapter === "kv_research") {
-      data.entries.forEach((row, i) => {
-        if (row.kind === "pr" && row.decision === "included")
-          emitRecord(doc, row, "/entries/" + i, kvHref(row.id));
-        else ignored[row.kind === "pr" ? "decision_" + row.decision : "paper"] =
-          (ignored[row.kind === "pr" ? "decision_" + row.decision : "paper"] || 0) + 1;
-      });
-    } else if (adapter === "kv_community") {
-      data.newEntries.forEach((row, i) => {
-        if (row.kind === "pr" && row.decision === "included") emitRecord(doc, row, "/newEntries/" + i, kvHref(row.id));
-      });
-      for (const key of ["snapshots", "stories"]) (data[key] || []).forEach((row, i) => {
-        const identity = recordIdentity(row, doc.source.path + "/" + key + "/" + i);
-        if (identity && includedKv.has(identity.workId)) {
-          emit(doc, identity, "/" + key + "/" + i, row, kvHref(identity.workId, key === "stories" ? "report" : "evidence"));
-          if (key === "snapshots" && row.baseline)
-            emit(doc, identity, "/" + key + "/" + i + "/baseline", row.baseline, kvHref(identity.workId),
-              { primary: { ...row, ...row.baseline }, referenceKind: "baseline_state" });
-        }
-      });
-      (data.evidenceReview?.checks || []).forEach((row, i) => {
-        const identity = recordIdentity(row, doc.source.path + "/evidenceReview/checks/" + i);
-        if (identity && includedKv.has(identity.workId))
-          emit(doc, identity, "/evidenceReview/checks/" + i, row, kvHref(identity.workId), { referenceKind: "source_recheck" });
-      });
-      (data.observations || []).forEach((row, i) => contextForIds(doc, row, "/observations/" + i,
-        row.storySlugs.flatMap(slug => data.stories.filter(story => story.slug === slug).map(story => story.id)),
-        "/topics/kv-cache?view=report&edition=" + data.edition));
-      (data.followUps || []).forEach((row, i) => contextForIds(doc, row, "/followUps/" + i, row.ids,
-        "/topics/kv-cache?view=report&edition=" + data.edition));
-      ignored.raw_search_candidates = data.search?.candidates?.length || 0;
-    } else if (adapter === "kv_study") {
-      const methods = new Map(data.methods.map(row => [row.workId, row]));
-      data.methods.forEach((row, i) => emitRecord(doc, row, "/methods/" + i,
-        "/topics/kv-cache?view=compare&part=kv-pr-" + row.number));
-      (data.sources || []).forEach((row, i) => {
-        if (normalizePrIdentity(row.url)) emitRecord(doc, row, "/sources/" + i, "/topics/kv-cache?view=compare");
-        else ignored.non_pr_sources = (ignored.non_pr_sources || 0) + 1;
-      });
-      for (const key of ["observations", "questions"]) (data[key] || []).forEach((row, i) =>
-        contextForIds(doc, row, "/" + key + "/" + i,
-          data.methods.filter(method => (row.numbers || []).includes(method.number)).map(method => method.workId),
-          "/topics/kv-cache?view=compare", methods));
-    } else if (adapter === "kv_overview") {
-      for (const [pointer, row] of [...(data.judgments || []).map((row, i) => ["/judgments/" + i, row]),
-        ...(data.directions || []).map((row, i) => ["/directions/" + i, row]), ["/validation", data.validation]]) {
-        if (!row) continue;
-        contextForIds(doc, row, pointer, row.evidence?.prs || [], "/topics/kv-cache");
-        for (const sourceId of row.evidence?.sources || []) {
-          const primary = weeklySources.get(sourceId);
-          if (primary?.kind !== "pr") continue;
-          const identity = recordIdentity(primary, "KV weekly source " + sourceId);
-          emit(doc, identity, pointer + "/evidence/sources/" + (row.evidence.sources.indexOf(sourceId)), row,
-            "/topics/kv-cache", { primary, referenceKind: "cited_context" });
-        }
-      }
-    } else if (adapter === "kv_synthesis") {
-      data.groups.forEach((row, i) => {
-        const lookup = new Map([...includedKv].filter(([, record]) => record.topics?.includes(row.id)));
-        contextForIds(doc, row, "/groups/" + i, row.engineeringIds,
-          "/topics/kv-cache?view=survey&topic=" + row.id, lookup);
-      });
-    } else if (adapter === "kv_weekly") {
-      const lookup = new Map();
-      data.sources.forEach((row, i) => {
-        if (row.kind !== "pr") { ignored[row.kind] = (ignored[row.kind] || 0) + 1; return; }
-        const identity = recordIdentity(row, doc.source.path + "/sources/" + i);
-        if (identity) {
-          lookup.set(identity.workId, row);
-          emit(doc, identity, "/sources/" + i, row, "/topics/kv-cache?" +
-            (row.readingSearch || new URLSearchParams({ view: "evidence", q: identity.workId }).toString()));
-        }
-      });
-      (data.revisions || []).forEach((row, i) => contextForIds(doc, row, "/revisions/" + i,
-        [row.workId], "/topics/kv-cache?view=report", lookup, { referenceKind: "source_revision" }));
-      data.reports.forEach((report, ri) => {
-        for (const key of ["questions", "progress"]) (report[key] || []).forEach((row, i) =>
-          contextForIds(doc, row, "/reports/" + ri + "/" + key + "/" + i,
-            nestedValues(row, "sourceIds").map(id => weeklySources.get(id)).filter(source => source?.kind === "pr")
-              .map(source => source.workId), "/topics/kv-cache?view=report&week=" + report.week, lookup));
-      });
-    } else if (adapter === "aclgraph_analysis") {
-      check(Array.isArray(data), "Expected ACL Graph analysis problem array: " + doc.source.path);
-      data.forEach((problem, pi) => {
+    if (adapter === "aclgraph_analysis" || adapter === "problem_analysis") {
+      const wrapped = adapter === "problem_analysis";
+      const topicId = doc.source.topicId || (wrapped ? data.topicId : "aclgraph");
+      check(typeof topicId === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(topicId),
+        "Expected a valid analysis topic ID: " + doc.source.path);
+      const problems = wrapped ? data.problems : data;
+      check(Array.isArray(problems), "Expected ACL Graph analysis problem array: " + doc.source.path);
+      problems.forEach((problem, pi) => {
         if (problem.papers?.length) ignored.paper = (ignored.paper || 0) + problem.papers.length;
         const problemContext = { id: problem.id, index: problem.index, slug: problem.slug,
           title: problem.title, shortTitle: problem.shortTitle, priorityBadge: problem.priorityBadge, gap: problem.gap };
         (problem.prs || []).forEach((card, ci) => {
-          const pointer = "/" + pi + "/prs/" + ci;
+          const pointer = (wrapped ? "/problems" : "") + "/" + pi + "/prs/" + ci;
           const locator = doc.source.path + pointer;
           const repoNumberId = typeof card.repository === "string" && Number.isSafeInteger(card.number)
             ? "github:" + card.repository + "#" + card.number : null;
@@ -434,9 +347,9 @@ function topicProjector(documents, notes) {
           check(identities.every(item => item.workId === identity.workId), "Conflicting ACL Graph PR identities at " + locator);
           check(repoNumberId && normalizePrIdentity(repoNumberId)?.workId === identity.workId,
             "ACL Graph PR repository/number mismatch at " + locator);
-          const href = "/topics/aclgraph?" + new URLSearchParams({ view: "analysis",
+          const href = "/topics/" + topicId + "?" + new URLSearchParams({ view: "analysis",
             problem: String(problem.id), card: String(card.id) }).toString();
-          emit(doc, identity, pointer, { ...card, problemContext }, href, { primary: card, topicId: "aclgraph" });
+          emit(doc, identity, pointer, { ...card, problemContext }, href, { primary: card, topicId });
         });
       });
     } else if (adapter === "specdec_weekly") {

@@ -1,5 +1,6 @@
 """Auth-owned SQLite tables; no global user_version or private research queries."""
 
+import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
@@ -10,6 +11,8 @@ from uuid import uuid4
 
 from .models import AuthError, CurrentMember
 from .security import fingerprint
+
+Pathish = str | os.PathLike[str]
 
 AUTH_SCHEMA_VERSION = 3
 
@@ -56,12 +59,20 @@ def _member(row):
 
 
 class AuthStore:
-    def __init__(self, database_path, *, clock=time, touch_interval_seconds=120):
+    def __init__(
+        self,
+        database_path,
+        *,
+        clock=time,
+        touch_interval_seconds=120,
+        revocation_dir: Pathish | None = None,
+    ):
         if type(touch_interval_seconds) is not int or touch_interval_seconds < 0:
             raise ValueError("invalid session touch interval")
         self.touch_interval_seconds = touch_interval_seconds
         self.database_path = Path(database_path)
         self.clock = clock
+        self.revocation_dir = revocation_dir
 
     @contextmanager
     def connection(self):
@@ -69,20 +80,24 @@ class AuthStore:
         try:
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA busy_timeout=10000")
+            self._replay_revocations(connection)
             yield connection
         finally:
             connection.close()
 
+    def _replay_revocations(self, connection):
+        from ..agent_storage.revocation_log import ensure_control_revocations_replayed
+
+        ensure_control_revocations_replayed(
+            self.database_path.parent, connection=connection, revocation_dir=self.revocation_dir
+        )
+
     @contextmanager
     def transaction(self):
-        with self.connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-                yield connection
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
+        from ..agent_storage.writer_metrics import writer_transaction
+
+        with self.connection() as connection, writer_transaction(connection):
+            yield connection
 
     def initialize(self):
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,151 +125,153 @@ class AuthStore:
             # SQLite requires this outside the transaction. Never rename the old parent:
             # child FK definitions must keep referring to wb_auth_members throughout.
             connection.execute("PRAGMA foreign_keys=OFF")
-            try:
-                connection.execute("BEGIN IMMEDIATE")
-                previous = version()  # Re-check after acquiring the writer lock.
-                if previous == [(3,)]:
+            from ..agent_storage.writer_metrics import writer_attempt
+
+            with writer_attempt(connection):
+                try:
+                    previous = version()  # Re-check after acquiring the writer lock.
+                    if previous == [(3,)]:
+                        connection.rollback()
+                        return
+                    if previous in ([(1,)], [(2,)]):
+                        connection.execute("""CREATE TABLE wb_auth_members_v3 (
+                        user_id TEXT PRIMARY KEY,
+                        auth_provider TEXT NOT NULL DEFAULT 'github' CHECK(auth_provider IN ('github','local')),
+                        github_id INTEGER CHECK(github_id IS NULL OR github_id > 0),
+                        github_login TEXT NOT NULL DEFAULT '',
+                        username TEXT NOT NULL DEFAULT '',
+                        display_name TEXT NOT NULL DEFAULT '',
+                        is_admin INTEGER NOT NULL CHECK(is_admin IN (0,1)),
+                        status TEXT NOT NULL CHECK(status IN ('active','disabled')),
+                        daily_generation_limit INTEGER NOT NULL CHECK(daily_generation_limit BETWEEN 0 AND 100000),
+                        active_job_limit INTEGER NOT NULL CHECK(active_job_limit BETWEEN 1 AND 100),
+                        created_at REAL NOT NULL,
+                        last_login_at REAL,
+                        CHECK((auth_provider='github' AND github_id IS NOT NULL AND github_id > 0) OR
+                              (auth_provider='local' AND github_id IS NULL))
+                    )""")
+                        if previous == [(1,)]:
+                            projection = (
+                                "user_id,'github',github_id,github_login,github_login,github_login"
+                            )
+                        else:
+                            local_name = "COALESCE((SELECT c.username FROM wb_auth_local_credentials c WHERE c.user_id=m.user_id),m.github_login)"
+                            name = f"CASE WHEN auth_kind='local' THEN {local_name} ELSE github_login END"
+                            projection = (
+                                "user_id,auth_kind,CASE WHEN auth_kind='local' THEN NULL ELSE github_id END,"
+                                "CASE WHEN auth_kind='local' THEN '' ELSE github_login END,"
+                                f"{name},{name}"
+                            )
+                        connection.execute(
+                            "INSERT INTO wb_auth_members_v3 "
+                            "(user_id,auth_provider,github_id,github_login,username,display_name,"
+                            "is_admin,status,daily_generation_limit,active_job_limit,created_at,last_login_at) "
+                            f"SELECT {projection},is_admin,status,daily_generation_limit,active_job_limit,"
+                            "created_at,last_login_at FROM wb_auth_members m"
+                        )
+                        if previous == [(2,)]:
+                            connection.execute(
+                                "ALTER TABLE wb_auth_local_credentials ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK(failed_attempts >= 0)"
+                            )
+                            connection.execute(
+                                "ALTER TABLE wb_auth_local_credentials ADD COLUMN locked_until REAL"
+                            )
+                        connection.execute("DROP TABLE wb_auth_members")
+                        connection.execute(
+                            "ALTER TABLE wb_auth_members_v3 RENAME TO wb_auth_members"
+                        )
+                        connection.execute("UPDATE wb_auth_schema SET version=3")
+                    schema = """
+
+                    CREATE TABLE IF NOT EXISTS wb_auth_schema (version INTEGER PRIMARY KEY);
+                    INSERT OR IGNORE INTO wb_auth_schema VALUES (3);
+                    CREATE TABLE IF NOT EXISTS wb_auth_members (
+                        user_id TEXT PRIMARY KEY,
+                        auth_provider TEXT NOT NULL DEFAULT 'github' CHECK(auth_provider IN ('github','local')),
+                        github_id INTEGER CHECK(github_id IS NULL OR github_id > 0),
+                        github_login TEXT NOT NULL DEFAULT '',
+                        username TEXT NOT NULL DEFAULT '',
+                        display_name TEXT NOT NULL DEFAULT '',
+                        is_admin INTEGER NOT NULL CHECK(is_admin IN (0,1)),
+                        status TEXT NOT NULL CHECK(status IN ('active','disabled')),
+                        daily_generation_limit INTEGER NOT NULL CHECK(daily_generation_limit BETWEEN 0 AND 100000),
+                        active_job_limit INTEGER NOT NULL CHECK(active_job_limit BETWEEN 1 AND 100),
+                        created_at REAL NOT NULL,
+                        last_login_at REAL,
+                        CHECK((auth_provider='github' AND github_id IS NOT NULL AND github_id > 0) OR
+                              (auth_provider='local' AND github_id IS NULL))
+                    );
+                    CREATE TABLE IF NOT EXISTS wb_auth_sessions (
+                        token_hash TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL REFERENCES wb_auth_members(user_id),
+                        created_at REAL NOT NULL,
+                        last_seen_at REAL NOT NULL,
+                        expires_at REAL NOT NULL,
+                        revoked_at REAL,
+                        revoke_reason TEXT
+                    );
+                    CREATE INDEX IF NOT EXISTS wb_auth_session_user ON wb_auth_sessions(user_id);
+                    CREATE TABLE IF NOT EXISTS wb_auth_oauth (
+                        state_hash TEXT PRIMARY KEY,
+                        binding_hash TEXT NOT NULL,
+                        verifier TEXT NOT NULL,
+                        return_to TEXT NOT NULL,
+                        expires_at REAL NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS wb_auth_invitations (
+                        token_hash TEXT PRIMARY KEY,
+                        actor_user_id TEXT NOT NULL REFERENCES wb_auth_members(user_id),
+                        github_id INTEGER NOT NULL,
+                        github_login TEXT NOT NULL,
+                        expires_at REAL NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS wb_auth_notices (
+                        token_hash TEXT PRIMARY KEY,
+                        code TEXT NOT NULL,
+                        github_login TEXT,
+                        expires_at REAL NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS wb_auth_audit (
+                        event_id TEXT PRIMARY KEY,
+                        actor_user_id TEXT,
+                        action TEXT NOT NULL,
+                        target_user_id TEXT,
+                        created_at REAL NOT NULL,
+                        result TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS wb_auth_members_created_user ON wb_auth_members(created_at, user_id);
+                    CREATE INDEX IF NOT EXISTS wb_auth_members_login_nocase ON wb_auth_members(github_login COLLATE NOCASE);
+                    CREATE INDEX IF NOT EXISTS wb_auth_audit_created_event ON wb_auth_audit(created_at DESC, event_id);
+                    CREATE INDEX IF NOT EXISTS wb_auth_audit_action_created ON wb_auth_audit(action, created_at DESC, event_id);
+
+
+                    CREATE UNIQUE INDEX IF NOT EXISTS wb_auth_members_github_id_unique ON wb_auth_members(github_id) WHERE github_id IS NOT NULL;
+                    CREATE INDEX IF NOT EXISTS wb_auth_members_username_nocase ON wb_auth_members(username COLLATE NOCASE);
+                    CREATE TABLE IF NOT EXISTS wb_auth_local_credentials (
+                        user_id TEXT PRIMARY KEY REFERENCES wb_auth_members(user_id) ON DELETE CASCADE,
+                        username TEXT NOT NULL,
+                        username_norm TEXT NOT NULL UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL,
+                        password_rotated_at REAL NOT NULL,
+                        disabled_at REAL,
+                        failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK(failed_attempts >= 0),
+                        locked_until REAL
+                    );
+                    """
+                    # executescript would implicitly commit the migration before its FK check.
+                    for statement in schema.split(";"):
+                        if statement.strip():
+                            connection.execute(statement)
+                    if connection.execute("PRAGMA foreign_key_check").fetchall():
+                        raise ValueError("auth migration foreign key check failed")
+                    connection.commit()
+                except BaseException:
                     connection.rollback()
-                    return
-                if previous in ([(1,)], [(2,)]):
-                    connection.execute("""CREATE TABLE wb_auth_members_v3 (
-                    user_id TEXT PRIMARY KEY,
-                    auth_provider TEXT NOT NULL DEFAULT 'github' CHECK(auth_provider IN ('github','local')),
-                    github_id INTEGER CHECK(github_id IS NULL OR github_id > 0),
-                    github_login TEXT NOT NULL DEFAULT '',
-                    username TEXT NOT NULL DEFAULT '',
-                    display_name TEXT NOT NULL DEFAULT '',
-                    is_admin INTEGER NOT NULL CHECK(is_admin IN (0,1)),
-                    status TEXT NOT NULL CHECK(status IN ('active','disabled')),
-                    daily_generation_limit INTEGER NOT NULL CHECK(daily_generation_limit BETWEEN 0 AND 100000),
-                    active_job_limit INTEGER NOT NULL CHECK(active_job_limit BETWEEN 1 AND 100),
-                    created_at REAL NOT NULL,
-                    last_login_at REAL,
-                    CHECK((auth_provider='github' AND github_id IS NOT NULL AND github_id > 0) OR
-                          (auth_provider='local' AND github_id IS NULL))
-                )""")
-                    if previous == [(1,)]:
-                        projection = (
-                            "user_id,'github',github_id,github_login,github_login,github_login"
-                        )
-                    else:
-                        local_name = "COALESCE((SELECT c.username FROM wb_auth_local_credentials c WHERE c.user_id=m.user_id),m.github_login)"
-                        name = (
-                            f"CASE WHEN auth_kind='local' THEN {local_name} ELSE github_login END"
-                        )
-                        projection = (
-                            "user_id,auth_kind,CASE WHEN auth_kind='local' THEN NULL ELSE github_id END,"
-                            "CASE WHEN auth_kind='local' THEN '' ELSE github_login END,"
-                            f"{name},{name}"
-                        )
-                    connection.execute(
-                        "INSERT INTO wb_auth_members_v3 "
-                        "(user_id,auth_provider,github_id,github_login,username,display_name,"
-                        "is_admin,status,daily_generation_limit,active_job_limit,created_at,last_login_at) "
-                        f"SELECT {projection},is_admin,status,daily_generation_limit,active_job_limit,"
-                        "created_at,last_login_at FROM wb_auth_members m"
-                    )
-                    if previous == [(2,)]:
-                        connection.execute(
-                            "ALTER TABLE wb_auth_local_credentials ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK(failed_attempts >= 0)"
-                        )
-                        connection.execute(
-                            "ALTER TABLE wb_auth_local_credentials ADD COLUMN locked_until REAL"
-                        )
-                    connection.execute("DROP TABLE wb_auth_members")
-                    connection.execute("ALTER TABLE wb_auth_members_v3 RENAME TO wb_auth_members")
-                    connection.execute("UPDATE wb_auth_schema SET version=3")
-                schema = """
-
-                CREATE TABLE IF NOT EXISTS wb_auth_schema (version INTEGER PRIMARY KEY);
-                INSERT OR IGNORE INTO wb_auth_schema VALUES (3);
-                CREATE TABLE IF NOT EXISTS wb_auth_members (
-                    user_id TEXT PRIMARY KEY,
-                    auth_provider TEXT NOT NULL DEFAULT 'github' CHECK(auth_provider IN ('github','local')),
-                    github_id INTEGER CHECK(github_id IS NULL OR github_id > 0),
-                    github_login TEXT NOT NULL DEFAULT '',
-                    username TEXT NOT NULL DEFAULT '',
-                    display_name TEXT NOT NULL DEFAULT '',
-                    is_admin INTEGER NOT NULL CHECK(is_admin IN (0,1)),
-                    status TEXT NOT NULL CHECK(status IN ('active','disabled')),
-                    daily_generation_limit INTEGER NOT NULL CHECK(daily_generation_limit BETWEEN 0 AND 100000),
-                    active_job_limit INTEGER NOT NULL CHECK(active_job_limit BETWEEN 1 AND 100),
-                    created_at REAL NOT NULL,
-                    last_login_at REAL,
-                    CHECK((auth_provider='github' AND github_id IS NOT NULL AND github_id > 0) OR
-                          (auth_provider='local' AND github_id IS NULL))
-                );
-                CREATE TABLE IF NOT EXISTS wb_auth_sessions (
-                    token_hash TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL REFERENCES wb_auth_members(user_id),
-                    created_at REAL NOT NULL,
-                    last_seen_at REAL NOT NULL,
-                    expires_at REAL NOT NULL,
-                    revoked_at REAL,
-                    revoke_reason TEXT
-                );
-                CREATE INDEX IF NOT EXISTS wb_auth_session_user ON wb_auth_sessions(user_id);
-                CREATE TABLE IF NOT EXISTS wb_auth_oauth (
-                    state_hash TEXT PRIMARY KEY,
-                    binding_hash TEXT NOT NULL,
-                    verifier TEXT NOT NULL,
-                    return_to TEXT NOT NULL,
-                    expires_at REAL NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS wb_auth_invitations (
-                    token_hash TEXT PRIMARY KEY,
-                    actor_user_id TEXT NOT NULL REFERENCES wb_auth_members(user_id),
-                    github_id INTEGER NOT NULL,
-                    github_login TEXT NOT NULL,
-                    expires_at REAL NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS wb_auth_notices (
-                    token_hash TEXT PRIMARY KEY,
-                    code TEXT NOT NULL,
-                    github_login TEXT,
-                    expires_at REAL NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS wb_auth_audit (
-                    event_id TEXT PRIMARY KEY,
-                    actor_user_id TEXT,
-                    action TEXT NOT NULL,
-                    target_user_id TEXT,
-                    created_at REAL NOT NULL,
-                    result TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS wb_auth_members_created_user ON wb_auth_members(created_at, user_id);
-                CREATE INDEX IF NOT EXISTS wb_auth_members_login_nocase ON wb_auth_members(github_login COLLATE NOCASE);
-                CREATE INDEX IF NOT EXISTS wb_auth_audit_created_event ON wb_auth_audit(created_at DESC, event_id);
-                CREATE INDEX IF NOT EXISTS wb_auth_audit_action_created ON wb_auth_audit(action, created_at DESC, event_id);
-
-
-                CREATE UNIQUE INDEX IF NOT EXISTS wb_auth_members_github_id_unique ON wb_auth_members(github_id) WHERE github_id IS NOT NULL;
-                CREATE INDEX IF NOT EXISTS wb_auth_members_username_nocase ON wb_auth_members(username COLLATE NOCASE);
-                CREATE TABLE IF NOT EXISTS wb_auth_local_credentials (
-                    user_id TEXT PRIMARY KEY REFERENCES wb_auth_members(user_id) ON DELETE CASCADE,
-                    username TEXT NOT NULL,
-                    username_norm TEXT NOT NULL UNIQUE,
-                    password_hash TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    updated_at REAL NOT NULL,
-                    password_rotated_at REAL NOT NULL,
-                    disabled_at REAL,
-                    failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK(failed_attempts >= 0),
-                    locked_until REAL
-                );
-                """
-                # executescript would implicitly commit the migration before its FK check.
-                for statement in schema.split(";"):
-                    if statement.strip():
-                        connection.execute(statement)
-                if connection.execute("PRAGMA foreign_key_check").fetchall():
-                    raise ValueError("auth migration foreign key check failed")
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
-            finally:
-                connection.execute("PRAGMA foreign_keys=ON")
+                    raise
+                finally:
+                    connection.execute("PRAGMA foreign_keys=ON")
 
     def _audit(self, connection, actor, action, target=None, result="success"):
         connection.execute(
@@ -688,6 +705,15 @@ class AuthStore:
                     (now, fingerprint(token)),
                 )
             self._audit(connection, row[0], "logout_all" if all_sessions else "logout", row[0])
+            if all_sessions and _has_member_authz(connection):
+                self._record_authz(connection, row[0])
+
+    def _record_authz(self, connection, owner):
+        from ..agent_storage.revocation_log import record_member_authz
+
+        record_member_authz(
+            connection, self.database_path.parent, owner, revocation_dir=self.revocation_dir
+        )
 
     def invitation(self, actor, identity, seconds, *, actor_authz_version=None):
         token = secrets.token_urlsafe(32)
@@ -874,6 +900,8 @@ class AuthStore:
                 self._audit(connection, actor, action, user_id)
             if not events:
                 self._audit(connection, actor, "member.update", user_id, result="unchanged")
+            if v4 and authz_changed:
+                self._record_authz(connection, user_id)
             return _member(
                 connection.execute(
                     f"SELECT {_member_columns(connection)} FROM wb_auth_members WHERE user_id=?",
@@ -909,3 +937,14 @@ class AuthStore:
                 "DELETE FROM wb_auth_notices WHERE token_hash=?", (fingerprint(token),)
             )
             return row
+
+
+class _RecoveryAuthStore(AuthStore):
+    """Internal to offline restore; never returned to application callers."""
+
+    def _replay_revocations(self, connection):
+        from ..agent_storage.revocation_log import _replay_control
+
+        _replay_control(
+            self.database_path.parent, connection=connection, revocation_dir=self.revocation_dir
+        )

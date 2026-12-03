@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from starlette.responses import JSONResponse
 
+from ..agent_storage.note_targets import sanitize_report_target
+
 MAX_BATCH_BYTES = 1_048_576
 MAX_EVENT_BYTES = 131_072
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
@@ -48,15 +50,18 @@ RESPONSE_HEADERS = {"Cache-Control": "no-store", "Vary": "Cookie, Authorization"
 class NotesError(ValueError):
     """Only server-selected codes and messages may cross the HTTP boundary."""
 
-    def __init__(self, status_code, code):
+    def __init__(self, status_code, code, *, retry_after: int | None = None):
         self.status_code = self.status = status_code
+        self.retry_after = retry_after
         self.code = code if code in MESSAGES else "storage_unavailable"
         super().__init__(MESSAGES[self.code])
 
     def response(self):
         headers = dict(RESPONSE_HEADERS)
         if self.status_code == 429:
-            headers["Retry-After"] = "60"
+            headers["Retry-After"] = (
+                str(max(1, int(self.retry_after))) if self.retry_after is not None else "60"
+            )
         return JSONResponse(
             {"error": {"code": self.code, "message": str(self), "requestId": str(uuid4())}},
             status_code=self.status_code,
@@ -291,7 +296,7 @@ def validate_target(target):
                 fields(selector, ("type", "start", "end"), ("type", "start", "end"))
                 require(kind == "TextPositionSelector")
                 require(integer(selector["end"]) > integer(selector["start"], 0))
-    return target
+    return sanitize_report_target(target)
 
 
 def validate_note_event(event):

@@ -1,0 +1,461 @@
+{
+  "schemaVersion": 1,
+  "day": "2026-11-29",
+  "sha256": "d21d5c65a261a44e4e69453192c57bc6936a5b71e486ed593c77490687ff8429",
+  "title": "vLLM 与 vLLM Ascend 性能优化日报",
+  "intro": [
+    [
+      {
+        "text": "工程 PR 从 vLLM 与 vLLM Ascend 两仓北京时间当日合入的条目中筛选。"
+      }
+    ]
+  ],
+  "sections": [
+    {
+      "key": "summary",
+      "title": "一 本日归纳",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "复用准备结果并直接处理原格式，省去重复构建和转换。CUDA缓存对齐后的Mamba状态索引供后续复用，推测解码的接受计数也复用预分配批次。受支持架构的自动后端在适用预填场景直接排序BF16得分，省去FP32副本，其余情况沿用原路径。\n\n把既有均衡与缓存能力扩到受限平台，缓解等待和容量压力。ROCm上仅为DeepSeek-V4.1的该后端开放专家均衡，按负载迁移专家副本并原地更新权重。RDNA4按架构接入原生注意力内核，首次可用Octave KV缓存，同显存下可容纳更多令牌。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "flow",
+      "title": "二 推理流程与优化位置",
+      "figure": "2026-11-29/d21d5c65a261a44e4e69453192c57bc6936a5b71e486ed593c77490687ff8429/flow.png",
+      "blocks": []
+    },
+    {
+      "key": "startup",
+      "title": "三 服务启动与模型准备",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本章关注单节点多卡推理中通信量化与专家负载分配对长输入预填充和专家并行吞吐的影响。"
+            }
+          ],
+          "chapterIntro": true
+        },
+        {
+          "kind": "group",
+          "title": "预填充全归约的整数量化"
+        },
+        {
+          "kind": "entry",
+          "number": "V1",
+          "title": "为MI325X节点启用INT6预填充全归约",
+          "workId": "github:vllm-project/vllm#65958",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：在8卡MI325X上运行Kimi-K3.1-Pro长输入时，预填充阶段4 MiB及以上全归约原用BF16通信；将通信量化为INT4虽有更大提速，但120k检索中7个深度有6个答案置信度下降，需在通信压缩与数值稳定性间取舍。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：在MI325X单节点上，预填充全归约改用六位整数量化，替代原来的BF16全归约。作者报告，在八卡、张量并行8加解码上下文并行8的同一命令下，仅切换量化变量，32k和128k输入的首字等待均降低4.6%。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：作者报告，在8块MI325X单节点、TP8加解码上下文并行8的同一命令下，仅切换量化变量，INT6使32k和128k输入的首字等待均降低4.6%，32k/1k、并发16的输出吞吐提高2.8%，GSM8K 每题附 5 个示例 1319题准确率与BF16在误差范围内一致，解码速度不变。INT4虽约翻倍加速，但在120k的7个深度中有6个答案置信度下降，故未采用；专家并行、推测解码、多节点张量并行和预填充解码分离未在该硬件上测试。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #65958",
+                "url": "https://github.com/vllm-project/vllm/pull/65958"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        },
+        {
+          "kind": "group",
+          "title": "专家并行负载均衡接入"
+        },
+        {
+          "kind": "entry",
+          "number": "V2",
+          "title": "为ROCm上的DeepSeek-V4.1专家并行开启负载均衡",
+          "workId": "github:vllm-project/vllm#70258",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：ROCm上，DeepSeek-V4.1的AITER MegaMoE后端此前拒绝开启专家并行负载均衡。八卡专家并行时，每轮计算都等待最繁忙的分区，热点专家倾斜因此拖慢吞吐和交互速度。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：将MegaMoE接入通用专家均衡框架，按逻辑专家和冗余副本分配物理槽位，并把权重复制到对应槽位；路由映射副本、记录负载，迁移时原地更新权重视图，保持既有指针和CUDA图有效。仅V4.1的该后端开放，关闭均衡时原路径不变。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：在较早主线叠加本改动与另一项ROCm重排修复的版本上，8张MI355X运行DeepSeek-V4.1-Flash八卡专家并行、512并发AgentX：无冗余专家时，单卡吞吐较关闭均衡提高4.6%，第90百分位交互速度提高5.2%。每组仅测一次。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #70258",
+                "url": "https://github.com/vllm-project/vllm/pull/70258"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        }
+      ],
+      "intro": "本章关注单节点多卡推理中通信量化与专家负载分配对长输入预填充和专家并行吞吐的影响。"
+    },
+    {
+      "key": "scheduling",
+      "title": "四 请求接入与调度",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本章关注 Mamba 混合模型在注意力元数据准备阶段重复构建状态索引与分配接受令牌计数的问题。"
+            }
+          ],
+          "chapterIntro": true
+        },
+        {
+          "kind": "group",
+          "title": "复用已对齐的 Mamba 状态索引"
+        },
+        {
+          "kind": "entry",
+          "number": "V3",
+          "title": "复用对齐的 Mamba 状态索引以消除重复构建",
+          "workId": "github:vllm-project/vllm#65182",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：Mamba 混合模型在每次准备注意力元数据时，都会根据块表和序列长度重新构建状态索引张量；在推测解码下，还会为每个请求重新分配并填充接受令牌计数，带来重复的构建与分配开销。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：在 CUDA 上缓存一份对齐后的 Mamba 状态索引，后续准备阶段直接复用，缺失时才回退到原有构建路径；推测解码的接受令牌计数也改为复用预分配批次，仅对新增请求填充为 1。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：CUDA 的 Mamba2 后端会缓存状态索引，推测解码下复用预分配的接受令牌计数批次，缺失时回退原有构建与分配路径；原文未报告性能读数。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #65182",
+                "url": "https://github.com/vllm-project/vllm/pull/65182"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        }
+      ],
+      "intro": "本章关注 Mamba 混合模型在注意力元数据准备阶段重复构建状态索引与分配接受令牌计数的问题。"
+    },
+    {
+      "key": "prefill",
+      "title": "五 Prefill 输入上下文处理",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本章关注稀疏索引预填中注意力得分排序的精度转换与选取开销。"
+            }
+          ],
+          "chapterIntro": true
+        },
+        {
+          "kind": "group",
+          "title": "以 DeepSelect 直接排序 BF16 得分"
+        },
+        {
+          "kind": "entry",
+          "number": "V4",
+          "title": "让自动后端以 DeepSelect 加速稀疏索引预填排序",
+          "workId": "github:vllm-project/vllm#66352",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：自动后端做稀疏索引预填时，原先把 BF16 多查询注意力得分复制成 FP32，再逐行选取前 k 项。长上下文下，精度转换与排序耗费明显的 GPU 时间，拉长首个词元等待。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：在 SM100a/SM103a 的受支持预填场景中，自动后端改用 DeepSelect 直接排序 BF16 得分，省去 FP32 副本；稠密预填同时将 NaN 行的结果改为 -1，避免越界索引。解码、显式后端和批次不变模式不变，其余情况沿用原路径。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：改动后的预填排序在 B200 重放真实模型输入时，4K–1M 键速度为原路径的 1.71–7.31 倍，选值一致。双 B300、MXFP4 索引缓存的真实权重服务对照中，命中 512K 前缀后，四轮中位首词元时延较原路径均降 3.4%–5.3%；解码未变。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #66352",
+                "url": "https://github.com/vllm-project/vllm/pull/66352"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        }
+      ],
+      "intro": "本章关注稀疏索引预填中注意力得分排序的精度转换与选取开销。"
+    },
+    {
+      "key": "pd_transfer",
+      "title": "六 P/D 分离部署的缓存交接",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本节关注预填与解码采用不同 DCP 配置时，MoRIIO 传输的令牌归属与分片写入问题。"
+            }
+          ],
+          "chapterIntro": true
+        },
+        {
+          "kind": "group",
+          "title": "按令牌归属改写跨 DCP 传输"
+        },
+        {
+          "kind": "entry",
+          "number": "V5",
+          "title": "按令牌归属改写 MoRIIO 传输以支持 DCP 解码",
+          "workId": "github:vllm-project/vllm#64722",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：MoRIIO 写入模式原先按相同编号配对预填与解码缓存块。预填不用 DCP、解码使用 DCP 时，超过一个解码块的提示直接失败，较短提示也会写入错误的并行分片，令牌布局随之错位。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：让无 DCP 的预填侧对接按 DCP 分摊令牌的 MLA 解码侧：预填分片按交错粒度分组，将每组令牌只写往实际持有它的解码分片，不再按块号直拷。DCP 相同的实例仍走分片对分片写入；无法传输的布局在握手时拒绝，仅让相关请求报错，两个实例继续服务。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：作者报告的 DeepSeek-R1 八卡合测中，DCP4 解码缓存为 TP4 基线的 3.9 倍，640 个请求全部完成、每卡输出吞吐提高 19%。解码重负载下，输出间隔中位数由 63.3 毫秒升至 93.1 毫秒；两组均含 xGMI 等待修复。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #64722",
+                "url": "https://github.com/vllm-project/vllm/pull/64722"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        }
+      ],
+      "intro": "本节关注预填与解码采用不同 DCP 配置时，MoRIIO 传输的令牌归属与分片写入问题。"
+    },
+    {
+      "key": "decode",
+      "title": "七 Decode 常规生成",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本章关注 RDNA4 显卡上 Octave KV 缓存的原生内核接入，以缓解相同显存预算下可容纳 KV 令牌数偏少的问题。"
+            }
+          ],
+          "chapterIntro": true
+        },
+        {
+          "kind": "group",
+          "title": "为 RDNA4 接入 Octave KV 缓存内核"
+        },
+        {
+          "kind": "entry",
+          "number": "V6",
+          "title": "为RDNA4显卡接入Octave KV缓存原生内核",
+          "workId": "github:vllm-project/vllm#67844",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：RDNA4显卡此前无法使用Octave KV缓存，只能沿用BF16或分段FP8格式；在相同显存预算下，可容纳的KV令牌数明显少于Octave格式，长历史或多并发请求更早触及容量上限。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：在gfx1200/gfx1201上新增原生稠密与Qwen稀疏注意力内核，按架构选择实现，RDNA3/CDNA3沿用原有内核。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：在相同显存预算下，八阶格式的键值缓存容量可达分段八位浮点格式的两倍以上，这一结果在原文测试条件下成立。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #67844",
+                "url": "https://github.com/vllm-project/vllm/pull/67844"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        }
+      ],
+      "intro": "本章关注 RDNA4 显卡上 Octave KV 缓存的原生内核接入，以缓解相同显存预算下可容纳 KV 令牌数偏少的问题。"
+    },
+    {
+      "key": "speculative",
+      "title": "八 推测解码",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本章关注 gfx942 上块 FP8 专家与贪心 DSpark 推测解码服务路径的补充，以解决旧方案在该平台缺少可用服务路径的问题。"
+            }
+          ],
+          "chapterIntro": true
+        },
+        {
+          "kind": "group",
+          "title": "补充 gfx942 块 FP8 专家服务路径"
+        },
+        {
+          "kind": "entry",
+          "number": "V7",
+          "title": "为 gfx942 增加块 FP8 专家与贪心 DSpark 服务路径",
+          "workId": "github:vllm-project/vllm#68666",
+          "paragraphs": [
+            [
+              {
+                "text": "问题：旧方案在 gfx942 上缺少可用的服务路径，MXFP4 重量化只在 MI350X 和 MI355X 上实测，张量并行 4 放不下每卡约 128 GiB 的权重。"
+              }
+            ],
+            [
+              {
+                "text": "优化方法：新增 gfx942 服务路径，采用张量并行 8 的单节点块 FP8 专家，并启用深度 3 的贪心 DSpark 推测解码；概率式起草在 MI325X 和 MI300X 上标记为不支持，MXFP4 重量化仍只保留在 MI350X 和 MI355X。"
+              }
+            ],
+            [
+              {
+                "text": "效果与边界：作者在 8× MI325X 上报告，GSM8K 1319 题每题附 5 个示例下开启与不开启 DSpark 的严格匹配分别为 96.44% 和 96.82%，单条贪心流由 60–71 词元/秒提升到 136–187 词元/秒，起草接受率 80.8%。该结果未覆盖接近 262144 的长提示，MI300X 仅为估算未实测，配方指定的镜像也未用这些参数运行。"
+              }
+            ],
+            [
+              {
+                "text": "来源："
+              },
+              {
+                "text": "vLLM #68666",
+                "url": "https://github.com/vllm-project/vllm/pull/68666"
+              }
+            ]
+          ],
+          "needsReview": true,
+          "provisionalLocation": false,
+          "titlePending": false,
+          "brief": false
+        }
+      ],
+      "intro": "本章关注 gfx942 上块 FP8 专家与贪心 DSpark 推测解码服务路径的补充，以解决旧方案在该平台缺少可用服务路径的问题。"
+    },
+    {
+      "key": "output_return",
+      "title": "九 输出返回与状态更新",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本期未收录该章条目。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "resource_reclaim",
+      "title": "十 资源回收与缓存保留",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本期未收录该章条目。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "papers",
+      "title": "十一 论文",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "parts": [
+            {
+              "text": "本期未收录该章条目。"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "upstream": 7,
+    "ascend": 0,
+    "papers": 0
+  },
+  "warnings": [],
+  "pipelineStatus": "completed_program_checks",
+  "publicationStatus": "reviewed"
+}

@@ -53,9 +53,18 @@ def member_field(member, key, default=None):
 
 
 class AgentLedgerManager:
-    def __init__(self, control_store, kb_store, *, clock=time, retry_seconds=10.0):
+    def __init__(
+        self,
+        control_store,
+        kb_store,
+        *,
+        clock=time,
+        retry_seconds=10.0,
+        unstarted_grace_seconds=60.0,
+    ):
         self.control_store, self.kb_store, self.clock = control_store, kb_store, clock
         self.retry_seconds = retry_seconds
+        self.unstarted_grace_seconds = unstarted_grace_seconds
 
     def control_call(self, operation, *args, **kwargs):
         deadline, attempt = monotonic() + self.retry_seconds, 0
@@ -162,49 +171,74 @@ class AgentLedgerManager:
             self.authorize(owner_user_id, authz_version, write=True)
             with self.kb_store.connection(owner_user_id) as db:
                 session = db.execute(
-                    "SELECT 1 FROM agent_sessions WHERE session_id=? AND deleted_at IS NULL AND archived_at IS NULL",
+                    "SELECT 1 FROM agent_sessions WHERE session_id=? AND deleted_at IS NULL AND archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM kb_tombstones k WHERE k.source_type='session' AND k.source_id=agent_sessions.session_id AND k.permanently_blocked=1)",
                     (session_id,),
                 ).fetchone()
                 if session is None:
                     raise fail("not_found")
-            row = self.control_call(
-                self.control_store.reserve_agent_turn,
-                owner_user_id,
-                session_id,
-                idempotency_digest=digests[0],
-                request_digest=digests[1],
-                authz_version=authz_version,
-                reserved_tokens=reserved_tokens,
-                reserved_cost_nusd=reserved_cost_nusd,
-                price_version=price_version,
-                turn_id=candidate,
-            )
+
+            def reserve():
+                return self.control_call(
+                    self.control_store.reserve_agent_turn,
+                    owner_user_id,
+                    session_id,
+                    idempotency_digest=digests[0],
+                    request_digest=digests[1],
+                    authz_version=authz_version,
+                    reserved_tokens=reserved_tokens,
+                    reserved_cost_nusd=reserved_cost_nusd,
+                    price_version=price_version,
+                    turn_id=candidate,
+                )
+
+            try:
+                row = reserve()
+            except AgentRuntimeError as exc:
+                if exc.code != "quota_exceeded":
+                    raise
+                # First allow same-key retries to materialize their original turn.
+                # Only quota pressure needs to reclaim unrelated orphan slots.
+                self.reconcile_unstarted_turns(
+                    owner_user_id, min_age_seconds=self.unstarted_grace_seconds, orphaned_only=True
+                )
+                row = reserve()
             # Phase 2 is one private transaction and can be repeated after Phase 1.
             if row["state"] != "released":
-                self._materialize(row, normalized_body)
+                try:
+                    self.control_call(self._materialize, row, normalized_body)
+                except AgentRuntimeError as exc:
+                    if exc.code == "not_found":
+                        # This caller has abandoned its own materialization;
+                        # no grace is needed for this explicit cancellation.
+                        self.release_if_unstarted(row["turn_id"], min_age_seconds=0)
+                    raise
             return row | {"created": row["turn_id"] == candidate, "reservationId": row["turn_id"]}
 
     def _materialize(self, row, body):
         owner, turn, session = row["owner_user_id"], row["turn_id"], row["session_id"]
-        with self.kb_store.transaction(owner) as db:
+        # Match deletion's lock order. Keep liveness and private materialization
+        # atomic while holding the control writer lock, without nesting a control
+        # checkout under the private checkout.
+        with self.control_store.transaction() as control, self.kb_store.transaction(owner) as db:
+            if not db.execute(
+                "SELECT 1 FROM agent_sessions WHERE session_id=? AND deleted_at IS NULL AND archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM kb_tombstones k WHERE k.source_type='session' AND k.source_id=agent_sessions.session_id AND k.permanently_blocked=1)",
+                (session,),
+            ).fetchone():
+                raise fail("not_found")
             if db.execute("SELECT 1 FROM agent_turns WHERE turn_id=?", (turn,)).fetchone():
-                # Phase 2 is atomic. A retry must not resurrect purged content or
-                # overwrite execution metadata of an already materialized turn.
                 return
-            if row["state"] != "reserved" or row["started"]:
-                raise fail("idempotency_conflict")
-            with self.control_store.connection() as control:
-                current = control.execute(
-                    "SELECT state,started FROM wb_agent_usage_ledger WHERE turn_id=?", (turn,)
+            current = control.execute(
+                "SELECT state,started FROM wb_agent_usage_ledger WHERE turn_id=?", (turn,)
+            ).fetchone()
+            if (
+                current is None
+                or current[0] != "reserved"
+                or current[1]
+                or control.execute(
+                    "SELECT 1 FROM wb_agent_calls WHERE turn_id=? LIMIT 1", (turn,)
                 ).fetchone()
-                if (
-                    current[0] != "reserved"
-                    or current[1]
-                    or control.execute(
-                        "SELECT 1 FROM wb_agent_calls WHERE turn_id=? LIMIT 1", (turn,)
-                    ).fetchone()
-                ):
-                    raise fail("idempotency_conflict")
+            ):
+                raise fail("idempotency_conflict")
             if not db.execute("SELECT 1 FROM agent_turns WHERE turn_id=?", (turn,)).fetchone():
                 self.kb_store.create_turn(owner, session, turn, now=row["created_at"])
             message_id = f"{turn}:user"
@@ -223,45 +257,120 @@ class AgentLedgerManager:
             # Store validated execution options only in the owner's private DB.
             EventJournal(self.kb_store, clock=self.clock).update_metadata(owner, turn, request=body)
 
-    def release_if_unstarted(self, turn_id):
+    def release_if_unstarted(self, turn_id, *, orphaned_only=False, min_age_seconds=None):
         with _LEDGER_LOCK:
             row = self.turn(turn_id)
             if row["state"] != "reserved" or row["started"]:
                 return False
-            with self.kb_store.connection(row["owner_user_id"]) as db:
-                private = db.execute(
-                    "SELECT state FROM agent_turns WHERE turn_id=?", (turn_id,)
-                ).fetchone()
-                if private is not None and private[0] != "prepared":
-                    return False
 
             def release():
                 # The underlying primitive only excludes sent/completed calls.
                 # All call states must be excluded in the same writer transaction.
-                with self.control_store.transaction() as db:
-                    return bool(
+                with (
+                    self.control_store.transaction() as db,
+                    self.kb_store.transaction(row["owner_user_id"]) as private_db,
+                ):
+                    private = private_db.execute(
+                        "SELECT state FROM agent_turns WHERE turn_id=?", (turn_id,)
+                    ).fetchone()
+                    session = private_db.execute(
+                        "SELECT deleted_at FROM agent_sessions WHERE session_id=?",
+                        (row["session_id"],),
+                    ).fetchone()
+                    deleted = (session is not None and session[0] is not None) or bool(
+                        private_db.execute(
+                            "SELECT 1 FROM kb_tombstones WHERE source_type='session' AND source_id=? AND permanently_blocked=1 UNION ALL SELECT 1 FROM note_sync_cursors WHERE source_app=?",
+                            (row["session_id"], "@session-v1:delete:" + row["session_id"]),
+                        ).fetchone()
+                    )
+                    live = session is not None and not deleted
+                    cancelled = private is not None and private[0] == "cancelled"
+                    grace = (
+                        self.unstarted_grace_seconds if min_age_seconds is None else min_age_seconds
+                    )
+                    stale = self.clock() - row["created_at"] >= grace
+                    # A missing private row is also the normal cross-process
+                    # handoff window. Only deletion, cancellation or age proves
+                    # an unstarted reservation can be recovered.
+                    if orphaned_only or private is None:
+                        if not (deleted or cancelled or stale):
+                            return False
+                    elif not (deleted or cancelled or private[0] == "prepared"):
+                        return False
+                    released = bool(
                         db.execute(
                             "UPDATE wb_agent_usage_ledger SET state='released',charged_turn=0,settled_at=? WHERE turn_id=? AND state='reserved' AND started=0 AND NOT EXISTS (SELECT 1 FROM wb_agent_calls WHERE turn_id=?)",
                             (self.clock(), turn_id, turn_id),
                         ).rowcount
                     )
-
-            released = self.control_call(release)
-            if released:
-                with self.kb_store.transaction(row["owner_user_id"]) as db:
-                    private = db.execute(
-                        "SELECT state FROM agent_turns WHERE turn_id=?", (turn_id,)
-                    ).fetchone()
-                    if private is not None and private[0] == "prepared":
+                    if released:
+                        db.execute("DELETE FROM wb_agent_stream_leases WHERE turn_id=?", (turn_id,))
+                    if released and live and private is not None and private[0] == "prepared":
                         EventJournal(self.kb_store, clock=self.clock).append(
                             row["owner_user_id"],
                             turn_id,
                             "turn.completed",
                             dict(status="cancelled", settlementState="settled"),
                         )
-            return released
+                    return released
 
-    def reconcile_unstarted_turns(self, owner_user_id, *, min_age_seconds=0.0):
+            return self.control_call(release)
+
+    def settle_deleted_session(self, owner, session_id):
+        """Reconcile cancelled executions without recreating private event metadata."""
+        with self.kb_store.connection(owner) as db:
+            if not db.execute(
+                "SELECT 1 FROM agent_sessions WHERE session_id=? AND deleted_at IS NOT NULL",
+                (session_id,),
+            ).fetchone():
+                raise fail("not_found")
+        # Unified replay may have physically erased the private turn rows before
+        # cancellation drains. The owner/session-bound ledger is authoritative.
+        with self.control_store.connection() as db:
+            cancelled = {
+                row[0]
+                for row in db.execute(
+                    "SELECT turn_id FROM wb_agent_usage_ledger WHERE owner_user_id=? AND session_id=? AND state IN ('reserved','running')",
+                    (owner, session_id),
+                )
+            }
+        self.settle_cancelled_turns(owner, cancelled)
+
+    def settle_cancelled_turns(self, owner, cancelled):
+        """Settle erased executions, including dependents in a still-live session."""
+        with self.control_store.connection() as db:
+            turns = [
+                row[0]
+                for row in db.execute(
+                    "SELECT turn_id FROM wb_agent_usage_ledger WHERE owner_user_id=? AND state IN ('reserved','running')",
+                    (owner,),
+                )
+                if row[0] in cancelled
+            ]
+        for turn_id in turns:
+            with self.control_store.connection() as db:
+                prepared = db.execute(
+                    "SELECT call_id FROM wb_agent_calls WHERE turn_id=? AND state='prepared'",
+                    (turn_id,),
+                ).fetchall()
+            for row in prepared:
+                try:
+                    self.mark_call_not_started(row[0])
+                except AgentRuntimeError as exc:
+                    if exc.code != "idempotency_conflict":
+                        raise
+            # Sent-unknown usage remains pending for the existing reconciler.
+            try:
+                self.settle_turn_if_reconciled(turn_id, error_code="cancelled")
+            except AgentRuntimeError as exc:
+                if exc.code != "idempotency_conflict" or self.turn(turn_id)["state"] not in {
+                    "settled",
+                    "released",
+                }:
+                    raise
+                # Another worker already completed accounting. Preserve its receipt.
+
+    def reconcile_unstarted_turns(self, owner_user_id, *, min_age_seconds=0.0, orphaned_only=False):
         if (
             type(min_age_seconds) not in (int, float)
             or not math.isfinite(min_age_seconds)
@@ -270,10 +379,16 @@ class AgentLedgerManager:
             raise fail("invalid_request")
         with self.control_store.connection() as db:
             rows = db.execute(
-                "SELECT turn_id FROM wb_agent_usage_ledger WHERE owner_user_id=? AND state='reserved' AND started=0 AND created_at<=?",
-                (owner_user_id, self.clock() - min_age_seconds),
+                "SELECT turn_id FROM wb_agent_usage_ledger WHERE owner_user_id=? AND state='reserved' AND started=0 ",
+                (owner_user_id,),
             ).fetchall()
-        return [row[0] for row in rows if self.release_if_unstarted(row[0])]
+        return [
+            row[0]
+            for row in rows
+            if self.release_if_unstarted(
+                row[0], orphaned_only=True, min_age_seconds=min_age_seconds
+            )
+        ]
 
     @staticmethod
     def call_identity(turn_id, call_index):

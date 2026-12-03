@@ -20,6 +20,86 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { verify, sha256Hex } from './hmac_signer.mjs';
 
+// Content-free location grammar mirrored by note_targets.py and the web writer.
+const roots = new Set(('abstract researchQuestions intro summary tldr scopeSummary limitations methodology '
+  + 'coverage_notice coverageNotice baselineR3SupplementNote sections chapters taxonomy gaps '
+  + 'prProgress papers pullRequests references evidenceDetails hotspots insights featuredPrs '
+  + 'baselineUpdates nextWatchlist allTrackedPrs pendingEvidence').split(' '));
+const segments = new Set([...roots, ...('subsections paragraphs blocks text content runs items children title zhTitle title_zh '
+  + 'headline label name authors triage relevance reason problem approach tradeoff description '
+  + 'observation question validation status optimization effects_and_limits repository number '
+  + 'body findings evidence conclusion conclusions recommendations details analysis results '
+  + 'methods motivation contribution contributions limitations_and_future_work inclusionCriteria exclusionCriteria').split(' ')]);
+const index = /^(?:0|[1-9][0-9]{0,15})(?![\s\S])/;
+const legacy = new Map([['section-one', '/sections/0'], ['paragraph-one', '/sections/0/paragraphs/0'],
+  ['methods', '/methodology'], ['retrieval-evaluation', '/methodology']]);
+function pointer(value) {
+  if (typeof value !== 'string' || value.length > 1000) return false;
+  if (value === '' || value === '/') return true;
+  const parts = value.split('/');
+  return parts[0] === '' && roots.has(parts[1]) && parts.slice(2).every(p => segments.has(p) || index.test(p));
+}
+export function reportLocation(value) {
+  if (typeof value !== 'string') return null;
+  const location = value.startsWith('#') ? value.slice(1) : value;
+  if (legacy.has(location)) return legacy.get(location);
+  if (roots.has(location)) return `/${location}`;
+  if (pointer(location)) return location || '/';
+  return /^(?:sec|section|p|paragraph|blk|block|chapter|paper)-[0-9]{1,16}(?![\s\S])/.test(location) ? location : null;
+}
+export function sanitizeReportTarget(target) {
+  if (!target || !Object.hasOwn(target, 'reportId')) return target;
+  target = Object.fromEntries(Object.entries(target).filter(([key]) => ['reportId', 'reportVersion', 'sectionId', 'anchor', 'title'].includes(key)));
+  const sectionId = reportLocation(target.sectionId) || '/';
+  let anchor = sectionId;
+  if (typeof target.anchor === 'string' && target.anchor.startsWith('wb-sel:v1?') && Array.from(target.anchor).length <= 1000) {
+    try {
+      const params = new Map();
+      for (const part of target.anchor.slice('wb-sel:v1?'.length).split('&')) {
+        const separator = part.indexOf('=');
+        let key;
+        try { key = decodeURIComponent(separator < 0 ? part : part.slice(0, separator)); } catch { continue; }
+        if (!['ptr', 's', 'e'].includes(key)) continue;
+        if (separator < 0 || params.has(key)) throw new Error('invalid position');
+        params.set(key, decodeURIComponent(part.slice(separator + 1)));
+      }
+      const ptr = params.get('ptr'), start = params.get('s'), end = params.get('e');
+      if (!pointer(ptr) || typeof start !== 'string' || typeof end !== 'string'
+        || !index.test(start) || !index.test(end) || !Number.isSafeInteger(Number(end))
+        || !(0 <= Number(start) && Number(start) < Number(end))) throw new Error('invalid position');
+      const clean = `wb-sel:v1?ptr=${encodeURIComponent(ptr || '/')}&s=${start}&e=${end}`;
+      if (clean.length <= 1000) anchor = clean;
+    } catch { /* Fail closed to the verified section. */ }
+  } else anchor = reportLocation(target.anchor) || sectionId;
+  return { ...target, sectionId, anchor };
+}
+
+// Shared adversarial vectors also run against the production API in pytest.
+export const REPORT_TARGET_VECTORS = [
+  { input: { sectionId: '/sections/0', anchor: 'retainedsecretexcerpt' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: 'retainedsecretexcerpt', anchor: '原文秘密' }, expected: { sectionId: '/', anchor: '/' } },
+  { input: { sectionId: '原文秘密', anchor: '/retainedsecretexcerpt body' }, expected: { sectionId: '/', anchor: '/' } },
+  { input: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fretainedsecretexcerpt%20body&s=0&e=1' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2Fretainedsecretexcerpt&s=0&e=1' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=0&e=1&pre=REPORT%20SECRET&suf=old' }, expected: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=0&e=1' } },
+  { input: { sectionId: '/sections/0', anchor: '/sections/0/paragraphs/0/text' }, expected: { sectionId: '/sections/0', anchor: '/sections/0/paragraphs/0/text' } },
+  { input: { sectionId: '/chapters/1', anchor: '/chapters/1/subsections/0/blocks/2/text' }, expected: { sectionId: '/chapters/1', anchor: '/chapters/1/subsections/0/blocks/2/text' } },
+  { input: { sectionId: '#section-one', anchor: '#paragraph-one' }, expected: { sectionId: '/sections/0', anchor: '/sections/0/paragraphs/0' } },
+  { input: { sectionId: 'methods', anchor: 'retrieval-evaluation' }, expected: { sectionId: '/methodology', anchor: '/methodology' } },
+  { input: { sectionId: 'abstract', anchor: 'abstract' }, expected: { sectionId: '/abstract', anchor: '/abstract' } },
+  { input: { sectionId: 'sec-12', anchor: 'blk-34' }, expected: { sectionId: 'sec-12', anchor: 'blk-34' } },
+  { input: { sectionId: 'section-4', anchor: 'p-2' }, expected: { sectionId: 'section-4', anchor: 'p-2' } },
+  { input: { sectionId: 'sec-1\n', anchor: '/sections/0\n' }, expected: { sectionId: '/', anchor: '/' } },
+  { input: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0&s=0&e=1%0A' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: '/sections/0', anchor: 'paragraph-one?pre=REPORT SECRET' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: '/sections/0', anchor: '{"pre":"REPORT SECRET"}' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: '/sections/0', anchor: 'plain prose' }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } },
+  { input: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Ftext&s=0&e=1&%ZZ=ignored' }, expected: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Ftext&s=0&e=1' } },
+  ...['exact=discard', 'pre=%ZZ', '%FF=ignored', 'exact=a=b'].map(context => ({ input: { sectionId: '/sections/0', anchor: `wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=1&e=3&${context}` }, expected: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=1&e=3' } })),
+  ...['ptr=%2Fsections%2F1', 's=1', 'e=3', '%70tr=%2Fsections%2F0', '%73=1', '%65=3'].map(extra => ({ input: { sectionId: '/sections/0', anchor: `wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=1&e=3&${extra}` }, expected: { sectionId: '/sections/0', anchor: '/sections/0' } })),
+  { input: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Ftext&s=0&e=1&pre=' + '📝'.repeat(480) }, expected: { sectionId: '/sections/0', anchor: 'wb-sel:v1?ptr=%2Fsections%2F0%2Ftext&s=0&e=1' } },
+];
+
 const SCHEMA = JSON.parse(readFileSync(new URL('./note-event.schema.json', import.meta.url), 'utf8'));
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 const SOURCE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -510,10 +590,14 @@ export function createMockNotesServer(options = {}) {
         && event.projectId.toLowerCase() !== user.projectId && !(user.projectIds ?? []).includes(event.projectId.toLowerCase())) fail(404, 'not_found');
   }
 
-  function checkReportOwner(event, user) {
-    if (!event.target?.reportId) return;
-    const report = reports.get(event.target.reportId.toLowerCase());
-    if (!report || report.ownerUserId !== user.userId) fail(404, 'not_found');
+  function reportProvenance(event, current) {
+    return new Set([...(current?.provenanceReportIds ?? []), current?.reportId, event.target?.reportId].filter(Boolean));
+  }
+  function checkReportOwner(event, user, current) {
+    for (const id of reportProvenance(event, current)) {
+      const report = reports.get(id.toLowerCase());
+      if (!report || report.ownerUserId !== user.userId) fail(404, 'not_found');
+    }
   }
 
   function savedResponse(scope, key, digest) {
@@ -538,15 +622,14 @@ export function createMockNotesServer(options = {}) {
   }
 
   function commit(event, user) {
+    if (event.target) event = { ...event, target: sanitizeReportTarget(event.target) };
     const key = noteKey(user.userId, event.sourceApp, event.externalNoteId);
     const noteState = notes.get(key);
     const current = currentNote(key);
-    // Retain only a source ID as tombstone metadata: no note/highlight/selector plaintext.
-    const reportId = event.target?.reportId ?? current?.reportId;
-    if (reportId) {
-      const report = reports.get(reportId);
-      if (!report || report.ownerUserId !== user.userId) fail(404, 'not_found');
-    }
+    // Content-free, monotonic provenance survives every update and tombstone.
+    const provenanceReportIds = reportProvenance(event, noteState);
+    checkReportOwner(event, user, noteState);
+    const reportStates = [...provenanceReportIds].map(id => reports.get(id));
     const semantic = structuredClone(event);
     if (semantic.operation === 'upsert' && semantic.deletedAt === null) delete semantic.deletedAt;
     const digest = keyedDigest(stable(semantic));
@@ -558,16 +641,18 @@ export function createMockNotesServer(options = {}) {
     // Stale/equal versions cannot mutate state; return their concurrency result
     // before lifecycle checks, while ownership was already checked above.
     const permanentlyBlockedSource = noteState?.permanentlyBlockedSource === true
-      || reports.get(reportId)?.state === 'deleted' || reports.get(current?.reportId)?.state === 'deleted';
+      || reportStates.some(report => report.state === 'deleted');
     // A failed first upsert can retain only this flag, without a note or export event.
     // Later tombstones must carry it forward even when their reportId changes.
-    if (permanentlyBlockedSource) notes.set(key, { ...noteState, permanentlyBlockedSource: true });
+    if (permanentlyBlockedSource) notes.set(key, { ...noteState, provenanceReportIds, permanentlyBlockedSource: true });
     if (event.operation === 'upsert') {
-      const report = reports.get(reportId);
-      if (permanentlyBlockedSource) {
+      if (permanentlyBlockedSource || current?.event.operation === 'delete') {
         return result(event, current, 'source_deleted', 'source_deleted');
       }
-      if (report?.state === 'archived' && event.highlightText !== '') {
+      if (reportProvenance({}, current).size && !event.target?.reportId) {
+        return result(event, current, 'version_conflict', 'version_conflict');
+      }
+      if (reportStates.some(report => report.state === 'archived') && event.highlightText !== '') {
         return result(event, current, 'report_archived', 'report_archived');
       }
     }
@@ -580,7 +665,7 @@ export function createMockNotesServer(options = {}) {
       for (const entry of log) if (entry.key === key && entry.event?.operation === 'upsert') entry.event = null;
     }
     const record = { noteId: current?.noteId ?? randomUUID(), ownerUserId: user.userId, event: storedEvent,
-      digest, permanentlyBlockedSource, indexState: deleting ? 'deleted' : 'pending', sequence: ++sequence,
+      digest, provenanceReportIds, permanentlyBlockedSource, indexState: deleting ? 'deleted' : 'pending', sequence: ++sequence,
       reportId: event.target?.reportId ?? (deleting ? current?.reportId : undefined),
       projectId: event.projectId ?? (deleting ? current?.projectId : undefined) };
     notes.set(key, record);
@@ -683,9 +768,8 @@ export function createMockNotesServer(options = {}) {
         // Reject the entire batch for a missing/cross-owner report. Preflight every
         // item (including existing source metadata) to avoid partial mutations.
         for (const event of body.events) {
-          checkReportOwner(event, user);
           const current = notes.get(noteKey(user.userId, event.sourceApp, event.externalNoteId));
-          if (!event.target?.reportId && current?.reportId) checkReportOwner({ target: { reportId: current.reportId } }, user);
+          checkReportOwner(event, user, current);
         }
         const response = { requestId, results: body.events.map(e => commit(e, user)) };
         return send(200, remember(scope, key, digest, response));
@@ -773,7 +857,7 @@ export function createMockNotesServer(options = {}) {
           event = { externalNoteId, sourceApp, version, operation: 'delete', visibility: 'private',
             createdAt: current?.event.createdAt ?? now, updatedAt: deletedAt, deletedAt };
         }
-        checkReportOwner(event, user);
+        checkReportOwner(event, user, current);
         const outcome = commit(event, user);
         if (outcome.errorCode) fail(outcome.status === 'version_conflict' ? 409 : 410, outcome.errorCode);
         return send(200, remember(scope, key, digest, { requestId, ...outcome }));

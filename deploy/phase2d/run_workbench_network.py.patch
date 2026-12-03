@@ -1,0 +1,61 @@
+--- a/scripts/run_workbench_network.py
++++ b/scripts/run_workbench_network.py
+@@ -86,6 +86,10 @@
+         tunnel_uid = pwd.getpwnam('workbenchtunnel').pw_uid
+     if type(tunnel_uid) is not int or (not 0 < tunnel_uid < 2**32 - 1 or tunnel_uid == 65535):
+         raise ValueError('tunnel_identity_invalid')
++    import pwd
++    api_uid = pwd.getpwnam('workbenchapi').pw_uid
++    if type(api_uid) is not int or api_uid in (0, 65535, tunnel_uid) or not 0 < api_uid < 2**32 - 1:
++        raise ValueError('api_identity_invalid')
+     networks = [ipaddress.IPv4Network(item) for item in BLOCKED_NETWORKS]
+     networks.extend(
+         ipaddress.IPv4Network(f"{ipaddress.IPv4Address(item)}/32") for item in host_addresses
+@@ -104,9 +108,13 @@
+   oifname "lo" meta skuid {tunnel_uid} ip daddr 127.0.0.1 tcp dport 8767 accept
+   oifname "lo" meta skuid {tunnel_uid} ct direction reply accept
+   oifname "lo" meta skuid {tunnel_uid} reject
++  oifname "lo" meta skuid {api_uid} ip daddr 127.0.0.1 tcp dport {{ 8768, 18081 }} accept
++  oifname "lo" meta skuid {api_uid} ct direction reply accept
++  # API uses the local bridge; DNS resolution belongs to the host-side gateway.
++  meta skuid {api_uid} reject
+   oifname "lo" accept
+   meta nfproto ipv6 reject
+-  ip daddr 10.0.2.3 udp dport 53 accept
++  meta skuid != {api_uid} ip daddr 10.0.2.3 udp dport 53 accept
+   ip daddr @blocked_ipv4 reject
+   tcp dport {{ 80, 443, 7844 }} accept
+   reject
+@@ -290,6 +298,19 @@
+                 os.setresuid(account.pw_uid, account.pw_uid, account.pw_uid)
+                 no_new_privileges()
+                 if name == "workbenchapi":
++                    import tempfile
++                    for writable in (SERVICE_ROOT / "data/private-agents", SERVICE_ROOT / "revocations"):
++                        rootfs_helper().no_symlinks(writable)
++                        if os.statvfs(writable).f_flag & os.ST_RDONLY:
++                            raise RuntimeError("private data mount is read-only")
++                        with tempfile.TemporaryDirectory(prefix=".phase2d-probe-", dir=writable) as probe_dir:
++                            probe_path = Path(probe_dir) / "probe"
++                            fd = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
++                            try:
++                                os.write(fd, b"probe")
++                                os.fsync(fd)
++                            finally:
++                                os.close(fd)
+                     os.listdir(str(SERVICE_ROOT / "live-reports"))
+                     try:
+                         probe = os.open(str(SERVICE_ROOT / "live-reports/.probe"),
+@@ -322,6 +343,12 @@
+                     "https://api.github.com/",
+                     headers={"User-Agent": "research-isolation-check/1"},
+                 )
++                if name == "workbenchapi":
++                    try:
++                        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=3)
++                    except OSError:
++                        os._exit(0)
++                    raise RuntimeError("API bypassed allowlisted proxy")
+                 with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=8) as response:
+                     if response.status != 200:
+                         raise RuntimeError("public static health request failed")

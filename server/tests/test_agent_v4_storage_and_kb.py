@@ -38,6 +38,7 @@ from research_workbench.agent_storage import (
     OwnerMismatchError,
     PrivateJournalError,
     ReplayDetectedError,
+    RevocationReplayError,
     SourceArchivedError,
     SourceDeletedError,
     UserKBConnectionPool,
@@ -252,7 +253,7 @@ def test_lossless_real_baselines_and_byte_identical_reentry(tmp_path, version):
         if version == 1
         else LEGACY_WEBSITE_TABLES
     )
-    result = migrate_control_plane_to_v4(path)
+    result = migrate_control_plane_to_v4(path, clock=lambda: NOW)
     assert result.upgraded and result.status.tables == EXPECTED_WEBSITE_V4_TABLES
     assert len(CONTROL_PLANE_V4_TABLES) == 12
     assert EXPECTED_WEBSITE_V4_TABLES == EXPECTED_WEBSITE_TABLES | CONTROL_PLANE_V4_TABLES
@@ -275,7 +276,18 @@ def test_lossless_real_baselines_and_byte_identical_reentry(tmp_path, version):
     assert after["wb_research_meta"] == [(3,)]
     assert after["wb_auth_schema"] == [(3,)]
     assert set(before["wb_runtime_meta"]) <= set(after["wb_runtime_meta"])
-    assert after["wb_auth_sessions"] == [(*row, 0) for row in before["wb_auth_sessions"]]
+    assert after["wb_auth_sessions"] == [
+        (
+            *row[:5],
+            row[5] if row[5] is not None else NOW,
+            row[6] if row[5] is not None else "migration_v4",
+            0,
+        )
+        for row in before["wb_auth_sessions"]
+    ]
+    assert result.sessions_total == len(before["wb_auth_sessions"])
+    assert result.sessions_invalidated == sum(row[5] is None for row in before["wb_auth_sessions"])
+    assert result.session_epochs_reset == 0
     if version == 2:
         assert after["wb_auth_local_credentials"] == [
             (*row, 0, None) for row in before["wb_auth_local_credentials"]
@@ -1263,8 +1275,21 @@ def test_cold_loader_tamper_and_resource_limits(kb, tmp_path, damage):
                 (hashlib.sha256(bomb).hexdigest(), session),
             )
         kwargs |= dict(max_line_bytes=100000, max_decompressed_bytes=1000)
-    with pytest.raises((ColdArchiveError, ValueError, OSError)):
+    with pytest.raises(ColdArchiveError) as error:
         load_cold_session(kb, OWNER, session, **kwargs)
+    assert (
+        error.value.code
+        == {
+            "hash": "cold_hash_mismatch",
+            "traversal": "cold_identity_mismatch",
+            "symlink": "cold_io_error",
+            "hardlink": "cold_corrupt",
+            "loose": "cold_corrupt",
+            "compressed_limit": "cold_compressed_limit",
+            "line_limit": "cold_line_limit",
+            "gzip_bomb": "cold_decompressed_limit",
+        }[damage]
+    )
 
 
 def test_report_deletion_cascade_cold_rewrite_and_backup_journal_replay(kb, tmp_path):
@@ -2731,7 +2756,10 @@ def test_durable_cold_rewrite_intent_recovers_or_rejects_tampering(kb, monkeypat
     intent_path = path.parents[2] / ".rewrite-intents" / (session + ".json")
     intent = json.loads(intent_path.read_text())
     assert intent["old_sha256"] == old_hash
-    with kb.connection(OWNER) as db:
+    # Inspect the crash state without invoking the new mandatory read gate.
+    with closing(
+        sqlite3.connect(kb.data_dir / "private-agents" / OWNER / "agent_kb.sqlite3")
+    ) as db:
         assert (
             db.execute(
                 "SELECT cold_sha256 FROM agent_sessions WHERE session_id=?", (session,)
@@ -2740,9 +2768,9 @@ def test_durable_cold_rewrite_intent_recovers_or_rejects_tampering(kb, monkeypat
         )
     if point == "tampered":
         path.write_bytes(b"third-unrecognized-hash")
-        with pytest.raises(ColdArchiveError, match="SHA-256 mismatch"):
+        with pytest.raises(RevocationReplayError, match="replay_failed"):
             replay_private_deletion_journal(kb, OWNER)
-        with pytest.raises(ColdArchiveError):
+        with pytest.raises(RevocationReplayError):
             load_cold_session(kb, OWNER, session)
         assert intent_path.exists()
     else:
@@ -3294,26 +3322,40 @@ def test_recovery_syncs_already_replaced_archive_before_commit_and_intent_unlink
         events.append(("unlink", name))
         return unlink(name, **kwargs)
 
-    with kb.connection(OWNER) as db:
-        db.set_trace_callback(lambda sql: events.append(("sql", sql)))
-        try:
-            with monkeypatch.context() as patch:
-                patch.setattr(cold_module.os, "fsync", synced)
-                patch.setattr(cold_module.os, "unlink", unlinked)
-                if fsync_fails:
-                    with pytest.raises(ColdArchiveError, match="recovery file unavailable"):
-                        load_cold_session(kb, OWNER, session)
-                else:
-                    load_cold_session(kb, OWNER, session)
-        finally:
-            db.set_trace_callback(None)
-        digest = db.execute(
+    # A failed gate evicts its connection; observe the next connection from open.
+    connect = kb_module.sqlite3.connect
+
+    def observed_connect(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        if str(args[0]).endswith("agent_kb.sqlite3"):
+            db.set_trace_callback(lambda sql: events.append(("sql", sql)))
+        return db
+
+    with monkeypatch.context() as patch:
+        patch.setattr(kb_module.sqlite3, "connect", observed_connect)
+        patch.setattr(cold_module.os, "fsync", synced)
+        patch.setattr(cold_module.os, "unlink", unlinked)
+        if fsync_fails:
+            with pytest.raises(RevocationReplayError, match="replay_failed"):
+                load_cold_session(kb, OWNER, session)
+        else:
+            load_cold_session(kb, OWNER, session)
+    if OWNER in kb.pool._entries:
+        kb.pool._entries[OWNER].connection.set_trace_callback(None)
+    with closing(
+        sqlite3.connect(kb.data_dir / "private-agents" / OWNER / "agent_kb.sqlite3")
+    ) as inspection:
+        digest = inspection.execute(
             "SELECT cold_sha256 FROM agent_sessions WHERE session_id=?", (session,)
         ).fetchone()[0]
     sync_index = events.index(("fsync", str(path.parent)))
     if fsync_fails:
         assert digest == intent["old_sha256"] and intent_path.exists()
-        assert not any(e[0] == "unlink" or e == ("sql", "COMMIT") for e in events)
+        assert not any(
+            e
+            in {("unlink", session + ".json"), ("unlink", intent["staged_name"]), ("sql", "COMMIT")}
+            for e in events
+        )
     else:
         commit_index = events.index(("sql", "COMMIT"))
         unlink_index = events.index(("unlink", session + ".json"))

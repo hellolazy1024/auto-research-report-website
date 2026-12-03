@@ -39,7 +39,7 @@ describe.each(["/", "/auto-research-report-website/"])("group JSON fetch caching
     expect(signal.aborted).toBe(true);
   });
 
-  it.each([null, index.currentSnapshotId])("revalidates the index and caches the verified immutable bundle (requested=%s)", async requested => {
+  it.each([null, index.currentSnapshotId, ...(snapshot.aliases||[])])("revalidates the index and caches the verified immutable bundle (requested=%s)", async requested => {
     const view = renderHook(() => useGroupData(requested));
     await waitFor(() => expect(view.result.current.bundle?.payloadSha256).toBe(index.currentSnapshotId));
     expect(view.result.current.error).toBeUndefined();

@@ -51,7 +51,8 @@ jobs:
       - name: Verify website backend without SAGE or upstream package
         run: |
           "$RUNNER_TEMP/backend-venv/bin/python" -I -c "import importlib.util; assert importlib.util.find_spec('sage_vllm_daily') is None; assert importlib.util.find_spec('sage') is None"
-          "$RUNNER_TEMP/backend-venv/bin/python" -m pytest -c server/pyproject.toml server/tests --ignore=server/tests/test_site_engine_integration.py
+          # Bound concurrency and keep module fixtures together; worker crashes fail the job.
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pytest -c server/pyproject.toml server/tests --ignore=server/tests/test_site_engine_integration.py -n 2 --dist=loadfile --max-worker-restart=0 -W error::ResourceWarning --durations=20
           "$RUNNER_TEMP/backend-venv/bin/ruff" check server/src server/tests
           "$RUNNER_TEMP/backend-venv/bin/ruff" format --check server/src server/tests
 
@@ -202,8 +203,16 @@ jobs:
           node-version: "22"
           cache: npm
       - run: python3 -m unittest discover -s scripts
+      - name: Install website backend for full-stack workbench E2E tests
+        run: |
+          python3 -c "import sys; assert sys.version_info >= (3, 11)"
+          python3 -m venv "$RUNNER_TEMP/backend-venv"
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pip install -e 'server[dev]'
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pip check
       - run: npm ci
-      - run: npm test
+      - env:
+          RESEARCH_WORKBENCH_PYTHON: ${{ runner.temp }}/backend-venv/bin/python
+        run: npm test
       - run: npm run build
 
       - name: Verify the private workbench build and receipt

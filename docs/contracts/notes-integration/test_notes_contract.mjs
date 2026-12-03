@@ -23,6 +23,7 @@ import {
   createDefaultFixtures, createMockNotesServer, startMockNotesServer,
   validateIdentity, validateNoteEvent, parseStrictJson,
 } from './mock_server.mjs';
+import { REPORT_TARGET_VECTORS, sanitizeReportTarget } from './mock_server.mjs';
 
 const here = name => fileURLToPath(new URL(name, import.meta.url));
 const schema = JSON.parse(readFileSync(here('note-event.schema.json'), 'utf8'));
@@ -193,7 +194,7 @@ function assertStored(response, event) {
   const { noteId, indexState, ...stored } = response.body;
   assert.match(noteId, /^[0-9a-f-]{36}$/);
   assert.equal(indexState, 'pending');
-  assert.deepEqual(stored, event);
+  assert.deepEqual(stored, event.target ? { ...event, target: sanitizeReportTarget(event.target) } : event);
 }
 
 async function closeServer(server) {
@@ -776,7 +777,7 @@ await startMockNotesServer(); assert.equal(called, true);
   }
 
   for (const transport of ['DELETE', 'batch']) {
-    it(`${transport}: v4 tombstone erases body, rejects equal-version resurrection and ignores v3`, async t => {
+    it(`${transport}: permanent v4 tombstone erases body, rejects higher versions and ignores v3`, async t => {
       const h = await localServer(t);
       const event = note({ version: 3 });
       assertResult(await put(h, event));
@@ -787,6 +788,14 @@ await startMockNotesServer(); assert.equal(called, true);
       assertResult(await push(h, [event]), 'ignored_stale');
       assertError(await put(h, { ...event, version: 4 }), 409, 'version_conflict');
       assert.equal(assertResult(await push(h, [{ ...event, version: 4 }]), 'version_conflict').errorCode, 'version_conflict');
+      for (const targetKind of ['report', 'daily', 'external']) {
+        const higher = { ...event, version: 5, target: target(targetKind) };
+        assertError(await put(h, higher), 410, 'source_deleted');
+        const blocked = assertResult(await push(h, [higher]), 'source_deleted');
+        assert.equal(blocked.errorCode, 'source_deleted');
+        assert.equal(blocked.currentVersion, 4);
+        assert.equal(blocked.indexState, 'deleted');
+      }
       const summary = await state(h);
       assert.equal(summary.counts.activeNotes, 0);
       assert.equal(summary.counts.tombstones, 1);
@@ -799,17 +808,35 @@ await startMockNotesServer(); assert.equal(called, true);
       assert.equal(exported.raw.includes(event.noteMarkdown), false);
     });
 
-    it(`${transport}: deleting unknown v2 prevents later stale v1 creation`, async t => {
+    it(`${transport}: deleting unknown v2 permanently blocks that identity`, async t => {
       const h = await localServer(t);
       const event = note();
       assertResult(transport === 'DELETE' ? await remove(h, event.externalNoteId, 2)
         : await push(h, [deletion(event.externalNoteId)]), 'deleted');
       assertResult(await put(h, event), 'ignored_stale');
       assertResult(await push(h, [event]), 'ignored_stale');
+      assertError(await put(h, { ...event, version: 3 }), 410, 'source_deleted');
+      assert.equal(assertResult(await push(h, [{ ...event, version: 3 }]), 'source_deleted').errorCode, 'source_deleted');
       assertError(await get(h, event.externalNoteId), 404, 'not_found');
       assert.equal((await state(h)).counts.activeNotes, 0);
     });
   }
+
+  it('batch: permanent deletion rejects reuse per item while a new identity is applied', async t => {
+    const h = await localServer(t), erased = note(), replacement = note();
+    assertResult(await put(h, erased));
+    const response = await push(h, [deletion(erased.externalNoteId, 2), { ...erased, version: 3 }, replacement]);
+    assertResult(response, 'deleted', 0);
+    const blocked = assertResult(response, 'source_deleted', 1);
+    assert.equal(blocked.errorCode, 'source_deleted');
+    assert.equal(blocked.currentVersion, 2);
+    assertResult(response, 'applied', 2);
+    assertError(await get(h, erased.externalNoteId), 404, 'not_found');
+    assertStored(await get(h, replacement.externalNoteId), replacement);
+    const exported = await pull(h);
+    assert.deepEqual(exported.body.events.map(e => [e.externalNoteId, e.operation]),
+      [[erased.externalNoteId, 'delete'], [replacement.externalNoteId, 'upsert']]);
+  });
 
   for (const transport of ['PUT', 'batch']) {
     for (const lifecycle of ['deleted', 'archived']) it(`${transport}: enforces ${lifecycle} report source barrier`, async t => {
@@ -1414,6 +1441,49 @@ describe('Group F — final contract edge cases', () => {
   });
 });
 
+describe('Report target normalization and retained provenance', () => {
+  for (const [index, vector] of REPORT_TARGET_VECTORS.entries()) it(`structural location vector ${index + 1}`, async t => {
+    const h = await localServer(t);
+    const event = note({ target: { reportId: fixtures.reports.online.reportId, ...vector.input } });
+    assertResult(await put(h, event));
+    const stored = await get(h, event.externalNoteId);
+    assert.deepEqual(stored.body.target, { reportId: fixtures.reports.online.reportId, ...vector.expected });
+    assertResult(await push(h, [{ ...event, target: stored.body.target }]), 'duplicate');
+    const tombstone = { ...deletion(event.externalNoteId, 2), target: event.target };
+    assertResult(await push(h, [tombstone]), 'deleted');
+    assertResult(await push(h, [{ ...tombstone, target: stored.body.target }]), 'duplicate');
+    assertResult(await push(h, [{ ...event, version: 3 }]), 'source_deleted');
+  });
+  for (const operation of ['upsert', 'delete']) it(`normalizes context before ${operation} semantic comparison and preserves raw-byte idempotency`, async t => {
+    const h = await localServer(t);
+    const anchor = 'wb-sel:v1?ptr=%2Fsections%2F0%2Fparagraphs%2F0&s=0&e=1';
+    const event = operation === 'upsert' ? note() : deletion(fresh('normalized-delete'), 2);
+    event.target = { ...target(), sectionId: '/sections/0', anchor: `${anchor}&pre=REPORT%20SECRET` };
+    const key = fresh('normalization-receipt');
+    assertResult(await push(h, [event], { idempotencyKey: key }), operation === 'upsert' ? 'applied' : 'deleted');
+    const retry = { ...event, target: { ...event.target, anchor: `${anchor}&pre=DIFFERENT%20CONTEXT` } };
+    assertResult(await push(h, [retry]), 'duplicate');
+    assertError(await push(h, [retry], { idempotencyKey: key }), 409, 'idempotency_conflict');
+    const changed = operation === 'upsert' ? { ...retry, noteMarkdown: 'Actually changed' }
+      : { ...retry, target: { ...retry.target, anchor: `${anchor.replace('e=1', 'e=2')}&pre=discarded` } };
+    assertResult(await push(h, [changed]), 'version_conflict');
+    if (operation === 'delete') {
+      assertError(await get(h, event.externalNoteId), 404, 'not_found');
+      assertResult(await push(h, [note({ externalNoteId: event.externalNoteId, version: 3 })]), 'source_deleted');
+      assertError(await put(h, note({ externalNoteId: event.externalNoteId, version: 4, target: target('daily') })), 410, 'source_deleted');
+    }
+  });
+  for (const kind of ['daily', 'external']) it(`rejects active report-to-${kind} retargeting with version_conflict`, async t => {
+    const h = await localServer(t), event = note();
+    assertResult(await put(h, event));
+    const retarget = { ...event, version: 2, target: target(kind) };
+    assertError(await put(h, retarget), 409, 'version_conflict');
+    assertResult(await push(h, [retarget]), 'version_conflict');
+    assertStored(await get(h, event.externalNoteId), event);
+    assertResult(await put(h, note({ target: target(kind) })));
+  });
+});
+
 describe('Group G — audit #99 regressions (H1/H2, M1–M6/M9, L1/L4)', () => {
   for (const sameBatch of [false, true]) it(`H1: secondary delete cannot erase permanent block (${sameBatch ? 'one batch' : 'separate batches'})`, async t => {
     const h = await localServer(t), id = fresh('permanent-block');
@@ -1752,5 +1822,114 @@ describe('Group G — audit #99 regressions (H1/H2, M1–M6/M9, L1/L4)', () => {
     const cursor = exported.body.nextCursor;
     assert.equal((await pull(h, ownerPath(`/notes/export?since_cursor=${cursor}`, lowerOwner))).status, 200);
     assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0], 'base64url')).ownerUserId, lowerOwner);
+  });
+});
+
+
+describe('safe version ceiling on reads, exports and client deletes', () => {
+  for (const transport of ['put', 'batch']) {
+    it(`${transport}: preserves ceiling HEADs and checkpoints without incrementing versions`, async t => {
+      const h = await localServer(t);
+      const ceiling = Number.MAX_SAFE_INTEGER;
+      const initial = note({ version: ceiling, highlightText: '',
+        target: sanitizeReportTarget({ ...target(), reportId: fixtures.reports.archived.reportId }) });
+      const send = event => transport === 'put' ? put(h, event) : push(h, [event]);
+      assertResult(await send(initial));
+      assertStored(await get(h, initial.externalNoteId), initial);
+      const previous = await pull(h);
+      assert.deepEqual(previous.body.events, [initial]);
+      const checkpoint = (await state(h)).pullCursorHead;
+      assertError(await remove(h, initial.externalNoteId, ceiling), 409, 'version_conflict');
+      assertError(await remove(h, initial.externalNoteId, ceiling + 1), 422, 'validation_failed');
+      assertError(await send({ ...initial, version: ceiling + 1 }), 422, 'validation_failed');
+      assert.equal((await state(h)).pullCursorHead, checkpoint);
+      assert.deepEqual((await pull(h, `/notes/export?since_cursor=${previous.body.nextCursor}`)).body.events, []);
+      assertStored(await get(h, initial.externalNoteId), initial);
+
+      const deletable = { ...initial, externalNoteId: 'ceiling-delete', version: ceiling - 1 };
+      assertResult(await send(deletable));
+      const tombstone = deletion(deletable.externalNoteId, ceiling);
+      if (transport === 'put') assertResult(await remove(h, deletable.externalNoteId, ceiling), 'deleted');
+      else assertResult(await push(h, [tombstone]), 'deleted');
+      assertError(await get(h, deletable.externalNoteId), 404, 'not_found');
+      const updated = await pull(h, `/notes/export?since_cursor=${previous.body.nextCursor}`);
+      assert.equal(updated.body.events.length, 1);
+      const published = updated.body.events[0];
+      assert.equal(published.version, ceiling);
+      assert.equal(published.operation, 'delete');
+      assert.equal(validateNoteEvent(published).valid, true);
+      for (const field of ['target', 'highlightText', 'noteMarkdown']) assert.equal(Object.hasOwn(published, field), false);
+      const deletedCheckpoint = (await state(h)).pullCursorHead;
+      assertResult(await remove(h, deletable.externalNoteId, ceiling), 'duplicate');
+      if (transport === 'batch') assertResult(await push(h, [tombstone]), 'duplicate');
+      assert.equal((await state(h)).pullCursorHead, deletedCheckpoint);
+      assert.deepEqual((await pull(h, `/notes/export?since_cursor=${updated.body.nextCursor}`)).body.events, []);
+    });
+  }
+});
+
+describe('retained report provenance across updates and tombstones', () => {
+  for (const transport of ['put', 'batch']) {
+    for (const route of ['archived-online', 'online-archived-online']) {
+      it(`${transport}: ${route} retains archival fences through every accepted retarget`, async t => {
+        const h = await localServer(t);
+        const online = target();
+        const archived = { ...online, reportId: fixtures.reports.archived.reportId };
+        const initial = note({ target: route === 'archived-online' ? archived : online, highlightText: '' });
+        const send = async (event, expected) => {
+          const response = transport === 'put' ? await put(h, event) : await push(h, [event]);
+          if (transport === 'put' && ['report_archived', 'version_conflict', 'source_deleted'].includes(expected)) {
+            assertError(response, expected === 'version_conflict' ? 409 : 410, expected);
+          } else {
+            assert.equal(response.status, 200);
+            assert.equal((transport === 'put' ? response.body : response.body.results[0]).status, expected);
+          }
+        };
+        await send(initial, 'applied');
+        let version = 2;
+        if (route === 'online-archived-online') {
+          await send({ ...initial, version: version++, target: archived }, 'applied');
+        }
+        await send({ ...initial, version, target: online, highlightText: 'Q' }, 'report_archived');
+        await send({ ...initial, version: version++, target: online }, 'applied');
+        await send({ ...initial, version, target: online, highlightText: 'Q' }, 'report_archived');
+        for (const kind of ['daily', 'external']) {
+          await send({ ...initial, version, target: target(kind) }, 'version_conflict');
+        }
+        const stored = await get(h, initial.externalNoteId);
+        assert.equal(stored.body.target.reportId, online.reportId);
+        assert.equal(stored.body.highlightText, '');
+        const tombstone = { ...deletion(initial.externalNoteId, version), target: online };
+        if (transport === 'batch') await send(tombstone, 'deleted');
+        else assert.equal((await remove(h, initial.externalNoteId, version)).body.status, 'deleted');
+        await send({ ...initial, version: version + 1, target: online, highlightText: 'Q' }, 'source_deleted');
+        assertError(await get(h, initial.externalNoteId), 404, 'not_found');
+      });
+    }
+    for (const kind of ['daily', 'external']) {
+      it(`${transport}: online report cannot retarget to ${kind}`, async t => {
+        const h = await localServer(t);
+        const initial = note();
+        const response = transport === 'put' ? await put(h, initial) : await push(h, [initial]);
+        assert.equal(response.status, 200);
+        const changed = { ...initial, version: 2, target: target(kind) };
+        const rejected = transport === 'put' ? await put(h, changed) : await push(h, [changed]);
+        if (transport === 'put') assertError(rejected, 409, 'version_conflict');
+        else assert.equal(rejected.body.results[0].status, 'version_conflict');
+        assertStored(await get(h, initial.externalNoteId), initial);
+      });
+    }
+  }
+  it('keeps verified methodology criteria paths and rejects hostile dictionary keys', () => {
+    for (const field of ['inclusionCriteria', 'exclusionCriteria']) {
+      const pointer = `/methodology/${field}/0`;
+      const value = { reportId: fixtures.reports.online.reportId, sectionId: '/methodology', anchor: `wb-sel:v1?ptr=${encodeURIComponent(pointer)}&s=1&e=3` };
+      assert.deepEqual(sanitizeReportTarget(value), value);
+    }
+    for (const key of ['privateReportText', '__proto__', 'constructor', '原文', 'a~1b', 'inclusionCriteriaInjected']) {
+      const pointer = `/methodology/${key}/0`;
+      const value = { reportId: fixtures.reports.online.reportId, sectionId: '/methodology', anchor: `wb-sel:v1?ptr=${encodeURIComponent(pointer)}&s=1&e=3` };
+      assert.equal(sanitizeReportTarget(value).anchor, '/methodology');
+    }
   });
 });

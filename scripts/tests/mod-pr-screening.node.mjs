@@ -325,7 +325,7 @@ test("CLI keeps private candidate reasons out of public directories, including s
     await assert.rejects(() => runCli(["--corpus", input, "--out", forbidden, "--profiles", profileFile]), /must stay under.*\.qa/);
     await assert.rejects(() => access(forbidden));
     const link = path.join(directory, "linked-public");
-    await symlink(path.join(root, "public"), link, "dir");
+    await symlink(path.join(root, "public"), link, process.platform === "win32" ? "junction" : "dir");
     await assert.rejects(() => runCli(["--corpus", input, "--out", path.join(link, "screening"), "--profiles", profileFile]), /symlink/);
     await assert.rejects(() => access(path.join(root, "public", "screening", "candidates.json")));
   } finally { await rm(directory, { recursive: true, force: true }); }

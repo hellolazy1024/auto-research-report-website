@@ -23,13 +23,15 @@ def test_explicit_network_settings_replace_ambient_proxies(monkeypatch):
     assert all(result[key] == value for key, value in explicit.items())
 
 
-def test_website_runner_rejects_model_credentials_but_allows_history_only(tmp_path):
+def test_website_runner_allows_explicit_answer_credentials_and_rejects_unknown_keys(tmp_path):
     path = tmp_path / "private.json"
     settings = {"WORKBENCH_WEB_DIR": "/reviewed/workbench", "HTTPS_PROXY": "http://127.0.0.1:7890"}
     path.write_text(json.dumps(settings))
     path.chmod(0o600)
     assert load_configuration(path) == settings
     path.write_text(json.dumps({**settings, "OPENCODE_GO_API_KEY": "not-a-real-key"}))
+    assert load_configuration(path)["OPENCODE_GO_API_KEY"] == "not-a-real-key"
+    path.write_text(json.dumps({**settings, "UNKNOWN_PROVIDER_API_KEY": "not-a-real-key"}))
     with pytest.raises(ValueError):
         load_configuration(path)
 

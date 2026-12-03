@@ -6,13 +6,15 @@ export type AclGraphBadgeTone = "green" | "blue" | "orange" | "indigo" | "gold" 
 export type AclGraphBadgeSpec = { label: string; tone: AclGraphBadgeTone };
 export type AclGraphVenueTier = "ccf_a" | "top_venue" | "peer_reviewed" | "preprint" | "unknown";
 export type AclGraphPublicationStatus = "accepted" | "preprint";
-export type AclGraphReadDepth = "fulltext" | "abstract_only";
+export type AclGraphReadDepth = "fulltext" | "sections" | "abstract_only";
 export type AclGraphVllmStatus = "merged_core" | "merged_recent" | "open_pr" | "rfc_or_draft" | "paper_prototype" | "not_verified_in_vllm";
 export type AclGraphAscendApplicability = "ascend_native" | "ascend_pr_available" | "portable_framework" | "cuda_specific_needs_port" | "unverified";
 export type AclGraphPrState = "open" | "merged" | "closed";
 export type AclGraphEvidenceRef = { refId: string; section: string; quoteExcerpt: string; metrics: string[]; sourceUrl?: string };
 export type AclGraphPaperDesignPoint = { title: string; challengeAddressed: string; mechanism: string };
-export type AclGraphPaperProblem = { scenario: string; existingGap: string; impact: string };
+export type AclGraphPaperProblem =
+  | { scenario: string; existingGap: string; impact: string }
+  | { question: string; inputs: string; output: string; constraints: string };
 export type AclGraphPaperMethod = { keyIdea: string; designPoints: AclGraphPaperDesignPoint[] };
 export type AclGraphPaperEffectsAndLimits = {
   performanceSummary: string;
@@ -93,6 +95,7 @@ export const ASCEND_APPLICABILITY_BADGES: Readonly<Record<AclGraphAscendApplicab
 };
 export const READ_DEPTH_BADGES: Readonly<Record<AclGraphReadDepth, AclGraphBadgeSpec>> = {
   fulltext: { label: "全文精读", tone: "green" },
+  sections: { label: "正文重点核读", tone: "blue" },
   abstract_only: { label: "基于摘要", tone: "gray" },
 };
 export const VENUE_TIER_LABELS: Readonly<Record<AclGraphVenueTier, string | null>> = {
@@ -229,7 +232,11 @@ export function validateAclGraphProblems(problems: unknown): string[] {
       if (["ccf_a", "top_venue", "peer_reviewed"].includes(String(row.venueTier)) && row.publicationStatus !== "accepted") fail(`${path}.publicationStatus`, "published venue requires accepted status");
       if (row.citationCount !== undefined && (!Number.isSafeInteger(row.citationCount) || Number(row.citationCount) < 0)) fail(`${path}.citationCount`, "expected a non-negative safe integer");
       array(row.authors, `${path}.authors`, true).forEach((author, i) => string(author, `${path}.authors[${i}]`));
-      strings(object(row.problem, `${path}.problem`), ["scenario", "existingGap", "impact"], `${path}.problem`);
+      const problem = object(row.problem, `${path}.problem`);
+      const problemFields = "question" in problem
+        ? ["question", "inputs", "output", "constraints"]
+        : ["scenario", "existingGap", "impact"];
+      strings(problem, problemFields, `${path}.problem`);
       const method = object(row.method, `${path}.method`);
       string(method.keyIdea, `${path}.method.keyIdea`);
       array(method.designPoints, `${path}.method.designPoints`, true).forEach((point, i) => {
@@ -272,11 +279,11 @@ export function validateAclGraphProblems(problems: unknown): string[] {
   return errors;
 }
 
-function loadProblems(chunks: readonly unknown[]): readonly AclGraphProblem[] {
-  if (!chunks.every(Array.isArray)) throw new Error("ACL Graph analysis chunks must be arrays");
+export function loadProblems(chunks: readonly unknown[]): readonly AclGraphProblem[] {
+  if (!chunks.every(Array.isArray)) throw new Error("Topic analysis chunks must be arrays");
   const problems: unknown[] = chunks.flat();
   const errors = validateAclGraphProblems(problems);
-  if (errors.length) throw new Error(`Invalid ACL Graph analysis data:\n${errors.join("\n")}`);
+  if (errors.length) throw new Error(`Invalid topic analysis data:\n${errors.join("\n")}`);
   // This is the sole JSON-to-domain cast, after complete structural validation.
   return Object.freeze((problems as AclGraphProblem[]).sort((a, b) => a.index - b.index));
 }

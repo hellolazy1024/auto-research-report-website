@@ -1,7 +1,10 @@
 import type { ResearchJob } from "./research-api";
 import { parseReportInfo, type ReportInfo } from "./workbench-quality";
 
+export type MemberRole = "viewer" | "researcher" | "maintainer" | "admin";
 export type Member = {
+  role?: MemberRole;
+  authz_version?: number;
   user_id: string; auth_provider: "github" | "local"; auth_kind?: "github" | "local"; github_id: number | null; github_login: string | null;
   username: string; display_name: string; is_admin: boolean; status: string;
   daily_generation_limit: number; active_job_limit: number; created_at?: number; last_login_at?: number | null;
@@ -110,6 +113,13 @@ function authErrorMessage(code: string, status = 0, retryAfter: string | null = 
 }
 export function parseMember(value: unknown): Member {
   const data = obj(value);
+  if (data.role !== undefined && !["viewer", "researcher", "maintainer", "admin"].includes(data.role)) {
+    throw new WorkbenchError(unavailable, "invalid_response");
+  }
+  if (data.authz_version !== undefined && (typeof data.authz_version !== "number"
+    || !Number.isSafeInteger(data.authz_version) || data.authz_version < 1)) {
+    throw new WorkbenchError(unavailable, "invalid_response");
+  }
   if ((data.auth_kind !== undefined && data.auth_kind !== "github" && data.auth_kind !== "local")
     || (data.auth_provider !== undefined && data.auth_provider !== "github" && data.auth_provider !== "local")
     || (data.auth_provider !== undefined && data.auth_kind !== undefined && data.auth_provider !== data.auth_kind)) {
@@ -128,7 +138,9 @@ export function parseMember(value: unknown): Member {
     || !Number.isInteger(data.daily_generation_limit) || !Number.isInteger(data.active_job_limit)) {
     throw new WorkbenchError(unavailable, "invalid_response");
   }
-  return { user_id: data.user_id, auth_provider: provider, auth_kind: provider, github_id: data.github_id, github_login: data.github_login,
+  return { ...(data.role !== undefined ? { role: data.role } : {}),
+    ...(data.authz_version !== undefined ? { authz_version: data.authz_version } : {}),
+    user_id: data.user_id, auth_provider: provider, auth_kind: provider, github_id: data.github_id, github_login: data.github_login,
     username: username || data.github_login, display_name: displayName,
     is_admin: data.is_admin, status: data.status, daily_generation_limit: data.daily_generation_limit,
     active_job_limit: data.active_job_limit, created_at: typeof data.created_at === "number" ? data.created_at : undefined,
@@ -288,6 +300,9 @@ export class WorkbenchApi {
   adoptSession(next: Session): void { this.sessionOwner = next.member.user_id; this.csrf = next.csrf_token; }
   hasPendingAuth(): boolean { return !!this.authController; }
   hasCsrf(): boolean { return !!this.csrf; }
+  getCsrfToken(): string { return this.csrf; }
+  getSessionOwner(): string { return this.sessionOwner; }
+  notifySessionRejected(error: WorkbenchError): void { this.onSessionRejected?.(error); }
   currentAuthEpoch(): number { return this.authEpoch; }
   onSessionRejected?: (error: WorkbenchError) => void;
   clear() { this.cancelPending(); this.csrf = ""; this.sessionOwner = ""; }

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "currentSnapshotId": "a4645920954e135dac253f68226f1959b1ce602c94925e66167b7ad685635f88",
+  "currentSnapshotId": "02168a73bd33f8eae8f307f7984c859e0ada7e9c9f32727847c8a899e5b468c7",
   "snapshots": [
     {
-      "snapshotId": "ad788d001bf10095918b67fbdade5f3cb2a822029c5c4458493fefcf430c900e",
+      "snapshotId": "fc1cb39cb5ef63bf289b135887335076f32c34c29a35674659097bd60fab7305",
       "previousSnapshotId": null,
-      "bundlePath": "versions/ad788d001bf10095918b67fbdade5f3cb2a822029c5c4458493fefcf430c900e/bundle.json",
-      "bundleSha256": "a87b17f49dd7311dbc4e32d18f6542e60f78cd229d126d9714374d57f54146d5",
+      "bundlePath": "versions/fc1cb39cb5ef63bf289b135887335076f32c34c29a35674659097bd60fab7305/bundle.json",
+      "bundleSha256": "64cec90b1b1a21c6dbede9cca00a602d8b47d1a9d4c6d5773707e12f5100b304",
       "asOf": "2026-11-26",
       "isBaseline": true,
       "counts": {
@@ -15,13 +15,16 @@
         "relations": 10,
         "questions": 7,
         "reviewNeeded": 0
-      }
+      },
+      "aliases": [
+        "ad788d001bf10095918b67fbdade5f3cb2a822029c5c4458493fefcf430c900e"
+      ]
     },
     {
-      "snapshotId": "25232c302768c2f14940cae128a4a359b265c8d92e67efd02209cbdb61354ed6",
-      "previousSnapshotId": "ad788d001bf10095918b67fbdade5f3cb2a822029c5c4458493fefcf430c900e",
-      "bundlePath": "versions/25232c302768c2f14940cae128a4a359b265c8d92e67efd02209cbdb61354ed6/bundle.json",
-      "bundleSha256": "cbbd0066cecaead682b40a6439d2f21c689cd2848fff7ced7eba5de7a9fc9a57",
+      "snapshotId": "c35264f2719b4b6c87431a1a054d92c7e2bae9f068e64c9b9e966130c4480b64",
+      "previousSnapshotId": "fc1cb39cb5ef63bf289b135887335076f32c34c29a35674659097bd60fab7305",
+      "bundlePath": "versions/c35264f2719b4b6c87431a1a054d92c7e2bae9f068e64c9b9e966130c4480b64/bundle.json",
+      "bundleSha256": "cad4505871ef606474266baaf4abc713db708d2265c750c6a4f4ec80fe749b6c",
       "asOf": "2026-11-26",
       "isBaseline": false,
       "counts": {
@@ -30,13 +33,16 @@
         "relations": 10,
         "questions": 7,
         "reviewNeeded": 0
-      }
+      },
+      "aliases": [
+        "25232c302768c2f14940cae128a4a359b265c8d92e67efd02209cbdb61354ed6"
+      ]
     },
     {
-      "snapshotId": "92528f8a4ecffb5676e1b323cb4043bd1e2b0115be104753d763fa6ecea808e2",
-      "previousSnapshotId": "25232c302768c2f14940cae128a4a359b265c8d92e67efd02209cbdb61354ed6",
-      "bundlePath": "versions/92528f8a4ecffb5676e1b323cb4043bd1e2b0115be104753d763fa6ecea808e2/bundle.json",
-      "bundleSha256": "891847ddf81db7b324ff27b2d3d501761101d04319b1697a7b556332f25586ba",
+      "snapshotId": "ae1d811f3c056fde232401dc0627da2ba0fb9c2094472564132139e7c0af3a82",
+      "previousSnapshotId": "c35264f2719b4b6c87431a1a054d92c7e2bae9f068e64c9b9e966130c4480b64",
+      "bundlePath": "versions/ae1d811f3c056fde232401dc0627da2ba0fb9c2094472564132139e7c0af3a82/bundle.json",
+      "bundleSha256": "261c028d40c209060662ecb29e34ddd7a9f4174a28a60a6472b90eddd6581c1c",
       "asOf": "2026-11-26",
       "isBaseline": false,
       "counts": {
@@ -45,13 +51,16 @@
         "relations": 10,
         "questions": 7,
         "reviewNeeded": 0
-      }
+      },
+      "aliases": [
+        "92528f8a4ecffb5676e1b323cb4043bd1e2b0115be104753d763fa6ecea808e2"
+      ]
     },
     {
-      "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
-      "previousSnapshotId": "92528f8a4ecffb5676e1b323cb4043bd1e2b0115be104753d763fa6ecea808e2",
-      "bundlePath": "versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
-      "bundleSha256": "8fedc9a0f47d39a7f969b24dd8552a9bdc36b70e2d03df2c558dda2c3c157d16",
+      "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
+      "previousSnapshotId": "ae1d811f3c056fde232401dc0627da2ba0fb9c2094472564132139e7c0af3a82",
+      "bundlePath": "versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
+      "bundleSha256": "5e77ba78b37dc91cdeba08b61052df0506cb83b5883183bf4f55e9e15890673d",
       "asOf": "2026-11-26",
       "isBaseline": false,
       "counts": {
@@ -60,13 +69,16 @@
         "relations": 10,
         "questions": 7,
         "reviewNeeded": 0
-      }
+      },
+      "aliases": [
+        "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe"
+      ]
     },
     {
-      "snapshotId": "990980583841839bbad8d84d1626f03fe4468c9029574063702624023d30f67a",
-      "previousSnapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
-      "bundlePath": "versions/990980583841839bbad8d84d1626f03fe4468c9029574063702624023d30f67a/bundle.json",
-      "bundleSha256": "fe30f8f3b05580022883787eae5b0875ee5843c71bc64686d6309a90aadc5fd1",
+      "snapshotId": "19be81bdbd60bf3708eed20cd6ef4f458d90acf514ea3d10f3954b3ac04f587c",
+      "previousSnapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
+      "bundlePath": "versions/19be81bdbd60bf3708eed20cd6ef4f458d90acf514ea3d10f3954b3ac04f587c/bundle.json",
+      "bundleSha256": "92498892a534c826758537581f2e847bc79de78bd768d1afce5497ef2aafdf5a",
       "asOf": "2026-11-26",
       "isBaseline": false,
       "counts": {
@@ -75,13 +87,16 @@
         "relations": 14,
         "questions": 9,
         "reviewNeeded": 0
-      }
+      },
+      "aliases": [
+        "990980583841839bbad8d84d1626f03fe4468c9029574063702624023d30f67a"
+      ]
     },
     {
-      "snapshotId": "a4645920954e135dac253f68226f1959b1ce602c94925e66167b7ad685635f88",
-      "previousSnapshotId": "990980583841839bbad8d84d1626f03fe4468c9029574063702624023d30f67a",
-      "bundlePath": "versions/a4645920954e135dac253f68226f1959b1ce602c94925e66167b7ad685635f88/bundle.json",
-      "bundleSha256": "86490de0611302f180a76bed60e6381a446f50cc85ff22b5aec04450ebe94c43",
+      "snapshotId": "02168a73bd33f8eae8f307f7984c859e0ada7e9c9f32727847c8a899e5b468c7",
+      "previousSnapshotId": "19be81bdbd60bf3708eed20cd6ef4f458d90acf514ea3d10f3954b3ac04f587c",
+      "bundlePath": "versions/02168a73bd33f8eae8f307f7984c859e0ada7e9c9f32727847c8a899e5b468c7/bundle.json",
+      "bundleSha256": "8a3aef2c026d207840c434b73a9c2a17db4ca4f6a544084361d9e6456432cc78",
       "asOf": "2026-11-26",
       "isBaseline": false,
       "counts": {
@@ -90,7 +105,10 @@
         "relations": 14,
         "questions": 9,
         "reviewNeeded": 0
-      }
+      },
+      "aliases": [
+        "a4645920954e135dac253f68226f1959b1ce602c94925e66167b7ad685635f88"
+      ]
     }
   ],
   "modSearchIndex": [
@@ -183,9 +201,7 @@
       "stageIds": [
         "scheduling"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现并登记"
     },
     {
@@ -290,9 +306,7 @@
       "stageIds": [
         "decode"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -355,9 +369,7 @@
         "张书豪"
       ],
       "stageIds": [],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -372,9 +384,7 @@
         "张书豪"
       ],
       "stageIds": [],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -419,9 +429,7 @@
       "stageIds": [
         "scheduling"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -437,9 +445,7 @@
         "刘世峰"
       ],
       "stageIds": [],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现并登记"
     },
     {
@@ -459,9 +465,7 @@
         "prefill",
         "decode"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现并登记"
     },
     {
@@ -546,9 +550,7 @@
         "张盛翔"
       ],
       "stageIds": [],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现并登记"
     },
     {
@@ -609,9 +611,7 @@
       "stageIds": [
         "scheduling"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -629,9 +629,7 @@
         "prefill",
         "decode"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -656,9 +654,7 @@
         "prefill",
         "decode"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -730,9 +726,7 @@
       "stageIds": [
         "prefill"
       ],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {
@@ -764,9 +758,7 @@
         "张书豪"
       ],
       "stageIds": [],
-      "topicIds": [
-        "kv-cache"
-      ],
+      "topicIds": [],
       "eligibilityLabel": "已实现，条件受限"
     },
     {

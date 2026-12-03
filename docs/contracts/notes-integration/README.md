@@ -187,7 +187,7 @@ const payload = {
     operation: 'upsert', visibility: 'private',
     projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     target: { reportId: 'dddddddd-dddd-4ddd-8ddd-111111111111',
-      sectionId: 'methods', anchor: 'retrieval-evaluation' },
+      sectionId: '/methodology', anchor: '/methodology' },
     highlightText: '研究 📝', noteMarkdown: '**中文笔记**', tags: [], color: 'yellow',
     createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
   }],
@@ -315,12 +315,18 @@ unset NOTES_HMAC_SECRET
 {
   "reportId": "dddddddd-dddd-4ddd-8ddd-111111111111",
   "reportVersion": "rep-v1",
-  "sectionId": "methods",
-  "anchor": "retrieval-evaluation"
+  "sectionId": "/methodology",
+  "anchor": "/methodology"
 }
 ```
 
 `reportId + sectionId + anchor` 必填，`reportVersion` 可选。report 与传入的 project 都必须属于已鉴权 owner；来源不存在或跨 owner 返回安全 404。
+
+Report locations are normalized before persistence and semantic comparison in production and Mock. `sectionId` and plain `anchor` accept only schema JSON pointers made of known report field names and numeric indexes (for example `/sections/0/paragraphs/0/text`, `/chapters/1/subsections/0/blocks/2/text`) or numeric structural IDs (`sec-12`, `section-4`, `p-2`, `paragraph-3`, `blk-34`, `block-5`, `chapter-1`, `paper-1`). Bare report field names map to their root pointers; the supported legacy aliases `section-one`, `paragraph-one`, `methods`, and `retrieval-evaluation` map to `/sections/0`, `/sections/0/paragraphs/0`, `/methodology`, and `/methodology`. A leading `#` on these locations is removed. Arbitrary words, excerpts, whitespace, CJK text, and content-derived dictionary keys are never persisted as locations. An unsupported section becomes `/`; an unsupported anchor falls back to that normalized section.
+
+`wb-sel:v1?ptr=...&s=...&e=...` retains only a verified schema pointer and safe integer offsets with `0 <= s < e`. Context parameters such as `pre`, `suf`, `exact`, and unknown aliases are discarded. Verified methodology paths include `/methodology/inclusionCriteria/0` and `/methodology/exclusionCriteria/0`; the bundled report corpus is checked in all three runtimes. An invalid or ambiguous position falls back to the normalized section. Legacy decoding for in-memory highlight matching does not authorize writing opaque anchors. Archived repairs sanitize persisted report provenance even if an older server retargeted the note to a daily or external target; production publishes the repaired archived HEAD once at a fresh version and export sequence (subject to the version ceiling exception below). Completed repairs are skipped using indexed dirty identities; future source lifecycle transitions enqueue only affected notes. Independent daily/external notes keep their own anchor and selector contract.
+
+An active identity with report provenance cannot be retargeted to a non-report target: a newer upsert returns `409 version_conflict` (batch: HTTP 200 with item `version_conflict`). Report-to-report updates retain a content-free set of all prior report provenance IDs through subsequent updates and tombstones; ownership, archival and deletion checks cover the incoming target and every retained report. Legacy repair prefers the retained sync record’s reportId if verified by source provenance, otherwise the lexicographically first verified report ID, and atomically aligns wire target and report-filter metadata. A permanent deletion continues to return `source_deleted` and cannot be bypassed by retargeting.
 
 ### 6.2 公开日报
 
@@ -379,6 +385,8 @@ const end = utf16OffsetToCodePointOffset(text, 4);   // 3，选区 [2,3)
 
 用户 DELETE 先判断版本：低版本返回 `ignored_stale`，同版已删除返回 `duplicate`，同版活动返回 409 `version_conflict`；仅新版本才生成 `deletedAt = max(serverNow, existing.createdAt, existing.updatedAt)`，可删除未来时间的笔记。
 
+笔记删除是永久操作：原 `externalNoteId` 不能通过提高 `version` 恢复，来源仍在线或更换 target 也不能绕过墓碑。新笔记必须使用新的 `externalNoteId`。完成低版/同版并发判断后，更高版本 upsert 的单条 PUT 返回 410 `source_deleted`；Batch 整体返回 HTTP 200，对应项为 `status=source_deleted`、`errorCode=source_deleted`，不修改墓碑或推进导出序号。
+
 引用永久删除报告的 upsert（即使被拒绝）或 delete 会在该笔记 key 上锁存 `permanentlyBlockedSource=true`；后续 delete 即使指向在线报告也不能清除该标记。所有更高版本 upsert 持续返回 PUT 410 / Batch 项 `source_deleted`；只有本地 reset 清空测试状态。
 
 upsert 必须带 target、highlightText、noteMarkdown、tags、color，highlightText 与 noteMarkdown 至少一项去空白后非空。字符串长度按 Unicode code point，highlightText 最多 20,000，noteMarkdown 最多 50,000；tags 最多 32 个且唯一，每项 1..64 字符。批次最多 100 个事件，raw body 最多 **1 MiB = 1,048,576 bytes**；单条 PUT raw body及批次内每个事件的 UTF-8 JSON 序列化结果最多 **128 KiB = 131,072 bytes**。字节上限可能先于字符上限触发。
@@ -394,7 +402,7 @@ upsert 必须带 target、highlightText、noteMarkdown、tags、color，highligh
 | 墓碑 v4，upsert v3 | 200 `ignored_stale` | 200，项 `ignored_stale` | 不复活，GET 仍为 404 |
 | 墓碑 v4，upsert v4 | 409 `version_conflict` | 200，项 `version_conflict` + 同名 errorCode | 不复活 |
 | 墓碑 v4，delete v4 | 用户 DELETE 返回 200 `duplicate` | 相同 delete 事件为 `duplicate`；时间等语义不同则 `version_conflict` | 保持墓碑 |
-| 墓碑 v4，upsert v5，来源仍有效 | 200 `applied` | 200，项 `applied` | 允许显式更高版本恢复笔记；来源删除屏障仍生效 |
+| 墓碑 v4，upsert v5，来源仍有效 | 410 `source_deleted` | **HTTP 200**，项 `status=source_deleted`、`errorCode=source_deleted` | 永久保留墓碑；新笔记须使用新的 `externalNoteId` |
 | 新 timestamp/nonce，同 key、同 raw bytes | 返回原缓存 200 | 返回原缓存 200 | 幂等命中，无二次写入 |
 | 新 nonce，同 key、不同 raw bytes | 409 `idempotency_conflict` | 同左 | 无变化 |
 | 同 integration 重用 nonce | 用户 API 不使用 S2S nonce | 409 `replay_detected` | 早于幂等查询拒绝 |
@@ -404,6 +412,10 @@ upsert 必须带 target、highlightText、noteMarkdown、tags、color，highligh
 | Pull Sync cursor 未知、过期、篡改或 reset 失效 | 不适用 | `/notes/export` 返回 410 `cursor_expired` | 丢弃 checkpoint，重新拉取 |
 
 相同版本比较的是规范化后的事件语义：对象 key 顺序不影响比较，upsert 的缺省/显式 null deletedAt 视为相同；数组顺序与正文内容仍有意义。同 key 幂等比较的则是原始请求 bytes，重排 JSON 即可能冲突。收到 `ignored_stale` / `duplicate` 时检查 `currentVersion`，不要把本地旧版本覆盖回去。冲突应由笔记端重新拉取、选择内容并递增版本处理。
+
+Report-target normalization above applies to **both upserts and batch delete events**, including optional targets on tombstones. Equal-version events differing only in discarded report context are `duplicate`; changed note bodies, verified locations, offsets, or other retained semantics remain `version_conflict`. Raw-byte idempotency is unchanged: changing discarded context under the same idempotency key still yields `idempotency_conflict`. Legacy upsert semantic digests are migrated under the owner transaction **before** retention erases any original body or selector context. If an older worker already scrubbed a row without migration, its original digest is preserved; only an identical raw retry can prove that digest using transient request data before migration. A redacted projection never substitutes for the original event. After archival republication, older retries are stale and equal-version retries compare against the new HEAD digest, for both PUT and batch. Delete exports remain minimal tombstones, and normalization never permits resurrection.
+
+Mandatory retention has one version-ceiling exception: when the current version is `9007199254740991`, archival redaction or a mandatory retention/privacy tombstone keeps that version and publishes a **fresh export sequence**, with a recomputed digest for the redacted HEAD. No read, repair or export emits a larger integer. Incremental consumers must apply that fresh checkpoint even when the note version is unchanged. This exception is internal to retention and mandatory privacy erasure: a client DELETE at the same version as a live note still returns `409 version_conflict` (including at the ceiling), while DELETE of an existing ceiling tombstone is `duplicate`; versions above the ceiling remain `422 validation_failed`. The mock uses fixed report lifecycle fixtures and does not run retention or synthesize archival versions; it preserves the same client DELETE/version validation rules.
 
 删除会清理活动记录里的正文及旧导出 upsert 快照，仅保留身份、版本、时间等最小墓碑；导出序号可能有空洞。列表默认不含墓碑，`includeTombstones=true` 可读最小墓碑；单条 GET 对墓碑仍返回 404。Mock 不模拟真实索引器，`pending` 不代表生产索引已完成。
 
@@ -439,7 +451,7 @@ upsert 必须带 target、highlightText、noteMarkdown、tags、color，highligh
 | 409 | `replay_detected` | S2S nonce 已使用；新 timestamp/nonce、同 key/body 重新签名 |
 | 409 | `idempotency_conflict` | 同幂等键对应不同原始请求内容；不要盲目重试或用原 key 改内容 |
 | 409 | `version_conflict` | 同版不同内容/操作；单条 API 返回此 HTTP，批次为 200 内逐项错误 |
-| 410 | `source_deleted` | 来源报告永久删除；停止向其挂载笔记；批次为 200 内逐项错误 |
+| 410 | `source_deleted` | 笔记身份或来源报告已永久删除；新笔记须新身份，且不能挂载已删除报告；批次为 200 内逐项错误 |
 | 410 | `report_archived` | >30 天归档来源仍提交高亮；只提交空 highlightText 和自写 noteMarkdown；批次为逐项错误 |
 | 410 | `cursor_expired` | Pull cursor 无效、过期或 reset 失效；重新初始化拉取 |
 | 413 | `payload_too_large` | 超过批次 1 MiB 或单条 128 KiB；减小内容/拆批 |

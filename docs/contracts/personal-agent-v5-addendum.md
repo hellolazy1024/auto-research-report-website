@@ -109,47 +109,74 @@ Notes `visibility` 必为 private；highlight 或 note 至少一项非空。
 
 ## 5. Phase 0 §7.1 九项补充条款
 
-### 5.1 精确表集合与三个版本命名空间
+### 5.1 精确表集合与独立版本命名空间
 
-PR #108 baseline 是 `EXPECTED_WEBSITE_TABLES` **20 表**；
-pre-local-auth compatibility 为减去 `wb_auth_local_credentials` 的 **19 表**。
-这明确更新 Baseline §1 的旧“19 表”基线描述，不改变 Archive Schema 的含义。
+Legacy website baseline 为 **20 表**，pre-local-auth compatibility 为减去
+`wb_auth_local_credentials` 的 **19 表**。PR #111 workspace baseline 为
+`EXPECTED_WEBSITE_TABLES` **24 表**，pre-local-auth variant 为 **23 表**。
+Control-Plane v4 的当前精确集合为 **36 表**。
 
 | 独立版本 | 权威标记 | v4 迁移后 |
 | --- | --- | --- |
-| Archive | `wb_research_meta.version` / `ARCHIVE_SCHEMA_VERSION` | 唯一行 3；原常量与 EXPECTED_WEBSITE_TABLES 不修改 |
+| Research / Archive | `wb_research_meta.version` / `ARCHIVE_SCHEMA_VERSION` | 唯一行 3 |
 | Auth | `wb_auth_schema.version` / `AUTH_SCHEMA_VERSION` | 唯一行 3；支持真实 v1/v2/v3 升级 |
-| Workbench | `wb_runtime_meta(key='workbench_schema_version').value` | 字符串 `'4'` |
+| Workspace | `wb_workspace_meta.version` | 唯一行 1 |
+| Workbench | `wb_runtime_meta(key='workbench_schema_version').value` | 字符串 `"4"` |
+| Private KB | `agent_kb_meta.schema_version` | 每个 owner 独立为 1 |
+| SQLite database-wide | `PRAGMA user_version` | 保留原值，禁止改写 |
 
-禁止改写 `PRAGMA user_version`。新 Control-Plane v4 精确集合为 32 表：
+36 个 Control-Plane 表按职责分组如下：
+
+| 分组 | 精确表名 |
+| --- | --- |
+| Runtime（1） | `wb_runtime_meta` |
+| Auth（8） | `wb_auth_schema`, `wb_auth_members`, `wb_auth_sessions`, `wb_auth_oauth`, `wb_auth_invitations`, `wb_auth_notices`, `wb_auth_audit`, `wb_auth_local_credentials` |
+| Research（8） | `wb_research_meta`, `wb_research_studies`, `wb_research_jobs`, `wb_research_keys`, `wb_research_usage`, `wb_research_tombstones`, `wb_research_audit`, `wb_research_deliveries` |
+| Catalog（3） | `wb_research_reports`, `wb_research_artifacts`, `wb_artifact_operations` |
+| Workspace（4） | `wb_workspace_meta`, `wb_research_independent_roots`, `wb_research_conversations`, `wb_research_conversation_jobs` |
+| Agent / integration（12） | `wb_agent_meta`, `wb_project_settings`, `wb_agent_usage_ledger`, `wb_agent_calls`, `wb_agent_stream_leases`, `wb_agent_stream_attempts`, `wb_agent_outbox`, `wb_external_integrations`, `wb_integration_bindings`, `wb_notes_tokens`, `wb_integration_nonces`, `wb_integration_receipts` |
+
+每个 owner 的 Private KB 为 **15 个业务表 + 1 个 FTS5 虚拟表 + 4 个 FTS5 shadow 表**，
+共 20 个 SQLite table entries；不计入 36 个 Control-Plane 表：
 
 ```text
-wb_runtime_meta
-wb_auth_schema wb_auth_members wb_auth_sessions wb_auth_oauth
-wb_auth_invitations wb_auth_notices wb_auth_audit wb_auth_local_credentials
-wb_research_meta wb_research_studies wb_research_jobs wb_research_keys
-wb_research_usage wb_research_tombstones wb_research_audit wb_research_deliveries
-wb_research_reports wb_research_artifacts wb_artifact_operations
-wb_agent_meta wb_project_settings wb_agent_usage_ledger wb_agent_calls
-wb_agent_stream_leases wb_agent_stream_attempts wb_agent_outbox
-wb_external_integrations wb_integration_bindings wb_notes_tokens
-wb_integration_nonces wb_integration_receipts
+agent_kb_meta
+agent_sessions
+agent_turns
+agent_messages
+agent_turn_events
+agent_tool_calls
+agent_memories
+kb_sources
+kb_nodes
+highlight_notes
+agent_source_refs
+kb_ingest_outbox
+kb_tombstones
+note_sync_cursors
+note_write_receipts
 ```
+
+FTS5 虚拟表为 `kb_nodes_fts`；四个 shadow 表为 `kb_nodes_fts_data`、
+`kb_nodes_fts_idx`、`kb_nodes_fts_docsize`、`kb_nodes_fts_config`。
+这是 external-content FTS5，**没有 `kb_nodes_fts_content` 表**。
+三个核心 FTS triggers 为 `kb_nodes_ai`、`kb_nodes_ad`、`kb_nodes_au`；
+后续 Notes indexes / triggers 不增加业务表。
 
 `EXPECTED_WEBSITE_V4_TABLES = EXPECTED_WEBSITE_TABLES | CONTROL_PLANE_V4_TABLES`。
 显式离线迁移：事务外 foreign_keys=OFF，BEGIN IMMEDIATE 后重验基线，
-逐条 execute DDL（禁止 executescript），迁移 auth 后添加角色/epoch/12 表，
-foreign_key_check 必须为空才提交；finally 恢复 foreign_keys=ON。
+逐条 execute DDL（禁止 executescript），补齐完全缺失的 workspace，迁移 auth
+后添加角色/epoch/12 表，foreign_key_check 必须为空才提交；finally 恢复 foreign_keys=ON。
 缺 Archive marker、非 3、未知表、symlink 或坏 FK 一律整体回滚。
 有效 v4 重入仅 mode=ro 校验，数据库字节不变，不覆盖 viewer/maintainer 或已有 epoch。
-独立 verifier 必须 mode=ro 核验 32 表、三个版本、完整 v4 列定义、基线必需列、
+独立 verifier 必须核验 36 表、各独立版本、完整 v4 列定义、基线必需列、
 默认值、CHECK、UNIQUE、索引及 FK。Workbench marker 只允许缺失（旧基线）或 `'4'`；
 任何其他值必须在写入前拒绝。DB 与 sidecars 经目录 fd、O_NOFOLLOW、单链接与权限校验，
 打开后核验 SQLite 实际 fd 与 stat 记录的 inode 一致。只 pin 父目录 fd；已有 DB、
 -wal、-shm、-journal 一律用 dir_fd + follow_symlinks=False 的 stat 检查，禁止额外
 open/close 这些文件，以免释放进程内 SQLite POSIX record locks。新 private DB 仅以
 O_CREAT|O_EXCL|O_NOFOLLOW 创建；竞争失败后回到 stat。通过 /proc/self/fd 的
-fstat/readlink 核验 SQLite 已有 fd，不自行打开数据库。所有 32 表均核验 CHECK、FK、
+fstat/readlink 核验 SQLite 已有 fd，不自行打开数据库。所有 36 表均核验 CHECK、FK、
 UNIQUE 与命名索引；旧 archive fixture 缺失的后加索引、study owner 唯一键及 jobs
 复合 owner FK 在离线迁移内补齐，保留原列顺序与所有行，v4 重验不再豁免。
 

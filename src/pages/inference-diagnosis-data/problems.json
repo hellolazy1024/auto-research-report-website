@@ -1,0 +1,398 @@
+[
+  {
+    "id": "q0",
+    "index": 1,
+    "slug": "question-0",
+    "title": "如何描述一个待优化的负载与目标",
+    "shortTitle": "负载与目标",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "两次运行即使请求数或平均长度相同，也可能具有不同的长尾、前缀共享、阶段比例和到达过程。没有明确负载与目标，就无法判断测到的差异来自优化、任务变化还是资源变化。本问题需要形成可重放的负载说明与比较口径。",
+      "existingLimitations": "Vidur 使用请求长度与到达过程描述工作负载，论文同时讨论静态离线与动态到达条件；标准基准也按运行场景区分评价目标。专题据此要求保存分布及必要关联，而不只保留均值；对于任务链，还要标明推理之外的阶段是否纳入计时。Vidur 正文 §7.2；MLPerf 场景规则",
+      "researchOpportunity": "可验证：怎样用较小的代表性负载子集保持瓶颈类型和优化排序。实验应先比较完整负载与子集的排序一致性，再评价采样成本；仅仅让总吞吐接近，不足以说明保留了诊断所需特征。此处尚未完成相关方法的充分比较。"
+    },
+    "papers": [],
+    "prs": []
+  },
+  {
+    "id": "q1",
+    "index": 2,
+    "slug": "question-1",
+    "title": "如何选择足够且可信的性能证据",
+    "shortTitle": "可信观测",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "可重放的离线任务可以安排深度剖析，偶发在线停顿需要持续保留上下文，新平台部署还可能先依赖微基准与模型。问题是根据可复现程度、观测预算和待排除的解释选择证据，避免数据很多却无法回答问题。",
+      "existingLimitations": "StriaTrace 利用同步点、语义 span、栈采样与设备事件，并对正常步骤聚合、对异常步骤保留细节，降低持续诊断成本。vLLM 与 Ascend 文档提供不同层次的 profiling 能力；启用栈、形状等额外采集项时，应单独评价扰动。StriaTrace；vLLM profiling；Ascend profiling",
+      "researchOpportunity": "比较不同场景中，哪些最小观测集合足以区分主机、计算、内存与通信限制。需要报告归因粒度、漏失信息和采集开销。在线低开销机制能否用于短离线任务或新设备，需要实际验证，不能由概念相似直接推定。"
+    },
+    "papers": [
+      {
+        "id": "paper-striatrace",
+        "kind": "paper",
+        "paperId": "striatrace-osdi-2026",
+        "title": "StriaTrace: Efficient Tracing and Diagnosis for Online LLM Inference (Operational Systems)",
+        "url": "https://www.usenix.org/system/files/osdi26-wu-haonan.pdf",
+        "authors": [
+          "Haonan Wu",
+          "Yanqing Chen",
+          "Kun Qian",
+          "Xue Li",
+          "Jingbo Xu",
+          "Erci Xu",
+          "Ennan Zhai",
+          "Wenyuan Yu",
+          "Guangtao Xue",
+          "Jingren Zhou"
+        ],
+        "venueOrYear": "OSDI 2026 · pp. 627–645 · Operational Systems",
+        "venueName": "OSDI",
+        "venueTier": "peer_reviewed",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "用低开销持续观测、按工作量判断异常及选择性细节保留，关联请求、框架、设备与代码位置。",
+        "problem": {
+          "scenario": "动态在线 LLM 服务中的偶发步骤异常。",
+          "existingGap": "离线难复现；持续精细观测可能干扰原服务。",
+          "impact": "需要以可接受代价保存上下文，帮助工程师缩小候选代码、配置或设备原因范围。"
+        },
+        "method": {
+          "keyIdea": "保留解释关键执行依赖的观测骨架，把细粒度保留与分析成本集中到异常。",
+          "designPoints": [
+            {
+              "title": "主机同步点与语义 span",
+              "challengeAddressed": "粗粒度阶段时延缺少执行上下文。",
+              "mechanism": "记录同步边界、batch 上下文，使用 py-spy 采样线程栈与 GIL 状态。"
+            },
+            {
+              "title": "选择性设备追踪",
+              "challengeAddressed": "高频 Runtime/Driver API 追踪开销大。",
+              "mechanism": "以 CUPTI 取得 kernel 与内存传输区间；正常步聚合，异常步保留详细设备事件。"
+            },
+            {
+              "title": "工作量相关的经验基线",
+              "challengeAddressed": "相同时延在不同工作量下含义不同。",
+              "mechanism": "按实例和工作量拟合历史 P99 边界并定期更新；它不是传统硬件 roofline。"
+            },
+            {
+              "title": "跨层关联",
+              "challengeAddressed": "观察到长等待不等于找到根因。",
+              "mechanism": "在统一时间线上关联请求、框架和 kernel，突出主导 span、异常 kernel 与栈信息，供工程师核查。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者报告：最大并发 8→256 时，完整系统 median TPOT 增幅 5.2%→0.6%，median TTFT 增幅 2.7%→0.8%。Table 3 遥测量为 Prefill 3.19 GiB/h、Decode 2.75 GiB/h。两类注入故障报告 100% recall；生产分析列出 19 类原因，约 7% 告警归为自然负载波动。本项目未复现。",
+          "experimentalConditions": "开销实验：H20-3e、Qwen3-Coder-30B-Instruct-FP8、P/D 分离且两实例各 TP=8、固定 8 req/s。注入实验：TP=4，随机 worker/时长的 SIGSTOP 与高优先级设备竞争 kernel。",
+          "limitations": "不能将低于 1% 推广到全部指标和负载，也不能将注入故障 recall 当成生产根因诊断准确率。低频栈采样可能错过微停顿，动态基线可能吸收持续退化。阅读重点为 §3–8、Fig. 3–11、Table 2–4。",
+          "engineeringApplicability": "同步采点需要随框架维护，GPU 实现依赖 NVIDIA CUPTI。Ascend 需重新核验事件能力、时间关联、采点和开销；其他推理场景需重新选择观测与评价方式。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "stria-method",
+            "section": "§4–5.3、Fig. 3–6、Table 2",
+            "quoteExcerpt": "摘要释义：同步点、关键路径、主机与设备采集及异常细节保留。",
+            "sourceUrl": "https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=6",
+            "metrics": []
+          },
+          {
+            "refId": "stria-baseline",
+            "section": "§5.4、Fig. 7–8",
+            "quoteExcerpt": "摘要释义：工作量相关的经验 P99 边界与请求、框架、kernel 关联。",
+            "sourceUrl": "https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=9",
+            "metrics": []
+          },
+          {
+            "refId": "stria-eval",
+            "section": "§6、Fig. 9–10、Table 3–4",
+            "quoteExcerpt": "摘要释义：观测开销、遥测体量、故障检出与生产定位粒度分别评价。",
+            "sourceUrl": "https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=10",
+            "metrics": [
+              "TPOT/TTFT 条件见效果与边界；不是跨负载统一开销。"
+            ]
+          },
+          {
+            "refId": "stria-cases",
+            "section": "§7、Fig. 11；§8",
+            "quoteExcerpt": "摘要释义：瞬时与持续退化案例及版本、平台限制。",
+            "sourceUrl": "https://www.usenix.org/system/files/osdi26-wu-haonan.pdf#page=12",
+            "metrics": []
+          }
+        ]
+      }
+    ],
+    "prs": []
+  },
+  {
+    "id": "q2",
+    "index": 3,
+    "slug": "question-2",
+    "title": "如何区分工作量变化、性能异常与稳定低效",
+    "shortTitle": "异常与低效",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "负载变重会合理增加运行时间；偶发资源竞争会带来额外等待；不合适的配置则可能始终稳定地慢。三者需要不同参照。本问题要判断当前现象属于什么，并选择历史、版本、资源模型或可行配置作为比较基准。",
+      "existingLimitations": "StriaTrace 按工作量拟合历史时延的经验 P99 边界，适合筛选偏离日常运行的步骤。作者也指出动态基线可能吸收持续退化。因此，稳定低效还应结合版本对照、资源估算与替代配置实测；这些是本专题综合的方法安排，不是 StriaTrace 已实现的通用能力。",
+      "researchOpportunity": "分别验证异常检测与优化空间判断，防止把“没有告警”写成“没有优化空间”。可比较动态历史基线、固定版本参照、校准性能模型在负载漂移和配置退化下的适用条件。评价应包括误报、漏报以及错误推荐的优化，而不仅是拟合误差。"
+    },
+    "papers": [],
+    "prs": []
+  },
+  {
+    "id": "q3",
+    "index": 4,
+    "slug": "question-3",
+    "title": "如何从整体性能定位到阶段与资源限制",
+    "shortTitle": "阶段与资源",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "端到端时间包含顺序、重叠和等待阶段；动态 batch 又让多个请求共享设备执行。某个函数耗时长、某类资源忙，未必就说明修改它能改善目标。本问题需要把指标变化关联到执行阶段、资源活动与依赖关系，并提出可检验的原因解释。",
+      "existingLimitations": "StriaTrace 关联请求、框架与设备上下文，帮助从异常步骤定位主导 span 与代码线索。PR #54136 补充客户端并发限流排队；PR #55809 保留服务端排队和首 token 计时。它们分别补充计时完整性与跨层证据，不能互相替代。PR #54136；PR #55809",
+      "researchOpportunity": "可验证以“目标指标—阶段—资源—候选改动”组织证据，是否比只按热点排序更少误导优化。测试需要包含阶段重叠、共享 batch、容量与带宽不同限制等情况。跨进程时间戳和共享工作归属须显式处理，不能直接相减或任意分摊。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "pr-54136",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#54136",
+        "repository": "vllm-project/vllm",
+        "number": 54136,
+        "title": "[Bugfix] Account for client queue time in serve benchmarks",
+        "displayTitle": "记录压测客户端排队时间",
+        "url": "https://github.com/vllm-project/vllm/pull/54136",
+        "state": "merged",
+        "mergedAt": "2026-09-01",
+        "vllmStatus": "merged_core",
+        "ascendApplicability": "unverified",
+        "ascendEvidence": "改动为客户端 asyncio 计时与结果输出，不绑定具体设备算子；Ascend 环境仍需确认使用的 benchmark 版本。",
+        "hardwareDependency": "改动为客户端 asyncio 计时与结果输出，不绑定具体设备算子；Ascend 环境仍需确认使用的 benchmark 版本。",
+        "summaryLine": "记录等待并发槽位的时间，避免把这段等待从用户所理解的总等待中遗漏。",
+        "problem": "设置 --max-concurrency 后，请求可能先在客户端等待 semaphore，再开始已有请求计时。若忽略该等待，就可能把客户端背压与服务端响应能力混淆。",
+        "optimization": "额外记录客户端排队，保持原 start_time 的吞吐计算用途，输出 queue_times 与相应汇总；有限到达率下提供含客户端排队的 E2EL。--request-rate=inf 时仍报告排队，但省略含队列 E2EL 汇总，因为请求共享压测起始到达时刻。",
+        "effectsAndLimits": {
+          "resultSummary": "这是计时完整性改进，没有声明引擎吞吐加速。PR 说明报告 mock 服务、并发 1 的回归测试通过；本稿核查了计时改动，未重跑测试。它没有补齐服务端阶段或设备轨迹。",
+          "experimentalConditions": "改动为客户端 asyncio 计时与结果输出，不绑定具体设备算子；Ascend 环境仍需确认使用的 benchmark 版本。实验与测试条件见结果摘要；本项目未重新运行原 PR 实验。",
+          "limitations": "合入状态核查于 2026-12-01。合入不等于已进入使用中的发行版；适用边界和测量口径见上述结果。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vllm-54136",
+            "section": "原 PR 说明、验证记录与文件 diff",
+            "quoteExcerpt": "摘要释义：PR 的 Purpose、Test Result，以及 vllm/benchmarks/serve.py、endpoint_request_func.py 和 benchmark 文档 diff。版本：合入提交 9e905f7450fb556c4f43e49d4ece0f728cbfda2b。本段为摘要释义。",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/54136",
+            "metrics": []
+          }
+        ]
+      },
+      {
+        "id": "pr-55809",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#55809",
+        "repository": "vllm-project/vllm",
+        "number": 55809,
+        "title": "[Bench] Save server queue time and TTFT in detailed results",
+        "displayTitle": "在详细压测结果中保留服务端计时",
+        "url": "https://github.com/vllm-project/vllm/pull/55809",
+        "state": "merged",
+        "mergedAt": "2026-10-22",
+        "vllmStatus": "merged_core",
+        "ascendApplicability": "unverified",
+        "ascendEvidence": "改动覆盖 Python/Rust benchmark 客户端；依赖服务端提供对应指标，Ascend 的具体组合待验证。",
+        "hardwareDependency": "改动覆盖 Python/Rust benchmark 客户端；依赖服务端提供对应指标，Ascend 的具体组合待验证。",
+        "summaryLine": "保留每请求的服务端排队和调度至首 token 生成时间，便于分解客户端首输出等待。",
+        "problem": "服务端响应已经带有每请求计时，但 benchmark 丢弃这些信息，只保留客户端观察结果，限制了对排队与执行的区分。",
+        "optimization": "在详细结果中保存 server_queue_times 与 server_ttfts，将毫秒转换为秒，缺失值用 null 保持请求索引对齐；全部不可用时省略数组。需要 --save-detailed，服务端也须启用并提供相应指标。这里 server_ttfts 指调度至首 token 生成，不能直接当作客户端 TTFT。",
+        "effectsAndLimits": {
+          "resultSummary": "PR 说明报告 Python 定向测试 27 项、Rust 定向测试 5 项通过；Python Completions 的 3 请求 smoke test 成功保存了两个数组。其他端点与 Rust 由定向测试覆盖，不扩大为全部生产路径验证。文档明确提醒每请求指标会增加服务端 CPU 开销，诊断运行与主要性能测量应区分。",
+          "experimentalConditions": "改动覆盖 Python/Rust benchmark 客户端；依赖服务端提供对应指标，Ascend 的具体组合待验证。实验与测试条件见结果摘要；本项目未重新运行原 PR 实验。",
+          "limitations": "合入状态核查于 2026-12-01。合入不等于已进入使用中的发行版；适用边界和测量口径见上述结果。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vllm-55809",
+            "section": "原 PR 说明、验证记录与文件 diff",
+            "quoteExcerpt": "摘要释义：PR 的 Purpose、Test Result 与 docs/benchmarking/cli.md 及 Python/Rust 客户端 diff。版本：合入提交 ae43d045c4e8e76bddf41fb39bc9dcc381dc260d。本段为摘要释义。",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/55809",
+            "metrics": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q4",
+    "index": 5,
+    "slug": "question-4",
+    "title": "如何解释分布式等待和负载不均",
+    "shortTitle": "分布式等待",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "多卡、多机、MoE 或阶段分离中，某个参与者迟到会让其他参与者在同步处等待；通信慢、计算分配不均和主机停顿可能产生相似表象。问题是辨认起始限制与等待传播，再判断应调整通信、并行策略还是上游执行。",
+      "existingLimitations": "StriaTrace 的生产案例通过多 rank、span、设备空泡与线程栈缩小原因范围。PR #70837 为 profiler worker 名称补充 PCP rank，改善拓扑身份识别；这项命名改动不自动提供跨 rank 因果分析。PR #70837",
+      "researchOpportunity": "在明确的拓扑和并行配置下，分别改变计算分布、网络条件和主机就绪时间，检查方法能否区分直接原因与被动等待。进一步比较改变并行策略前后的限制迁移。同步点和观测身份需要随执行方式变化核查，不能假定所有引擎通用。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "pr-70837",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#70837",
+        "repository": "vllm-project/vllm",
+        "number": 70837,
+        "title": "[Bugfix] Include PCP rank in profiler worker names",
+        "displayTitle": "为 profiler 轨迹补充 PCP rank",
+        "url": "https://github.com/vllm-project/vllm/pull/70837",
+        "state": "merged",
+        "mergedAt": "2026-12-01",
+        "vllmStatus": "merged_core",
+        "ascendApplicability": "unverified",
+        "ascendEvidence": "共享 worker 命名改动；原 PR 的真实设备验证使用两张 NVIDIA H20，未提供 Ascend 实测。",
+        "hardwareDependency": "共享 worker 命名改动；原 PR 的真实设备验证使用两张 NVIDIA H20，未提供 Ascend 实测。",
+        "summaryLine": "在已有并行维度字段中加入 PCP rank，使轨迹所属拓扑位置更容易辨认。",
+        "problem": "profiler worker 名称已有 DP、PP、TP、DCP、EP 等字段，却未显式表示 PCP 位置，增加多 worker 轨迹判读成本。",
+        "optimization": "在 get_worker_rank_suffix 中读取 PCP 组内 rank，将 _pcp<N> 插入 TP 与 DCP 字段之间，并更新 Torch/Proton 文档示例。",
+        "effectsAndLimits": {
+          "resultSummary": "PR 说明使用 TP1/PCP2、两张 H20 和 tiny-random DeepSeekV2 模型生成验证：原版本不满足 PCP 文件名断言，修改版满足。它改进身份可读性，不提供根因检测、自动跨 rank 对齐或性能加速；依赖旧文件名格式的解析器需要适配。",
+          "experimentalConditions": "共享 worker 命名改动；原 PR 的真实设备验证使用两张 NVIDIA H20，未提供 Ascend 实测。实验与测试条件见结果摘要；本项目未重新运行原 PR 实验。",
+          "limitations": "合入状态核查于 2026-12-01。合入不等于已进入使用中的发行版；适用边界和测量口径见上述结果。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vllm-70837",
+            "section": "原 PR 说明、验证记录与文件 diff",
+            "quoteExcerpt": "摘要释义：PR 的 Validation，以及 vllm/distributed/utils.py 的 get_worker_rank_suffix diff。版本：合入提交 d65133c04130ab88a22e89e38a177fc4f77c386d。本段为摘要释义。",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/70837",
+            "metrics": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q6",
+    "index": 6,
+    "slug": "question-6",
+    "title": "如何把瓶颈判断转化为优化方案与配置选择",
+    "shortTitle": "优化选择",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "找到主导阶段后，仍可能有增大 batch、改并行度、量化、缓存、图重放或调度等多种方案。它们有不同前提与成本，且可能改变其他阶段。本问题需要在质量、容量和性能目标约束下，筛选值得验证的候选，而不是输出一份通用优化清单。",
+      "existingLimitations": "Vidur 利用性能画像和仿真比较配置，减少直接遍历的成本。LLM-Analysis 从模型、设备、精度与并行配置估算时延和内存。专题将这些用于候选筛选，再由实测检验排序；两者都不能代替全部工程实现与正确性验证。Vidur 仓库；LLM-Analysis",
+      "researchOpportunity": "比较“模型预测最优”“少量实测校准后选择”与受控搜索在不同负载上的配置排序、试验成本和误选代价。重点考察前几名候选能否稳定命中实际较优方案，以及何时应该因不确定性过大而追加测量。跨平台时需要重新校准，尚不能宣称直接迁移成立。"
+    },
+    "papers": [
+      {
+        "id": "paper-vidur",
+        "kind": "paper",
+        "paperId": "vidur-mlsys-2024",
+        "arxivId": "2405.05465",
+        "title": "Vidur: A Large-Scale Simulation Framework for LLM Inference",
+        "url": "https://arxiv.org/html/2405.05465v1",
+        "authors": [
+          "Amey Agrawal",
+          "Nitin Kedia",
+          "Jayashree Mohan",
+          "Ashish Panwar",
+          "Nipun Kwatra",
+          "Bhargav S. Gulavani",
+          "Ramachandran Ramjee",
+          "Alexey Tumanov"
+        ],
+        "venueOrYear": "MLSys 2024 · arXiv v1",
+        "venueName": "MLSys",
+        "venueTier": "peer_reviewed",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "连接算子 profiling、工作负载与系统配置，支持部署性能预测与配置搜索。",
+        "problem": {
+          "scenario": "分析 LLM 推理的批处理、调度与并行配置。",
+          "existingGap": "配置空间较大，逐项真实部署测试成本高。",
+          "impact": "需要在应用约束下缩小候选部署配置范围。"
+        },
+        "method": {
+          "keyIdea": "结合算子测量、运行时间预测与调度模拟，再以应用性能约束筛选配置。",
+          "designPoints": [
+            {
+              "title": "Profiler / Runtime Estimator / Scheduler",
+              "challengeAddressed": "从局部算子耗时到负载性能之间存在调度与并行影响。",
+              "mechanism": "通过算子测量和预测模拟请求执行，用 Vidur-Search 探索部署配置。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者在多模型、硬件和工作负载上核对预测。本项目未复现，也不将配置模拟当作任意环境的根因诊断器。",
+          "experimentalConditions": "LLaMA2、InternLM、Qwen 等模型；A100/H100；聊天、摘要和翻译类负载。",
+          "limitations": "接近容量上限时，排队会放大预测误差。正文重点核读 §4–7，采用 arXiv v1 口径。",
+          "engineeringApplicability": "需要对应硬件和执行路径的 profiling 与校准。与 StriaTrace 的互补关系是本专题的方法比较，不代表原论文直接集成。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vidur-method",
+            "section": "§4–6",
+            "quoteExcerpt": "摘要释义：算子测量、预测、负载、指标与配置搜索。",
+            "sourceUrl": "https://arxiv.org/html/2405.05465v1",
+            "metrics": []
+          },
+          {
+            "refId": "vidur-evaluation",
+            "section": "§7.1–7.2",
+            "quoteExcerpt": "摘要释义：多条件验证与接近容量上限时的误差边界。",
+            "sourceUrl": "https://arxiv.org/html/2405.05465v1",
+            "metrics": []
+          }
+        ]
+      }
+    ],
+    "prs": []
+  },
+  {
+    "id": "q5",
+    "index": 7,
+    "slug": "question-5",
+    "title": "如何验证优化收益及适用边界",
+    "shortTitle": "收益验证",
+    "priorityBadge": "研究问题",
+    "gap": {
+      "background": "局部加速可能被其他阶段限制抵消；在线吞吐增加可能伴随尾时延恶化；离线总 token 吞吐也可能因输出改变而失真。问题是在相同任务与质量口径下验证整体收益，明确有效负载区间和新的限制。",
+      "existingLimitations": "PR #63096 分别报告草稿解码局部循环与完整服务测试：局部耗时下降并没有带来明确的服务吞吐增益。这一材料说明局部性能与最终目标必须分别检验。PR #63096",
+      "researchOpportunity": "建立包含不同长度、并发、冷热状态与资源配置的验证矩阵，报告重复测量波动、目标指标、质量与成本。检测是否出现瓶颈转移，并保留收益消失或回退的条件。常规对照实验已有明确价值，本稿不把流程本身包装为研究创新；候选研究是如何用有限实验识别收益边界。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "pr-63096",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#63096",
+        "repository": "vllm-project/vllm",
+        "number": 63096,
+        "title": "[ROCm][Spec Decode] Enable fused multi-step draft decode for ROCM_AITER_UNIFIED_ATTN",
+        "displayTitle": "用局部与服务对照检验草稿解码改动",
+        "url": "https://github.com/vllm-project/vllm/pull/63096",
+        "state": "merged",
+        "mergedAt": "2026-11-09",
+        "vllmStatus": "merged_core",
+        "ascendApplicability": "unverified",
+        "ascendEvidence": "绑定 ROCm/AITER attention 路径，验证设备为 MI355X；不能直接套用到 Ascend。",
+        "hardwareDependency": "绑定 ROCm/AITER attention 路径，验证设备为 MI355X；不能直接套用到 Ascend。",
+        "summaryLine": "允许该后端使用融合的多步草稿解码，并分别报告局部循环与服务吞吐结果，适合作为优化收益验证案例。",
+        "problem": "该后端未声明支持草稿元数据更新，回退到逐步主机元数据重建和多次图重放；需要确认融合路径是否正确，以及减少局部工作能否改变服务指标。",
+        "optimization": "审查元数据使用的持久缓冲和不变字段后，声明支持草稿更新并提供空操作更新方法，使既有融合循环适用于该后端；配合元数据一致性检查、局部计时、服务与质量对照。",
+        "effectsAndLimits": {
+          "resultSummary": "PR 报告 MI355X 上草稿步数 k=3 时局部循环耗时减少约 16%–19%。Llama-3.1-8B-Instruct 与 EAGLE3、合成接受长度 2.78、输入/输出 1024/512 的服务测试中，并发 1/8/32 的吞吐变化为 +0.1%/+0.2%/−0.6%；作者明确不宣称端到端吞吐收益。所用合成接受条件、缓存配置和多轮测量方法都应随结论保留，不能把这些变化直接解释为稳定增益或确定回归。",
+          "experimentalConditions": "绑定 ROCm/AITER attention 路径，验证设备为 MI355X；不能直接套用到 Ascend。实验与测试条件见结果摘要；本项目未重新运行原 PR 实验。",
+          "limitations": "合入状态核查于 2026-12-01。合入不等于已进入使用中的发行版；适用边界和测量口径见上述结果。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vllm-63096",
+            "section": "原 PR 说明、验证记录与文件 diff",
+            "quoteExcerpt": "摘要释义：PR 的 Claims、Validation、Scope 与 Concurrency 32 分析，以及 attention builder 和测试 diff。版本：合入提交 fdd90995db3115c22182e6bdc921e8c7757be2f0。本段为摘要释义。专题借此讨论验证方法，不把它当作追踪系统实现。",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/63096",
+            "metrics": []
+          }
+        ]
+      }
+    ]
+  }
+]

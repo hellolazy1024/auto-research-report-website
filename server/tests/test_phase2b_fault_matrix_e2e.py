@@ -10,6 +10,7 @@ are shared with the track suites, never their replacement FastAPI applications.
 
 import asyncio
 import json
+import os
 import secrets
 import shutil
 import socket
@@ -19,7 +20,7 @@ from contextlib import ExitStack, closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import count
-from threading import Barrier, Event
+from threading import Barrier, Event, get_ident
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -33,6 +34,7 @@ from test_research_skill_and_outbox import CONFIG, EXCERPT, World, report_data
 
 from research_workbench.agent_runtime import AgentRuntimeError
 from research_workbench.agent_runtime.sse import SSE_HEADERS, EventJournal
+from research_workbench.agent_storage import control_schema
 from research_workbench.agent_storage.cold_retention import apply_report_cold_archive
 from research_workbench.app import create_app
 from research_workbench.archive_backup import RECOVERY_GENERATION_BLOCK
@@ -668,12 +670,20 @@ def test_08_sse_64kib_chunking_paginated_replay_window_heartbeat_and_409_resume(
     assert max(sizes) <= 17 and len(sizes) > 59
     assert len(env.rows("SELECT * FROM wb_agent_usage_ledger")) == 2
 
-    gate = asyncio.Event()
-    waiting = worlds(agent_answer_generator=lambda **_: gate.wait())
+    gate, entered = asyncio.Event(), asyncio.Event()
+
+    async def waiting_answer(**_):
+        entered.set()
+        await gate.wait()
+
+    waiting = worlds(agent_answer_generator=waiting_answer)
     wait_turn = waiting.reserve()
 
     async def heartbeat():
         async with Browser(waiting, wait_turn) as browser:
+            # Cooperative checkpoints permit pings during startup too. Measure
+            # journal stability only once the model is actually blocked.
+            await asyncio.wait_for(entered.wait(), 5)
             await browser.until(b": ping\n\n")
             before = waiting.private_rows("SELECT MAX(seq) seq FROM agent_turn_events")[0]["seq"]
             while True:
@@ -1426,6 +1436,42 @@ def test_22_zero_private_content_leakage_across_control_db_audit_logs_metrics(wo
     with env.kb.connection(OWNER) as db:
         private = "\n".join(db.iterdump())
     assert all(value in private for value in (PRIVATE, ANSWER, QUERY, ANNOTATION, MEMORY))
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+def test_turn_after_notes_read_rechecks_concurrently_unlinked_sidecar(worlds, monkeypatch, suffix):
+    env = worlds(agent_outbox_poll_interval=0.01)
+    assert env.request("GET", notes.ITEMS_PATH).status_code == 200
+    with env.kb.connection(OWNER) as db:
+        assert db.execute("PRAGMA query_only").fetchone()[0] == 0
+        assert not db.in_transaction
+
+    # Linux stat can finish after SQLite's last connection unlinks a sidecar:
+    # the returned inode snapshot then has zero links. Force that interleaving
+    # on the request thread, while the real outbox continues polling.
+    stat = os.stat
+    snapshot = list(stat(env.path))
+    snapshot[3] = 0  # st_nlink
+    request_thread = env.client.portal.call(get_ident)
+    observed = []
+
+    def unlinked(path, *args, **kwargs):
+        if path == env.path.name + suffix and get_ident() == request_thread and not observed:
+            assert kwargs["follow_symlinks"] is False
+            observed.append(path)
+            return os.stat_result(snapshot)
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(control_schema.os, "stat", unlinked)
+    raw = b'{"message":"hi"}'
+    raw += b" " * (128 * 1024 - len(raw))
+    response = env.client.post(
+        f"/api/agent/sessions/{env.session}/turns",
+        content=raw,
+        headers=env.headers() | {"Content-Type": "application/json", "Idempotency-Key": "unlink"},
+    )
+    assert observed == [env.path.name + suffix]
+    assert response.status_code == 201
 
 
 @pytest.mark.parametrize("version,workspace", [(3, False), (3, True), (4, False), (4, True)])

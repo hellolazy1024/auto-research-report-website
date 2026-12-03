@@ -24,8 +24,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .transport_security import no_cookie_jar, validate_proxy
+
 DEFAULT_SYSTEMONE_ENDPOINT = "https://opencode.ai/inference/go/systemone/v1/systemone"
-ALLOWED_SYSTEMONE_ENDPOINTS = frozenset({DEFAULT_SYSTEMONE_ENDPOINT})
+DEFAULT_SYSTEMONE_API_ENDPOINT = "https://api.systemone.ai/v1/decision"
+ALLOWED_SYSTEMONE_ENDPOINTS = frozenset(
+    {DEFAULT_SYSTEMONE_ENDPOINT, DEFAULT_SYSTEMONE_API_ENDPOINT}
+)
 DeliveryState = Literal["not_sent", "sent_unknown", "completed"]
 _LOG = logging.getLogger(__name__)
 _SAFE_ID = re.compile(r"[A-Za-z0-9_.:/-]{1,160}\Z")
@@ -266,6 +271,10 @@ class SystemOneConfig:
             pass
         if not valid:
             raise SystemOneConfigError("invalid_endpoint")
+        try:
+            validate_proxy(self.proxy)
+        except ValueError:
+            raise SystemOneConfigError("invalid_proxy") from None
         if self.uds and self.proxy:
             raise SystemOneConfigError("conflicting_transport_options")
         if (
@@ -675,12 +684,14 @@ class AsyncSystemOneDecisionClient(_Codec):
                 verify=True,
                 trust_env=False,
                 limits=limits,
-                proxy=c.proxy,
+                proxy=None,
                 uds=c.uds,
                 retries=0,
             )
             self._http = httpx.AsyncClient(
                 transport=adapter,
+                cookies=no_cookie_jar(),
+                **({"proxy": c.proxy} if c.proxy else {}),
                 timeout=self._timeout(),
                 limits=limits,
                 verify=True,
@@ -851,12 +862,14 @@ class SystemOneDecisionClient(_Codec):
                 verify=True,
                 trust_env=False,
                 limits=limits,
-                proxy=c.proxy,
+                proxy=None,
                 uds=c.uds,
                 retries=0,
             )
             self._http = httpx.Client(
                 transport=adapter,
+                cookies=no_cookie_jar(),
+                **({"proxy": c.proxy} if c.proxy else {}),
                 timeout=self._timeout(),
                 limits=limits,
                 verify=True,

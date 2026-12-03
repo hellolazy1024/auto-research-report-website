@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from .auth import AuthStore
 from .auth.passwords import display_name, hash_password, validate_username
+from .auth.store import _has_member_authz
 from .runtime import InstanceLock, open_private_directory
 
 
@@ -107,6 +108,7 @@ def bootstrap(
     display=None,
     daily_limit=5,
     active_limit=1,
+    revocation_dir=None,
 ):
     validate_username(username)
     effective_name = display_name(display, username)
@@ -145,10 +147,12 @@ def bootstrap(
                 raise ValueError("database must be a regular file")
             os.fchmod(db_fd, 0o600)
             store = _AdminStore(database, db_dir_fd, (metadata.st_dev, metadata.st_ino))
+            store.revocation_dir = revocation_dir
             store.check_database()
             store.initialize()
             with store.transaction() as connection:
                 store.check_database(connection)
+                v4 = _has_member_authz(connection)
                 # Existing local credentials identify the administrator even if a
                 # same-named GitHub member was admitted after local provisioning.
                 existing = connection.execute(
@@ -205,13 +209,21 @@ def bootstrap(
                         "WHERE user_id=? AND revoked_at IS NULL",
                         (now, user_id),
                     ).rowcount
+                    if v4:
+                        connection.execute(
+                            "UPDATE wb_auth_members SET authz_version=authz_version+1 WHERE user_id=?",
+                            (user_id,),
+                        )
                     action = "local_admin.rotate_password"
                 else:
                     connection.execute(
                         "INSERT INTO wb_auth_members "
                         "(user_id,auth_provider,github_id,github_login,username,display_name,is_admin,status,"
-                        "daily_generation_limit,active_job_limit,created_at,last_login_at) "
-                        "VALUES (?,'local',NULL,'',?,?,1,'active',?,?,?,NULL)",
+                        "daily_generation_limit,active_job_limit,created_at,last_login_at"
+                        + (",role,authz_version" if v4 else "")
+                        + ") VALUES (?,'local',NULL,'',?,?,1,'active',?,?,?,NULL"
+                        + (",'admin',1" if v4 else "")
+                        + ")",
                         (user_id, username, effective_name, daily_limit, active_limit, now),
                     )
                     connection.execute(
@@ -221,6 +233,8 @@ def bootstrap(
                     action = "local_admin.bootstrap"
                 store._audit(connection, None, action, user_id)
                 store.check_database(connection)
+                if v4 and existing:
+                    store._record_authz(connection, user_id)
             # The credential is durable before publishing its only plaintext copy.
             store.check_database()
             _check_target(directory, target.name)
@@ -253,6 +267,7 @@ def main(argv=None):
     command.add_argument("--password-file", required=True)
     command.add_argument("--database")
     command.add_argument("--rotate", action="store_true")
+    command.add_argument("--revocation-dir", type=Path)
     command.add_argument("--display-name")
     command.add_argument("--daily-limit", type=int, default=5)
     command.add_argument("--active-limit", type=int, default=1)
@@ -272,6 +287,7 @@ def main(argv=None):
             display=args.display_name,
             daily_limit=args.daily_limit,
             active_limit=args.active_limit,
+            revocation_dir=args.revocation_dir,
         )
     except (ValueError, OSError, sqlite3.Error, RuntimeError):
         # Do not print exception arguments, credential material, or a traceback.

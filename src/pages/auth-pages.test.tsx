@@ -418,8 +418,8 @@ describe("open registration", () => {
     expect(displayNameError("😀".repeat(64))).toBe(""); expect(displayNameError("😀".repeat(65))).toBe("显示名称最多为 64 个字符。");
   });
   it.each([" Alice ", "   ", "\uFEFF", "\tAlice\t", "😀".repeat(64)])("registers with strict payload and immediately logs in (displayName=%s)", async displayName => {
-    show("/register?next=%2Ftopics%2Fkv-cache"); const button = await ready(true); fillRegister(displayName); fireEvent.click(button);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/topics/kv-cache")); expect(screen.getByTestId("identity").textContent).toBe(local.username);
+    show("/register?next=%2Ftopics%2Faclgraph"); const button = await ready(true); fillRegister(displayName); fireEvent.click(button);
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/topics/aclgraph")); expect(screen.getByTestId("identity").textContent).toBe(local.username);
     const request = fetcher.mock.calls.find(([path]) => path === "/auth/local/register")!;
     expect(JSON.parse(request[1].body)).toEqual({ username: "Alice.dev_1", password: "  password  ", ...(displayName.trim() ? { displayName: displayName.trim() } : {}) });
     expect(request[1].headers).toEqual({ "Content-Type": "application/json" }); expect(JSON.parse(request[1].body).confirmPassword).toBeUndefined();

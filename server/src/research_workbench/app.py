@@ -1,6 +1,7 @@
 """The private workbench entry. Legacy anonymous routes are never mounted."""
 
 import asyncio
+import inspect
 import logging
 import math
 import os
@@ -18,6 +19,19 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException
 
 from .admin import audit_page, with_member_logins
+from .agent_runtime.workers import (
+    ColdRetentionScheduler,
+    NotesPullSupervisor,
+    NotesPullSyncProtocol,
+    build_notes_pull_runner,
+    build_notes_secret_resolver,
+    default_quota_seeder,
+    lifecycle_call,
+    optional_attribute,
+    safe_health,
+    seed_default_quotas,
+    writer_metrics_snapshot,
+)
 from .archive_backup import RECOVERY_GENERATION_BLOCK
 from .archive_contract import (
     ARCHIVE_MIGRATION_PENDING,
@@ -129,6 +143,7 @@ def _services(config, auth_config, github, engine_client, dispatcher_factory, cl
         config.database,
         member_resolver=auth_store.require_active_member,
         config=ResearchConfig(
+            strict_artifact_verification=config.research_strict_artifact_verification,
             report_retention_seconds=config.report_days * 86400,
             artifact_root=config.artifact_root,
             study_retention_seconds=config.study_days * 86400,
@@ -188,21 +203,26 @@ async def _agent_outbox_loop(config, worker, interval):
             worker.enqueue_expired_reports()
             worker.run_once()
 
-    while True:
-        # Cancelling to_thread alone leaves its SQLite work running. Drain the
-        # bounded batch before lifespan closes the owner-private connection pool.
-        task = asyncio.create_task(asyncio.to_thread(tick))
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
+    worker.set_running(True)
+    try:
+        while True:
+            # Cancelling to_thread alone leaves its SQLite work running. Drain the
+            # bounded batch before lifespan closes the owner-private connection pool.
+            task = asyncio.create_task(asyncio.to_thread(tick))
             try:
-                await task
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                try:
+                    await task
+                except Exception as exc:
+                    LOG.error("Agent outbox failed (%s)", type(exc).__name__)
+                raise
             except Exception as exc:
+                worker.record_failure()
                 LOG.error("Agent outbox failed (%s)", type(exc).__name__)
-            raise
-        except Exception as exc:
-            LOG.error("Agent outbox failed (%s)", type(exc).__name__)
-        await asyncio.sleep(interval)
+            await asyncio.sleep(interval)
+    finally:
+        worker.set_running(False)
 
 
 def _generation_storage_ready(config):
@@ -228,9 +248,12 @@ def create_app(
     agent_answer_generator=None,
     agent_skill_registry=None,
     integration_secret_resolver=None,
-    agent_heartbeat_seconds=15.0,
-    agent_disconnect_grace_seconds=15.0,
-    agent_outbox_poll_interval=2.0,
+    agent_heartbeat_seconds=None,
+    agent_disconnect_grace_seconds=None,
+    agent_outbox_poll_interval=None,
+    notes_pull_sync_runner: NotesPullSyncProtocol | None = None,
+    agent_cold_retention_interval_seconds=None,
+    agent_tree_cache=None,
 ):
     """Constructor injection is for controlled tests; no fake-identity environment mode exists."""
     from .auth import AuthSecurityMiddleware, require_admin
@@ -238,6 +261,12 @@ def create_app(
 
     config = config or WorkbenchConfig.from_env()
     auth_config = auth_config or authentication_config(config)
+    if agent_heartbeat_seconds is None:
+        agent_heartbeat_seconds = config.agent.heartbeat_seconds
+    if agent_disconnect_grace_seconds is None:
+        agent_disconnect_grace_seconds = config.agent.disconnect_grace_seconds
+    if agent_outbox_poll_interval is None:
+        agent_outbox_poll_interval = config.agent.outbox_poll_interval_seconds
     if not auth_config.configured or auth_config.workbench_origin != config.origin:
         raise ValueError(
             "auth must use the configured workbench origin and real session implementation"
@@ -296,6 +325,12 @@ def create_app(
             application.include_router(auth.router)
             application.include_router(research.router)
             kb_store = runtime_router = outbox_task = maintenance_task = reports_task = None
+            cold_scheduler = pull_runner = None
+            owned_clients = []
+            application.state.v4 = False
+            application.state.notes_pull_sync_runner = None
+            application.state.agent_cold_retention = None
+            application.state.agent_outbox_task = None
             try:
                 # The archive gate above verifies both legacy and workspace v4.
                 # Detection itself is read-only; startup never upgrades a v3 DB.
@@ -305,7 +340,8 @@ def create_app(
                     v4 = connection.execute(
                         "SELECT value FROM wb_runtime_meta WHERE key='workbench_schema_version'"
                     ).fetchone() == ("4",)
-                if v4:
+                application.state.v4 = v4
+                if v4 and config.agent.enabled:
                     from .agent_notes import build_agent_notes_router
                     from .agent_runtime import build_agent_runtime_router
                     from .agent_skills import (
@@ -315,8 +351,59 @@ def create_app(
                     )
                     from .agent_storage import ControlPlaneStore, UserKBStore
 
-                    control_store = ControlPlaneStore(config.database, clock=clock)
-                    kb_store = UserKBStore(config.data_dir, clock=clock)
+                    control_options, kb_options = dict(clock=clock), dict(clock=clock)
+                    for store_type, options in (
+                        (ControlPlaneStore, control_options),
+                        (UserKBStore, kb_options),
+                    ):
+                        parameters = inspect.signature(store_type).parameters
+                        if "revocation_dir" in parameters or any(
+                            item.kind == item.VAR_KEYWORD for item in parameters.values()
+                        ):
+                            options["revocation_dir"] = config.revocation_dir
+                    control_store = ControlPlaneStore(config.database, **control_options)
+                    kb_store = UserKBStore(config.data_dir, **kb_options)
+                    if (
+                        config.agent.seed_default_quotas
+                        and not (config.data_dir / RECOVERY_GENERATION_BLOCK).exists()
+                    ):
+                        seed_default_agent_quotas = default_quota_seeder()
+                        if seed_default_agent_quotas is not None:
+                            seed_default_agent_quotas(config.database, clock=clock)
+                        else:
+                            seed_default_quotas(control_store, clock=clock)
+                    decision_client = agent_systemone_client
+                    answer_generator = agent_answer_generator
+                    if decision_client is None and config.systemone.configured:
+                        from .retrieval.systemone_client import AsyncSystemOneDecisionClient
+
+                        decision_client = AsyncSystemOneDecisionClient(
+                            config.systemone.api_key.value, config=config.systemone.client_config()
+                        )
+                        owned_clients.append(decision_client)
+                    if answer_generator is None and config.answer_llm.configured:
+                        from .agent_runtime.answer_llm import (
+                            OpenAICompatibleAnswerLLMClient,
+                            build_answer_generator,
+                        )
+
+                        answer_client = OpenAICompatibleAnswerLLMClient(config.answer_llm)
+                        owned_clients.append(answer_client)
+                        answer_generator = build_answer_generator(answer_client)
+                    resolver = integration_secret_resolver
+                    if resolver is None and config.notes.configured:
+                        resolver = build_notes_secret_resolver(config.notes)
+                    from .retrieval.tree_cache import KBTreeCache
+
+                    tree_cache = (
+                        agent_tree_cache
+                        if agent_tree_cache is not None
+                        else KBTreeCache(
+                            max_bytes=config.agent.tree_cache_max_bytes,
+                            max_entries=config.agent.tree_cache_max_entries,
+                        )
+                    )
+                    application.state.agent_tree_cache = tree_cache
                     shared = dict(
                         member_dependency=require_agent_member,
                         control_store=control_store,
@@ -333,17 +420,25 @@ def create_app(
                     skills_bridge = ResearchSkillBridge(control_store, kb_store, store, clock=clock)
                     runtime_router = build_agent_runtime_router(
                         **shared,
-                        systemone_client=agent_systemone_client,
-                        answer_generator=agent_answer_generator,
+                        systemone_client=decision_client,
+                        answer_generator=answer_generator,
+                        tree_cache=tree_cache,
                         skill_registry=agent_skill_registry,
                         research_draft_creator=skills_bridge.create_draft,
                         heartbeat_seconds=agent_heartbeat_seconds,
                         disconnect_grace_seconds=agent_disconnect_grace_seconds,
                     )
+                    runtime_router.service.revocation_dir = config.revocation_dir
                     notes_router = build_agent_notes_router(
-                        **shared, integration_secret_resolver=integration_secret_resolver
+                        **shared, integration_secret_resolver=resolver
                     )
-                    outbox = AgentOutboxWorker(control_store, kb_store, store, clock=clock)
+                    outbox = AgentOutboxWorker(
+                        control_store,
+                        kb_store,
+                        store,
+                        clock=clock,
+                        max_retries=config.agent.outbox_max_retries,
+                    )
                     application.state.control_store = control_store
                     application.state.user_kb_store = kb_store
                     application.state.agent_runtime = runtime_router.service
@@ -354,6 +449,29 @@ def create_app(
                     outbox_task = asyncio.create_task(
                         _agent_outbox_loop(config, outbox, agent_outbox_poll_interval)
                     )
+                    application.state.agent_outbox_task = outbox_task
+                    cold_scheduler = ColdRetentionScheduler(
+                        config,
+                        kb_store,
+                        clock=clock,
+                        interval_seconds=agent_cold_retention_interval_seconds,
+                    )
+                    application.state.agent_cold_retention = cold_scheduler
+                    cold_scheduler.start()
+                    pull_runner = notes_pull_sync_runner
+                    if pull_runner is None and config.notes.pull_enabled:
+                        pull_runner = build_notes_pull_runner(
+                            config.notes,
+                            control_store,
+                            kb_store,
+                            resolver,
+                            notes_service=getattr(notes_router, "service", None),
+                            clock=clock,
+                        )
+                    if pull_runner is not None:
+                        pull_runner = NotesPullSupervisor(pull_runner, config, clock=clock)
+                        application.state.notes_pull_sync_runner = pull_runner
+                        await lifecycle_call(pull_runner, "start")
                 if static is not None:
                     application.mount("/", static, name="workbench-static")
                 _maintenance(config, store, clock)
@@ -379,13 +497,34 @@ def create_app(
                         await reports_task
                 if live_reports is not None:
                     await asyncio.to_thread(live_reports.close)
+                if pull_runner is not None:
+                    try:
+                        await lifecycle_call(pull_runner, "stop")
+                    except Exception:
+                        LOG.error("notes_pull_failed")
+                if cold_scheduler is not None:
+                    try:
+                        await cold_scheduler.stop()
+                    except Exception:
+                        LOG.error("cold_retention_failed")
                 for task in (maintenance_task, outbox_task):
                     if task is not None:
                         task.cancel()
-                        with suppress(asyncio.CancelledError):
+                        with suppress(asyncio.CancelledError, Exception):
                             await task
                 if runtime_router is not None:
-                    await runtime_router.service.aclose()
+                    try:
+                        await runtime_router.service.aclose()
+                    except Exception:
+                        LOG.error("agent_worker_failed")
+                cache = getattr(application.state, "agent_tree_cache", None)
+                if cache is not None:
+                    cache.close()
+                for client in reversed(owned_clients):
+                    try:
+                        await client.aclose()
+                    except Exception:
+                        LOG.error("agent_worker_failed")
                 if kb_store is not None:
                     await asyncio.to_thread(kb_store.pool.close_all)
                 await asyncio.to_thread(worker.stop)
@@ -398,6 +537,10 @@ def create_app(
                     "agent_runtime",
                     "agent_skills",
                     "agent_outbox_worker",
+                    "agent_outbox_task",
+                    "agent_cold_retention",
+                    "notes_pull_sync_runner",
+                    "agent_tree_cache",
                 ):
                     setattr(application.state, name, None)
 
@@ -466,6 +609,52 @@ def create_app(
             result["liveReports"] = live_reports.summary()
         return result
 
+    def worker_health():
+        outbox = getattr(application.state, "agent_outbox_worker", None)
+        cold = getattr(application.state, "agent_cold_retention", None)
+        pull = getattr(application.state, "notes_pull_sync_runner", None)
+        workers = {
+            "outbox": safe_health(outbox.health())
+            if outbox
+            else dict(enabled=False, running=False),
+            "coldRetention": safe_health(cold.health())
+            if cold
+            else dict(enabled=False, running=False),
+            "notesPullSync": dict(
+                enabled=bool(
+                    config.agent.enabled and config.notes.pull_enabled or pull is not None
+                ),
+                running=False,
+            ),
+        }
+        if pull is not None:
+            try:
+                workers["notesPullSync"].update(safe_health(pull.health()))
+            except Exception:
+                workers["notesPullSync"]["last_error_code"] = "internal_error"
+        elif workers["notesPullSync"]["enabled"]:
+            workers["notesPullSync"]["last_error_code"] = "unavailable"
+        task = getattr(application.state, "agent_outbox_task", None)
+        if task is not None:
+            workers["outbox"]["enabled"] = True
+            workers["outbox"]["running"] = not task.done()
+            if task.done():
+                workers["outbox"]["last_error_code"] = "worker_stopped"
+        return workers
+
+    @application.get("/api/admin/workers/health")
+    def workers_health(user=Depends(require_admin)):
+        cache = getattr(application.state, "agent_tree_cache", None)
+        return JSONResponse(
+            dict(
+                v4=bool(getattr(application.state, "v4", False)),
+                workers=worker_health(),
+                retrievalCache=cache.stats() if cache else {"available": False},
+                sqliteWriter=writer_metrics_snapshot(),
+            ),
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.get("/readyz")
     async def ready():
         if not generation_ready():
@@ -481,7 +670,30 @@ def create_app(
                     raise sqlite3.OperationalError("invalid database role")
         except sqlite3.Error:
             return error_response(503, "not_ready", "研究服务暂不可接收新的生成。")
-        return {"status": "ready", "service": "private-research-workbench"}
+        result = {"status": "ready", "service": "private-research-workbench"}
+        if getattr(application.state, "v4", False):
+            recovery_ready = optional_attribute(
+                "research_workbench.agent_storage.revocation_log",
+                "recovery_ready",
+                legacy_modules=("research_workbench.agent_storage",),
+            )
+            if recovery_ready is not None:
+                status = await asyncio.to_thread(
+                    recovery_ready,
+                    config.data_dir,
+                    revocation_dir=config.revocation_dir,
+                    artifact_root=config.artifact_root,
+                )
+                if not status["ready"]:
+                    return error_response(503, "not_ready", "研究服务暂不可接收新的生成。")
+            result["workers"] = await asyncio.to_thread(worker_health)
+            if any(
+                value.get("enabled") and not value.get("running")
+                for value in result["workers"].values()
+            ):
+                result["status"] = "degraded"
+                return JSONResponse(result, status_code=503, headers={"Cache-Control": "no-store"})
+        return result
 
     async def generation_readiness(request):
         path = request.url.path.rstrip("/")

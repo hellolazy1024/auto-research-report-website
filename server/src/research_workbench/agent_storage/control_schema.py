@@ -18,13 +18,15 @@ import stat
 import struct
 import threading
 import weakref
+from collections.abc import Callable, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
-from time import time
+from time import sleep, time
+from typing import TypedDict
 from uuid import uuid4
 
 from .. import archive_contract
@@ -36,6 +38,9 @@ from ..archive_contract import (
 from ..auth.store import AUTH_SCHEMA_VERSION
 from ..research import schema as research_schema
 from ..research.schema import CATALOG_SCHEMA, DELIVERY_SCHEMA, SCHEMA
+from .writer_metrics import writer_attempt, writer_transaction
+
+Pathish = str | os.PathLike[str]
 
 WORKSPACE_TABLES = getattr(archive_contract, "WORKSPACE_TABLES", frozenset())
 LEGACY_WEBSITE_TABLES = getattr(archive_contract, "LEGACY_WEBSITE_TABLES", EXPECTED_WEBSITE_TABLES)
@@ -96,6 +101,10 @@ class ControlPlaneV4Status:
 class ControlPlaneMigrationResult:
     upgraded: bool
     status: ControlPlaneV4Status
+    baseline_table_count: int = 0
+    sessions_total: int = 0
+    sessions_invalidated: int = 0
+    session_epochs_reset: int = 0
 
 
 CONTROL_DDL = """
@@ -357,11 +366,23 @@ def _verify_definitions(db, auth_version, *, v4, workspace=False):
         if not checks <= _checks(sql):
             raise ControlSchemaError(f"missing CHECK constraint: {table}")
         actual_indexes = _indexes(db, table)
-        legacy = not v4 and _legacy_research(db)
+        legacy = not v4
         for name, signature in indexes.items():
             if name.startswith("sqlite_autoindex_"):
                 if signature not in actual_indexes.values():
-                    if legacy and table == "wb_research_studies" and len(signature[2]) == 2:
+                    if (
+                        legacy
+                        and table == "wb_research_studies"
+                        and signature[2] == (("id", 0, "BINARY"), ("owner_user_id", 0, "BINARY"))
+                    ):
+                        for existing in actual_indexes.values():
+                            if existing[0] and {column[0] for column in existing[2]} == {
+                                "id",
+                                "owner_user_id",
+                            }:
+                                raise ControlSchemaError(
+                                    "malformed study ownership UNIQUE constraint"
+                                )
                         continue
                     raise ControlSchemaError(f"missing UNIQUE constraint: {table}")
             elif actual_indexes.get(name) != signature:
@@ -373,9 +394,15 @@ def _verify_definitions(db, auth_version, *, v4, workspace=False):
                 ):
                     continue
                 raise ControlSchemaError(f"missing or malformed index: {name}")
-        missing_fks = fks - _foreign_keys(db, table)
+        actual_fks = _foreign_keys(db, table)
+        missing_fks = fks - actual_fks
         if legacy and table == "wb_research_jobs":
-            missing_fks = {fk for fk in missing_fks if len(fk) != 2}
+            repairable = {fk for fk in fks if len(fk) == 2}
+            # A malformed constraint on these columns is not an absent constraint.
+            for fk in actual_fks - fks:
+                if len(fk) == 2:
+                    raise ControlSchemaError("malformed job ownership foreign key")
+            missing_fks -= repairable
         if missing_fks:
             raise ControlSchemaError(f"missing foreign key: {table}")
 
@@ -392,10 +419,6 @@ _LEGACY_ADDITIVE_INDEXES = frozenset(
         "wb_research_delivery_finalized",
     }
 )
-
-
-def _legacy_research(db):
-    return not {"study_name_snapshot", "report_id"} & _columns(db, "wb_research_jobs")
 
 
 def _upgrade_research_constraints(db):
@@ -468,6 +491,12 @@ def _verify_baseline(db):
     if has_workspace and list(db.execute("SELECT version FROM wb_workspace_meta")) != [(1,)]:
         raise ControlSchemaError("Workspace v1 required")
     _verify_definitions(db, versions[0][0], v4=False, workspace=has_workspace)
+    if db.execute(
+        "SELECT 1 FROM wb_research_jobs j WHERE NOT EXISTS (SELECT 1 FROM wb_research_studies s WHERE s.id=j.study_id AND s.owner_user_id=j.owner_user_id) LIMIT 1"
+    ).fetchone():
+        raise ControlSchemaError("job ownership mismatch")
+    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ControlSchemaError("integrity check failed")
     if db.execute("PRAGMA foreign_key_check").fetchall():
         raise ControlSchemaError("foreign key check failed")
 
@@ -503,11 +532,22 @@ def _safe_file(info):
 
 def _check_sidecars(directory, basename):
     for suffix in ("-wal", "-shm", "-journal"):
-        try:
-            info = os.stat(basename + suffix, dir_fd=directory, follow_symlinks=False)
-        except FileNotFoundError:
-            continue
-        _safe_file(info)
+        for attempt in range(3):
+            try:
+                info = os.stat(basename + suffix, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                break
+            # SQLite's last WAL connection can unlink a sidecar between path
+            # lookup and stat's inode snapshot. Recheck the name, never accept
+            # the unlinked inode or open an auxiliary fd (which drops locks).
+            # Any replacement still has to pass every type/link/mode check.
+            if info.st_nlink == 0 and attempt < 2:
+                # Yield to the unlinking thread; immediate restats can observe
+                # the same in-progress unlink repeatedly.
+                sleep(0.001)
+                continue
+            _safe_file(info)
+            break
 
 
 _CONTROL_DESCRIPTOR_LOCK = threading.RLock()
@@ -539,6 +579,8 @@ class _ControlPathWatch:
 
     def __init__(self):
         self._watches = set()
+        self._entry_names: dict[int, set[bytes]] = {}
+        self._entries = set()
         self._initialize()
 
     def _initialize(self):
@@ -573,19 +615,27 @@ class _ControlPathWatch:
             raise
         finally:
             self._watches.clear()
+            self._entry_names.clear()
+            self._entries.clear()
 
-    def add(self, directory, *, entries=False):
+    def add(self, directory, *, entries=False, entry_name=None):
         # IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR. Watch the pinned directory
         # inode, so moving any ancestor leaves evidence even after restoration.
         mask = 0x400 | 0x800 | 0x01000000
         if entries:
             # IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE. Ignore sibling
             # names when reading: concurrent WAL/SHM/journal churn is harmless.
-            mask |= 0x40 | 0x80 | 0x100 | 0x200
+            # IN_MASK_ADD preserves any existing inode and entry watches.
+            mask |= 0x20000000 | 0x40 | 0x80 | 0x100 | 0x200
         watch = self._add(self.fd, os.fsencode(f"/proc/self/fd/{directory}"), mask)
         if watch < 0:
             raise OSError(ctypes.get_errno(), "cannot watch Control-Plane directory")
         self._watches.add(watch)
+        if entry_name is not None:
+            self._entry_names.setdefault(watch, set()).add(os.fsencode(entry_name))
+        elif entries:
+            self._entries.add(watch)
+        return watch
 
     def check(self, basename):
         while True:
@@ -597,16 +647,28 @@ class _ControlPathWatch:
                 raise ControlSchemaError("Control-Plane path watch lost")
             offset = 0
             while offset < len(events):
-                _, mask, _, size = struct.unpack_from("iIII", events, offset)
+                wd, mask, _, size = struct.unpack_from("iIII", events, offset)
                 offset += 16
                 name = events[offset : offset + size].rstrip(b"\0")
                 offset += size
                 # IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT | IN_Q_OVERFLOW |
                 # IN_IGNORED: lost watches/events must always fail closed.
-                if mask & (0x400 | 0x800 | 0x2000 | 0x4000 | 0x8000) or name == os.fsencode(
-                    basename
+                if (
+                    mask & (0x400 | 0x800 | 0x2000 | 0x4000 | 0x8000)
+                    or name in self._entry_names.get(wd, ())
+                    or (wd in self._entries and name == os.fsencode(basename))
                 ):
                     raise ControlSchemaError("Control-Plane database path changed during open")
+
+
+def _is_root_immutable_dir(info):
+    # The group write bit includes the POSIX ACL mask: no non-root ACL entry
+    # can write or chmod a root-owned directory when group/other write are absent.
+    return info.st_uid == 0 and not (info.st_mode & 0o022)
+
+
+def _is_unwritable_dir(info):
+    return _is_root_immutable_dir(info) or not (info.st_mode & 0o222)
 
 
 def _check_sqlite_inode(path, directory, identity, *, connection):
@@ -645,20 +707,41 @@ def _open_control(database_path, *, readonly=False):
         # Bound the number of inotify instances even during a request burst.
         # This mutex is held only through opening/verification, never user SQL.
         with _CONTROL_DESCRIPTOR_LOCK, _control_path_watch(os.getpid()) as watch:
-            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-            directory = os.open(path.anchor, flags)
-            watch.add(directory)
-            for component in path.parts[1:-1]:
+            ancestor_flags = (
+                getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+            leaf_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            anchor_is_leaf = len(path.parts) <= 2
+            directory = os.open(path.anchor, leaf_flags if anchor_is_leaf else ancestor_flags)
+            parent_wd = watch.add(directory, entries=anchor_is_leaf)
+            for index, component in enumerate(path.parts[1:-1]):
                 mode = os.fstat(directory).st_mode
                 if mode & 0o022 and not (mode & stat.S_ISVTX and os.fstat(directory).st_uid == 0):
                     raise ControlSchemaError("unsafe writable ancestor directory")
-                child = os.open(component, flags, dir_fd=directory)
+                leaf = index == len(path.parts) - 3
+                child = os.open(component, leaf_flags if leaf else ancestor_flags, dir_fd=directory)
+                try:
+                    try:
+                        child_wd = watch.add(child, entries=leaf)
+                    except OSError as exc:
+                        if leaf or exc.errno != errno.EACCES:
+                            raise
+                        child_info, parent_info = os.fstat(child), os.fstat(directory)
+                        if not _is_unwritable_dir(child_info):
+                            raise
+                        if parent_wd is not None:
+                            watch.add(directory, entries=True, entry_name=component)
+                        elif not _is_root_immutable_dir(parent_info):
+                            raise
+                        child_wd = None
+                except BaseException:
+                    os.close(child)
+                    raise
                 os.close(directory)
                 directory = child
-                watch.add(directory)
+                parent_wd = child_wd
             if os.fstat(directory).st_mode & 0o022:
                 raise ControlSchemaError("unsafe writable database parent")
-            watch.add(directory, entries=True)
             info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
             _safe_file(info)
             _check_sidecars(directory, path.name)
@@ -710,6 +793,8 @@ def _verify(db):
         raise ControlSchemaError("invalid member authorization")
     if db.execute("PRAGMA foreign_key_check").fetchall():
         raise ControlSchemaError("foreign key check failed")
+    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ControlSchemaError("integrity check failed")
     return ControlPlaneV4Status(tables)
 
 
@@ -722,97 +807,130 @@ def verify_control_plane_v4(database_path):
         raise ControlSchemaError("invalid Control-Plane schema") from exc
 
 
-def migrate_control_plane_to_v4(database_path):
+def migrate_control_plane_to_v4(database_path, *, clock: Callable[[], float] = time):
     path = _path(database_path)
     try:
         # No writable connection, PRAGMA journal_mode, or transaction on the no-op path.
         with _open_control(path, readonly=True) as db:
             marker = _workbench_marker(db)
             if marker == "4":
-                return ControlPlaneMigrationResult(False, _verify(db))
+                return ControlPlaneMigrationResult(
+                    False,
+                    _verify(db),
+                    len(_tables(db)),
+                    db.execute("SELECT count(*) FROM wb_auth_sessions").fetchone()[0],
+                )
             _verify_baseline(db)
         with _open_control(path) as db:
             db.execute("PRAGMA foreign_keys=OFF")
-            try:
-                db.execute("BEGIN IMMEDIATE")
-                tables = _tables(db)
-                marker = _workbench_marker(db)
-                if marker == "4":
-                    status = _verify(db)
-                    db.rollback()
-                    return ControlPlaneMigrationResult(False, status)
-                _verify_baseline(db)
-                if WORKSPACE_TABLES and WORKSPACE_SCHEMA and not WORKSPACE_TABLES <= tables:
-                    _execute_schema(db, WORKSPACE_SCHEMA)
-                if list(db.execute("SELECT version FROM wb_research_meta")) != [
-                    (ARCHIVE_SCHEMA_VERSION,)
-                ]:
-                    raise ControlSchemaError("Archive v3 required")
-                versions = list(db.execute("SELECT version FROM wb_auth_schema"))
-                if versions not in ([(1,)], [(2,)], [(3,)]):
-                    raise ControlSchemaError("unsupported auth version")
-                if versions != [(3,)]:
-                    db.execute(_AUTH_MEMBERS)
-                    if versions == [(1,)]:
-                        projection = (
-                            "user_id,'github',github_id,github_login,github_login,github_login"
+            with writer_attempt(db):
+                try:
+                    tables = _tables(db)
+                    marker = _workbench_marker(db)
+                    if marker == "4":
+                        status = _verify(db)
+                        db.rollback()
+                        return ControlPlaneMigrationResult(
+                            False,
+                            status,
+                            len(tables),
+                            db.execute("SELECT count(*) FROM wb_auth_sessions").fetchone()[0],
                         )
+                    _verify_baseline(db)
+                    if WORKSPACE_TABLES and WORKSPACE_SCHEMA and not WORKSPACE_TABLES <= tables:
+                        _execute_schema(db, WORKSPACE_SCHEMA)
+                    if list(db.execute("SELECT version FROM wb_research_meta")) != [
+                        (ARCHIVE_SCHEMA_VERSION,)
+                    ]:
+                        raise ControlSchemaError("Archive v3 required")
+                    versions = list(db.execute("SELECT version FROM wb_auth_schema"))
+                    if versions not in ([(1,)], [(2,)], [(3,)]):
+                        raise ControlSchemaError("unsupported auth version")
+                    if versions != [(3,)]:
+                        db.execute(_AUTH_MEMBERS)
+                        if versions == [(1,)]:
+                            projection = (
+                                "user_id,'github',github_id,github_login,github_login,github_login"
+                            )
+                        else:
+                            name = "CASE WHEN auth_kind='local' THEN COALESCE((SELECT c.username FROM wb_auth_local_credentials c WHERE c.user_id=m.user_id),m.github_login) ELSE github_login END"
+                            projection = f"user_id,auth_kind,CASE WHEN auth_kind='local' THEN NULL ELSE github_id END,CASE WHEN auth_kind='local' THEN '' ELSE github_login END,{name},{name}"
+                        db.execute(
+                            "INSERT INTO wb_auth_members_v4_upgrade SELECT "
+                            + projection
+                            + ",is_admin,status,daily_generation_limit,active_job_limit,created_at,last_login_at FROM wb_auth_members m"
+                        )
+                        db.execute("DROP TABLE wb_auth_members")
+                        db.execute(
+                            "ALTER TABLE wb_auth_members_v4_upgrade RENAME TO wb_auth_members"
+                        )
+                    if "wb_auth_local_credentials" not in tables:
+                        db.execute(_AUTH_CREDENTIALS)
                     else:
-                        name = "CASE WHEN auth_kind='local' THEN COALESCE((SELECT c.username FROM wb_auth_local_credentials c WHERE c.user_id=m.user_id),m.github_login) ELSE github_login END"
-                        projection = f"user_id,auth_kind,CASE WHEN auth_kind='local' THEN NULL ELSE github_id END,CASE WHEN auth_kind='local' THEN '' ELSE github_login END,{name},{name}"
-                    db.execute(
-                        "INSERT INTO wb_auth_members_v4_upgrade SELECT "
-                        + projection
-                        + ",is_admin,status,daily_generation_limit,active_job_limit,created_at,last_login_at FROM wb_auth_members m"
-                    )
-                    db.execute("DROP TABLE wb_auth_members")
-                    db.execute("ALTER TABLE wb_auth_members_v4_upgrade RENAME TO wb_auth_members")
-                if "wb_auth_local_credentials" not in tables:
-                    db.execute(_AUTH_CREDENTIALS)
-                else:
-                    cols = _columns(db, "wb_auth_local_credentials")
-                    if "failed_attempts" not in cols:
+                        cols = _columns(db, "wb_auth_local_credentials")
+                        if "failed_attempts" not in cols:
+                            db.execute(
+                                "ALTER TABLE wb_auth_local_credentials ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK(failed_attempts>=0)"
+                            )
+                        if "locked_until" not in cols:
+                            db.execute(
+                                "ALTER TABLE wb_auth_local_credentials ADD COLUMN locked_until REAL"
+                            )
+                    for ddl in _AUTH_INDEX_DDL.split(";"):
+                        if ddl.strip():
+                            db.execute(ddl)
+                    if "role" not in _columns(db, "wb_auth_members"):
                         db.execute(
-                            "ALTER TABLE wb_auth_local_credentials ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK(failed_attempts>=0)"
+                            "ALTER TABLE wb_auth_members ADD COLUMN role TEXT NOT NULL DEFAULT 'researcher' CHECK(role IN ('viewer','researcher','maintainer','admin'))"
                         )
-                    if "locked_until" not in cols:
                         db.execute(
-                            "ALTER TABLE wb_auth_local_credentials ADD COLUMN locked_until REAL"
+                            "UPDATE wb_auth_members SET role=CASE WHEN is_admin=1 THEN 'admin' ELSE 'researcher' END"
                         )
-                for ddl in _AUTH_INDEX_DDL.split(";"):
-                    if ddl.strip():
-                        db.execute(ddl)
-                if "role" not in _columns(db, "wb_auth_members"):
+                    if "authz_version" not in _columns(db, "wb_auth_members"):
+                        db.execute(
+                            "ALTER TABLE wb_auth_members ADD COLUMN authz_version INTEGER NOT NULL DEFAULT 1 CHECK(authz_version>=1)"
+                        )
+                    if "authz_version" not in _columns(db, "wb_auth_sessions"):
+                        db.execute(
+                            "ALTER TABLE wb_auth_sessions ADD COLUMN authz_version INTEGER NOT NULL DEFAULT 0 CHECK(authz_version>=0)"
+                        )
+                    sessions_total = db.execute("SELECT count(*) FROM wb_auth_sessions").fetchone()[
+                        0
+                    ]
+                    sessions_invalidated = db.execute(
+                        "SELECT count(*) FROM wb_auth_sessions WHERE revoked_at IS NULL"
+                    ).fetchone()[0]
+                    session_epochs_reset = db.execute(
+                        "SELECT count(*) FROM wb_auth_sessions WHERE authz_version!=0"
+                    ).fetchone()[0]
+                    db.execute("UPDATE wb_auth_sessions SET authz_version=0")
                     db.execute(
-                        "ALTER TABLE wb_auth_members ADD COLUMN role TEXT NOT NULL DEFAULT 'researcher' CHECK(role IN ('viewer','researcher','maintainer','admin'))"
+                        "UPDATE wb_auth_sessions SET revoked_at=?,revoke_reason='migration_v4' WHERE revoked_at IS NULL",
+                        (clock(),),
                     )
+                    _upgrade_research_constraints(db)
+                    for ddl in CONTROL_DDL.split(";"):
+                        if ddl.strip():
+                            db.execute(ddl)
+                    db.execute("UPDATE wb_auth_schema SET version=?", (AUTH_SCHEMA_VERSION,))
                     db.execute(
-                        "UPDATE wb_auth_members SET role=CASE WHEN is_admin=1 THEN 'admin' ELSE 'researcher' END"
+                        "INSERT INTO wb_runtime_meta(key,value) VALUES('workbench_schema_version','4') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
                     )
-                if "authz_version" not in _columns(db, "wb_auth_members"):
-                    db.execute(
-                        "ALTER TABLE wb_auth_members ADD COLUMN authz_version INTEGER NOT NULL DEFAULT 1 CHECK(authz_version>=1)"
+                    status = _verify(db)
+                    db.commit()
+                    return ControlPlaneMigrationResult(
+                        True,
+                        status,
+                        len(tables),
+                        sessions_total,
+                        sessions_invalidated,
+                        session_epochs_reset,
                     )
-                if "authz_version" not in _columns(db, "wb_auth_sessions"):
-                    db.execute(
-                        "ALTER TABLE wb_auth_sessions ADD COLUMN authz_version INTEGER NOT NULL DEFAULT 0 CHECK(authz_version>=0)"
-                    )
-                _upgrade_research_constraints(db)
-                for ddl in CONTROL_DDL.split(";"):
-                    if ddl.strip():
-                        db.execute(ddl)
-                db.execute("UPDATE wb_auth_schema SET version=?", (AUTH_SCHEMA_VERSION,))
-                db.execute(
-                    "INSERT INTO wb_runtime_meta(key,value) VALUES('workbench_schema_version','4') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
-                )
-                status = _verify(db)
-                db.commit()
-                return ControlPlaneMigrationResult(True, status)
-            except BaseException:
-                db.rollback()
-                raise
-            finally:
-                db.execute("PRAGMA foreign_keys=ON")
+                except BaseException:
+                    db.rollback()
+                    raise
+                finally:
+                    db.execute("PRAGMA foreign_keys=ON")
     except sqlite3.Error as exc:
         raise ControlSchemaError("Control-Plane migration failed; transaction rolled back") from exc
 
@@ -911,27 +1029,27 @@ class ControlPlaneStore:
     nusd_to_usd_str = staticmethod(nusd_to_usd_str)
     utc_day_for_timestamp = staticmethod(utc_day_for_timestamp)
 
-    def __init__(self, database_path, *, clock=time):
+    def __init__(self, database_path, *, clock=time, revocation_dir: Pathish | None = None):
         verify_control_plane_v4(database_path)
         self.database_path, self.clock = _path(database_path), clock
+        self.revocation_dir = revocation_dir
 
     @contextmanager
     def connection(self):
         with _open_control(self.database_path) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            from .revocation_log import ensure_control_revocations_replayed
+
+            ensure_control_revocations_replayed(
+                self.database_path.parent, connection=db, revocation_dir=self.revocation_dir
+            )
             yield db
 
     @contextmanager
     def transaction(self):
-        with self.connection() as db:
-            db.execute("BEGIN IMMEDIATE")
-            try:
-                yield db
-                db.commit()
-            except BaseException:
-                db.rollback()
-                raise
+        with self.connection() as db, writer_transaction(db):
+            yield db
 
     def _member(self, db, owner, epoch=None, *, write=False):
         row = db.execute(
@@ -971,6 +1089,7 @@ class ControlPlaneStore:
             if not cursor.rowcount:
                 raise ControlStoreError("not_found", 404)
             self._audit(db, owner, action, actor)
+            self._record_authz(db, owner)
             return db.execute(
                 "SELECT authz_version FROM wb_auth_members WHERE user_id=?", (owner,)
             ).fetchone()[0]
@@ -989,6 +1108,7 @@ class ControlPlaneStore:
             ).fetchone()
             if row is None:
                 raise ControlStoreError("not_found", 404)
+            self._record_authz(db, owner_user_id)
             return row[0]
 
     def set_member_status(self, owner_user_id, status, *, actor_user_id=None):
@@ -1004,7 +1124,15 @@ class ControlPlaneStore:
             ).fetchone()
             if row is None:
                 raise ControlStoreError("not_found", 404)
+            self._record_authz(db, owner_user_id)
             return row[0]
+
+    def _record_authz(self, db, owner):
+        from .revocation_log import record_member_authz
+
+        record_member_authz(
+            db, self.database_path.parent, owner, revocation_dir=self.revocation_dir
+        )
 
     @staticmethod
     def _protect_last_admin(db, owner):
@@ -1034,6 +1162,7 @@ class ControlPlaneStore:
             if row is None:
                 raise ControlStoreError("not_found", 404)
             self._audit(db, owner_user_id, "member.epoch_reconcile", None)
+            self._record_authz(db, owner_user_id)
             return row[0]
 
     def create_v4_session(self, owner_user_id, absolute_seconds=86400):
@@ -1745,10 +1874,13 @@ class ControlPlaneStore:
         prefix, secret = secrets.token_hex(6), secrets.token_urlsafe(32)
         with self.transaction() as db:
             member = self._member(db, owner_user_id, write="notes:write" in scopes)
+            token_id = str(uuid4())
+            if self._pat_denied(db, token_id):
+                raise ControlStoreError("unauthenticated", 401)
             db.execute(
                 "INSERT INTO wb_notes_tokens VALUES(?,?,?,?,?,?,?,?,NULL)",
                 (
-                    str(uuid4()),
+                    token_id,
                     prefix,
                     _hash_pat_secret(secret),
                     owner_user_id,
@@ -1773,6 +1905,7 @@ class ControlPlaneStore:
                 not valid
                 or row is None
                 or row["revoked_at"] is not None
+                or self._pat_denied(db, row["token_id"])
                 or row["expires_at"] <= self.clock()
             ):
                 raise ControlStoreError("unauthenticated", 401)
@@ -1786,11 +1919,105 @@ class ControlPlaneStore:
                 raise ControlStoreError("forbidden", 403)
             return member | {"token_id": row["token_id"], "scopes": json.loads(row["scopes"])}
 
+    @staticmethod
+    def _pat_denied(db, token_id):
+        from .revocation_log import control_denial_key
+
+        return (
+            db.execute(
+                "SELECT 1 FROM wb_runtime_meta WHERE key=?", (control_denial_key("pat", token_id),)
+            ).fetchone()
+            is not None
+        )
+
     def revoke_notes_pat(self, owner_user_id, token_id):
+        from .revocation_log import control_denial_key, record_revocation
+
         with self.transaction() as db:
-            return bool(
-                db.execute(
-                    "UPDATE wb_notes_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE owner_user_id=? AND token_id=?",
-                    (self.clock(), owner_user_id, token_id),
-                ).rowcount
+            if not db.execute(
+                "SELECT 1 FROM wb_notes_tokens WHERE owner_user_id=? AND token_id=?",
+                (owner_user_id, token_id),
+            ).fetchone():
+                return False
+            record_revocation(
+                self.database_path.parent,
+                kind="pat",
+                owner_user_id=owner_user_id,
+                target_id=token_id,
+                revocation_dir=self.revocation_dir,
             )
+            db.execute(
+                "INSERT OR IGNORE INTO wb_runtime_meta VALUES(?, 'true')",
+                (control_denial_key("pat", token_id),),
+            )
+            db.execute(
+                "UPDATE wb_notes_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE owner_user_id=? AND token_id=?",
+                (self.clock(), owner_user_id, token_id),
+            )
+            return True
+
+
+@dataclass(frozen=True)
+class AgentQuotaDefaults:
+    daily_turn_limit: int
+    daily_token_limit: int
+    daily_cost_nusd_limit: int
+    execution_limit: int
+    stream_limit: int
+    burst_60s_limit: int
+
+
+DEFAULT_AGENT_QUOTAS = AgentQuotaDefaults(100, 1_000_000, 5_000_000_000, 1, 2, 30)
+
+
+class QuotaSeedResult(TypedDict):
+    seeded: int
+    skipped: int
+    total_active: int
+
+
+def seed_default_agent_quotas(
+    db_or_path: sqlite3.Connection | Pathish,
+    defaults: AgentQuotaDefaults | Mapping[str, int] | None = None,
+    *,
+    clock: Callable[[], float] = time,
+) -> QuotaSeedResult:
+    if defaults is None:
+        defaults = DEFAULT_AGENT_QUOTAS
+    if isinstance(defaults, Mapping):
+        if set(defaults) != set(AgentQuotaDefaults.__dataclass_fields__):
+            raise ValueError("exact quota fields required")
+        defaults = AgentQuotaDefaults(**defaults)
+    if not isinstance(defaults, AgentQuotaDefaults):
+        raise ValueError("quota defaults required")
+    values = tuple(getattr(defaults, key) for key in AgentQuotaDefaults.__dataclass_fields__)
+    for index, value in enumerate(values):
+        _integer(value, int(index >= 3))
+
+    def seed(db):
+        total = db.execute("SELECT count(*) FROM wb_auth_members WHERE status='active'").fetchone()[
+            0
+        ]
+        seeded = db.execute(
+            "INSERT INTO wb_agent_meta(owner_user_id,daily_turn_limit,daily_token_limit,daily_cost_nusd_limit,execution_limit,stream_limit,burst_60s_limit,state,updated_at) "
+            "SELECT user_id,?,?,?,?,?,?,'ready',? FROM wb_auth_members WHERE status='active' ON CONFLICT(owner_user_id) DO NOTHING",
+            (*values, clock()),
+        ).rowcount
+        return QuotaSeedResult(seeded=seeded, skipped=total - seeded, total_active=total)
+
+    if isinstance(db_or_path, sqlite3.Connection):
+        if db_or_path.in_transaction:
+            name = "quota_" + uuid4().hex
+            db_or_path.execute(f"SAVEPOINT {name}")
+            try:
+                result = seed(db_or_path)
+                db_or_path.execute(f"RELEASE {name}")
+                return result
+            except BaseException:
+                db_or_path.execute(f"ROLLBACK TO {name}")
+                db_or_path.execute(f"RELEASE {name}")
+                raise
+        with writer_transaction(db_or_path):
+            return seed(db_or_path)
+    with _open_control(db_or_path) as db, writer_transaction(db):
+        return seed(db)

@@ -34,6 +34,7 @@ def add_commands(commands):
         source.add_argument("--data-dir", type=Path)
         source.add_argument("--config", type=Path)
         command.add_argument("--username", required=True)
+        command.add_argument("--revocation-dir", type=Path)
         if action != "disable":
             command.add_argument("--password-out", type=Path, required=True)
         if action == "provision":
@@ -97,7 +98,7 @@ def _password_file(destination, password):
 
 
 @contextmanager
-def _store(data_dir):
+def _store(data_dir, *, revocation_dir=None):
     directory = explicit_path(data_dir)
     for name in (ARCHIVE_MIGRATION_PENDING, "restore-pending.json"):
         marker = directory / name
@@ -144,6 +145,7 @@ def _store(data_dir):
             raise ValueError("database must be a regular file with one link")
         os.fchmod(database_fd, 0o600)
         store = _AdminStore(database, directory_fd, (metadata.st_dev, metadata.st_ino))
+        store.revocation_dir = revocation_dir
         store.initialize()
         yield store
         store.check_database()
@@ -158,6 +160,7 @@ def manage_local_admin(
     rotate=False,
     daily_limit=5,
     active_limit=1,
+    revocation_dir=None,
 ):
     username = validate_local_username(username)
     username_norm = normalize_local_username(username)
@@ -185,7 +188,14 @@ def manage_local_admin(
         }
     ):
         raise ValueError("password output conflicts with database state")
-    with _store(directory) as store:
+    with _store(directory, revocation_dir=revocation_dir) as store:
+        # Offline admin uses the same enrolled authority and replay gate as online auth.
+        with store.connection() as connection:
+            from ..agent_storage.revocation_log import ensure_control_revocations_replayed
+
+            ensure_control_revocations_replayed(
+                directory, connection=connection, revocation_dir=revocation_dir
+            )
 
         def change(encoded=None):
             with store.transaction() as connection:
@@ -257,6 +267,12 @@ def manage_local_admin(
                     )
                 store._audit(connection, None, event, user_id)
                 store.check_database(connection)
+                if v4 and row:
+                    from ..agent_storage.revocation_log import record_member_authz
+
+                    record_member_authz(
+                        connection, directory, user_id, revocation_dir=revocation_dir
+                    )
                 return {
                     "operation": event.replace("_", "-", 1).replace(
                         "rotate_password", "rotate-password"
@@ -285,11 +301,16 @@ def run_command(args):
         from ..runner import load_configuration
 
         config_path = explicit_path(args.config, exists=True)
-        data_dir = WorkbenchConfig.from_env(load_configuration(config_path)).data_dir
+        config = WorkbenchConfig.from_env(load_configuration(config_path))
+        data_dir = config.data_dir
         if args.local_action != "disable" and explicit_path(args.password_out) == config_path:
             raise ValueError("password output conflicts with configuration")
     else:
         data_dir = args.data_dir
+    revocation_dir = getattr(args, "revocation_dir", None)
+    if revocation_dir is None and args.config and config.revocation_dir != data_dir / "revocations":
+        revocation_dir = config.revocation_dir
+    # An unspecified conventional root must defer to an enrolled layout binding.
     return manage_local_admin(
         data_dir,
         args.username,
@@ -298,4 +319,5 @@ def run_command(args):
         rotate=getattr(args, "rotate", False),
         daily_limit=getattr(args, "daily_limit", 5),
         active_limit=getattr(args, "active_limit", 1),
+        revocation_dir=revocation_dir,
     )

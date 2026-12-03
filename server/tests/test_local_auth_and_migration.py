@@ -182,7 +182,10 @@ def test_scrypt_parameters_random_salts_and_constant_time_comparison(monkeypatch
         assert len(parameters["salt"]) == 16
 
 
-@pytest.mark.parametrize("password", [" " * 8, "x" * 128, "😀" * 128, "  " + PASSWORD + "  "])
+@pytest.mark.parametrize(
+    "password",
+    [" " * 8, "x" * 128, "😀" * 128, pytest.param("  " + PASSWORD + "  ", id="padded-random")],
+)
 def test_password_boundaries_and_whitespace_preservation(site, password):
     assert register(site.client, password=password).status_code == 201
     assert signin(site.device(), password=password).status_code == 200

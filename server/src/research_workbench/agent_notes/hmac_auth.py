@@ -1,9 +1,13 @@
 """WB-NOTES-V1 authentication over exact ASGI wire bytes."""
 
+import base64
 import hashlib
 import hmac
 import inspect
 import re
+import secrets
+import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from time import time
 from urllib.parse import quote
@@ -12,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from ..agent_storage.control_schema import ControlStoreError, ReplayDetectedError
+from .rate_limit import BoundedRateLimiter, NotesSecurityLimits
 from .validation import MAX_BATCH_BYTES, MAX_SAFE_INTEGER, NotesError
 
 SECURITY_HEADERS = frozenset(
@@ -149,6 +154,64 @@ def canonical_string(
     return result
 
 
+def generate_nonce() -> str:
+    return base64.urlsafe_b64encode(secrets.token_bytes(24)).decode("ascii")
+
+
+def sign_request_headers(
+    secret,
+    *,
+    integration_id,
+    timestamp,
+    nonce,
+    method,
+    path_and_query,
+    idempotency_key="",
+    raw_body=b"",
+    key_id=None,
+    header_style="legacy",
+) -> dict[str, str]:
+    if header_style not in {"legacy", "modern"} or (header_style == "modern" and not key_id):
+        raise ValueError("Invalid signing fields")
+    key = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
+    if not key:
+        raise ValueError("Invalid signing fields")
+    raw_body = raw_body.encode("utf-8") if isinstance(raw_body, str) else raw_body
+    canonical = canonical_string(
+        integration_id=integration_id,
+        timestamp=timestamp,
+        nonce=nonce,
+        method=method,
+        path_and_query=path_and_query,
+        idempotency_key=idempotency_key,
+        raw_body=raw_body,
+    )
+    signature = "sha256=" + hmac.new(key, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    if header_style == "modern":
+        from .secret_resolver import valid_identifier
+
+        if not valid_identifier(key_id):
+            raise ValueError("Invalid signing fields")
+        headers = {
+            "X-WB-Integration-Id": integration_id,
+            "X-WB-Key-Id": key_id,
+            "X-WB-Timestamp": str(timestamp),
+            "X-WB-Nonce": nonce,
+            "X-WB-Content-SHA256": hashlib.sha256(raw_body).hexdigest(),
+            "X-WB-Signature": signature,
+        }
+    else:
+        headers = {
+            "X-Integration-Id": integration_id,
+            "X-Timestamp": str(timestamp),
+            "X-Nonce": nonce,
+            "X-Signature-256": signature,
+        }
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    return headers
+
+
 def verify(signature, secret, *, now_seconds=None, max_skew_seconds=300, **fields):
     """Reference-compatible pure verifier; replay requires HMACAuthenticator."""
     try:
@@ -179,10 +242,44 @@ class IntegrationPrincipal:
 
 
 class HMACAuthenticator:
-    def __init__(self, control_store, integration_secret_resolver=None, *, clock=time):
+    def __init__(
+        self,
+        control_store,
+        integration_secret_resolver=None,
+        *,
+        clock=time,
+        rate_limiter=None,
+        limits=None,
+        webhook_rate_limit_per_minute=None,
+        max_nonces=None,
+        max_nonces_per_integration=None,
+        max_rate_buckets=None,
+    ):
         self.control_store = control_store
         self.resolver = integration_secret_resolver
         self.clock = normalize_clock(clock)
+        defaults = limits or NotesSecurityLimits()
+        values = {field: getattr(defaults, field) for field in defaults.__dataclass_fields__}
+        for name, value in (
+            ("webhook_rate_limit_per_minute", webhook_rate_limit_per_minute),
+            ("max_nonces", max_nonces),
+            ("max_nonces_per_integration", max_nonces_per_integration),
+            ("max_rate_buckets", max_rate_buckets),
+        ):
+            if value is not None:
+                values[name] = value
+        self.limits = NotesSecurityLimits(**values)
+        self.max_nonces = self.limits.max_nonces
+        self.max_nonces_per_integration = self.limits.max_nonces_per_integration
+        self.rate_limiter = (
+            rate_limiter
+            if rate_limiter is not None
+            else BoundedRateLimiter(
+                limit_per_window=self.limits.webhook_rate_limit_per_minute,
+                max_buckets=self.limits.max_rate_buckets,
+                clock=self.clock,
+            )
+        )
 
     def _registered(self, integration_id):
         with self.control_store.connection() as db:
@@ -193,6 +290,55 @@ class HMACAuthenticator:
         if row is None or not row["enabled"]:
             raise NotesError(401, "invalid_signature")
         return dict(row)
+
+    @contextmanager
+    def _nonce_transaction(self):
+        transaction = getattr(self.control_store, "transaction", None)
+        if transaction is not None:
+            with transaction() as db:
+                yield db
+        else:
+            with self.control_store.connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    yield db
+                    db.commit()
+                except BaseException:
+                    db.rollback()
+                    raise
+
+    def _consume_nonce_with_limits(self, integration_id, nonce_digest, timestamp):
+        with self._nonce_transaction() as db:
+            now = self.clock()
+            row = db.execute(
+                "SELECT enabled FROM wb_external_integrations WHERE integration_id=?",
+                (integration_id,),
+            ).fetchone()
+            if row is None or not row[0]:
+                raise NotesError(401, "invalid_signature")
+            db.execute("DELETE FROM wb_integration_nonces WHERE expires_at <= ?", (now,))
+            if db.execute(
+                "SELECT 1 FROM wb_integration_nonces WHERE integration_id=? AND nonce_digest=?",
+                (integration_id, nonce_digest),
+            ).fetchone():
+                raise NotesError(409, "replay_detected")
+            allowed, retry = self.rate_limiter.check_and_consume(integration_id)
+            if not allowed:
+                raise NotesError(429, "rate_limited", retry_after=retry)
+            total = db.execute("SELECT COUNT(*) FROM wb_integration_nonces").fetchone()[0]
+            count = db.execute(
+                "SELECT COUNT(*) FROM wb_integration_nonces WHERE integration_id=?",
+                (integration_id,),
+            ).fetchone()[0]
+            if total >= self.max_nonces or count >= self.max_nonces_per_integration:
+                raise NotesError(503, "storage_unavailable")
+            try:
+                db.execute(
+                    "INSERT INTO wb_integration_nonces(integration_id,nonce_digest,expires_at) VALUES(?,?,?)",
+                    (integration_id, nonce_digest, max(int(timestamp) + 600, int(now) + 601)),
+                )
+            except sqlite3.IntegrityError:
+                raise NotesError(409, "replay_detected") from None
 
     async def authenticate(self, request, raw_body=None, *, pull=False):
         raw = await read_bounded_body(request) if raw_body is None else raw_body
@@ -256,10 +402,10 @@ class HMACAuthenticator:
             raise NotesError(401, "invalid_signature")
         try:
             await run_in_threadpool(
-                self.control_store.consume_integration_nonce,
+                self._consume_nonce_with_limits,
                 integration_id,
                 hashlib.sha256(nonce.encode("ascii")).hexdigest(),
-                expires_at=int(timestamp) + 600,
+                timestamp,
             )
         except ReplayDetectedError:
             raise NotesError(409, "replay_detected") from None

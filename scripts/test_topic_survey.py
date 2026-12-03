@@ -64,7 +64,7 @@ class TopicSurveyTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.index = self.root / "topics.json"
         self.source = self.root / "accepted-survey.json"
-        self.original = {"schemaVersion": 2, "topics": [topic(), {"id": "kv-cache", "report": {"untouched": True}}]}
+        self.original = {"schemaVersion": 2, "topics": [topic(), {"id": "example-topic", "report": {"untouched": True}}]}
         self.index.write_text(json.dumps(self.original), encoding="utf-8")
         self.source.write_text(json.dumps(document()), encoding="utf-8")
         (self.root / "paper").mkdir()

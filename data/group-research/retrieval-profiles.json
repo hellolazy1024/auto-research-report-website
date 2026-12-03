@@ -4,9 +4,9 @@
   "asOf": "2026-11-26",
   "scope": {
     "expectedModCount": 38,
-    "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
-    "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
-    "sourceSha256": "8fedc9a0f47d39a7f969b24dd8552a9bdc36b70e2d03df2c558dda2c3c157d16"
+    "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
+    "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
+    "sourceSha256": "5e77ba78b37dc91cdeba08b61052df0506cb83b5883183bf4f55e9e15890673d"
   },
   "notice": "problem、mechanism、applicability 和接口名称保留冻结公开事实。groups 是召回候选材料的中英文检索表达（含相邻方法），不声明 MOD 已实现其中每一种方法，也不补写原有故障。环节仅作辅助；自动命中只表示待核查线索，零命中不表示社区无人研究。",
   "weakTerms": [
@@ -108,9 +108,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/0",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -281,9 +281,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/1",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -412,9 +412,9 @@
         "startup"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/2",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -575,9 +575,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/3",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -736,9 +736,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/4",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -929,9 +929,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/5",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -1083,9 +1083,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/6",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -1233,9 +1233,9 @@
         "speculative"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/7",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -1373,9 +1373,9 @@
         "scheduling"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/8",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -1522,9 +1522,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/9",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -1701,9 +1701,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/10",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -1868,9 +1868,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/11",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2026,9 +2026,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/12",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2161,9 +2161,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/13",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2311,9 +2311,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/14",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2467,9 +2467,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/15",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2656,9 +2656,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/16",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2820,9 +2820,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/17",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -2964,9 +2964,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/18",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -3110,9 +3110,9 @@
         "observability"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/19",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -3243,9 +3243,9 @@
         "observability"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/20",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -3394,9 +3394,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/21",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -3557,9 +3557,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/22",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -3740,9 +3740,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/23",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -3894,9 +3894,9 @@
         "prefill"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/24",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -4099,9 +4099,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/25",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -4256,9 +4256,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/26",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -4447,9 +4447,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/27",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -4639,9 +4639,9 @@
         "observability"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/28",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -4797,9 +4797,9 @@
         "startup"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/29",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -4926,9 +4926,9 @@
         "prefill"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/30",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5083,9 +5083,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/31",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5262,9 +5262,9 @@
         "startup"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/32",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5389,9 +5389,9 @@
         "state_management"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/33",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5520,9 +5520,9 @@
         "observability"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/34",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5671,9 +5671,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/35",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5810,9 +5810,9 @@
         "service_support"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/36",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",
@@ -5965,9 +5965,9 @@
         "decode"
       ],
       "source": {
-        "sourceFile": "public/group-research/versions/eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe/bundle.json",
+        "sourceFile": "public/group-research/versions/374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d/bundle.json",
         "jsonPointer": "/payload/mods/37",
-        "snapshotId": "eb1466b4b8faeb66445f6ea51a4520564d898e44cf16225f13ef85d0d02dfcfe",
+        "snapshotId": "374b793dfbec3e338029a6f393721aa98b05727bac1d61f7c7ea8f78f479dd7d",
         "officialSourceRefs": [
           {
             "sourceSnapshotId": "public:data__ecosystem.json@b0753c90fffe008a1e327cbff95e247e533f5a0f451e3cf957f88bea72e8dc48",

@@ -9,6 +9,8 @@ import sqlite3
 import stat
 from contextlib import closing
 
+from .agent_storage.control_schema import DEFAULT_AGENT_QUOTAS
+from .agent_storage.recovery import OperationReceipt, operation_boundary
 from .operations import (
     explicit_path,
     file_sha256,
@@ -240,3 +242,100 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+@operation_boundary
+def migrate_v4(
+    data_dir,
+    *,
+    dry_run=True,
+    seed_default_quotas=False,
+    defaults=DEFAULT_AGENT_QUOTAS,
+    revocation_dir=None,
+    artifact_root=None,
+) -> OperationReceipt:
+    """Offline v4 upgrade, including enrollment and a complete recovery check."""
+    from .agent_storage import recovery as recovery_ops
+    from .agent_storage import revocation_log as revocations
+    from .agent_storage.control_schema import (
+        AgentQuotaDefaults,
+        migrate_control_plane_to_v4,
+        seed_default_agent_quotas,
+    )
+
+    # Validate the complete policy before any migration or authority initialization.
+    if isinstance(defaults, dict):
+        if set(defaults) != set(AgentQuotaDefaults.__dataclass_fields__):
+            raise recovery_ops.OperationError("invalid_defaults", 2)
+        defaults = AgentQuotaDefaults(**defaults)
+    if not isinstance(defaults, AgentQuotaDefaults):
+        raise recovery_ops.OperationError("invalid_defaults", 2)
+    for index, name in enumerate(AgentQuotaDefaults.__dataclass_fields__):
+        value = getattr(defaults, name)
+        if type(value) is not int or not int(index >= 3) <= value < 2**63:
+            raise recovery_ops.OperationError("invalid_defaults", 2)
+
+    data = recovery_ops.safe_path(data_dir)
+
+    def migrate(candidate, logs, artifacts):
+        before = recovery_ops.resolve_layout(
+            candidate, revocation_dir=logs, artifact_root=artifacts
+        )
+        result = migrate_control_plane_to_v4(candidate / "workbench.sqlite3")
+        revocations.write_recovery_layout(candidate, revocation_dir=logs, artifact_root=artifacts)
+        recovery_ops.retain_legacy_journals(candidate, logs)
+        revocations.import_legacy_journals(candidate, revocation_dir=logs)
+        seeded = (
+            seed_default_agent_quotas(candidate / "workbench.sqlite3", defaults)
+            if seed_default_quotas
+            else None
+        )
+        replayed = revocations.replay_revocations(
+            candidate, revocation_dir=logs, artifact_root=artifacts
+        )
+        if not replayed["ready"]:
+            raise recovery_ops.OperationError("recovery_pending", 7)
+        with recovery_ops.isolated_snapshot(
+            candidate, revocation_dir=logs, artifact_root=artifacts
+        ) as (verified, check_logs, check_artifacts):
+            checked = recovery_ops.verify_candidate(
+                verified, revocation_dir=check_logs, artifact_root=check_artifacts
+            )
+        return dict(
+            baseline_table_count=result.baseline_table_count,
+            table_count=len(result.status.tables),
+            upgraded=result.upgraded,
+            versions=checked["versions"],
+            sessions_total=result.sessions_total,
+            sessions_invalidated=result.sessions_invalidated,
+            session_epochs_reset=result.session_epochs_reset,
+            quota_seed=seeded,
+            revocations_initialized=not before["enrolled"],
+            candidate_ready=True,
+        )
+
+    with recovery_ops.offline_fence(data):
+        layout = recovery_ops.resolve_layout(
+            data, revocation_dir=revocation_dir, artifact_root=artifact_root
+        )
+        if dry_run:
+            with (
+                recovery_ops.publication_fences(data, layout),
+                recovery_ops.isolated_snapshot(
+                    data, revocation_dir=revocation_dir, artifact_root=artifact_root
+                ) as (scratch, logs, artifacts),
+            ):
+                ready = recovery_ops.candidate_ready(
+                    scratch, revocation_dir=logs, artifact_root=artifacts
+                )
+                result = migrate(scratch, logs, artifacts)
+            return recovery_ops.receipt("migrate-v4", dry_run=True, ready=ready, result=result)
+        before = recovery_ops.fingerprint(data)
+        result = migrate(data, layout["revocation_dir"], layout["artifact_root"])
+        recovery_ops.fsync_tree(data)
+        return recovery_ops.receipt(
+            "migrate-v4",
+            changed=before != recovery_ops.fingerprint(data),
+            ready=True,
+            result=result,
+        )

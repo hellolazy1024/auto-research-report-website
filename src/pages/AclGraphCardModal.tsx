@@ -18,6 +18,7 @@ export type AclGraphCardModalProps = {
   entry: AclGraphModalEntry;
   problemCardTotal: number;
   globalCardTotal: number;
+  globalScopeLabel?: string;
   navScope: AclGraphModalNavScope;
   onNavScopeChange: (scope: AclGraphModalNavScope) => void;
   previous?: AclGraphModalEntry;
@@ -63,15 +64,16 @@ function FieldGrid({ fields }: { fields: readonly (readonly [string, string])[] 
 
 export default function AclGraphCardModal({
   entry, problemCardTotal, globalCardTotal, navScope, onNavScopeChange,
-  previous, next, onSelectEntry, onClose,
+  previous, next, onSelectEntry, onClose, globalScopeLabel = "全专题",
 }: AclGraphCardModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const dismissFromBackdrop = useRef(false);
   const { card, problem } = entry;
   const problemNumber = String(problem.index).padStart(2, "0");
   const position = navScope === "problem"
     ? `问题 ${problemNumber} · 第 ${entry.problemCardIndex + 1} / ${problemCardTotal} 张`
-    : `全专题 · 第 ${entry.globalIndex + 1} / ${globalCardTotal} 张`;
+    : `${globalScopeLabel} · 第 ${entry.globalIndex + 1} / ${globalCardTotal} 张`;
   const venueBadge = card.kind === "paper" ? getVenueBadge(card.venueTier, card.venueName) : null;
   const arxivUrl = card.kind === "paper" && card.arxivId ? safeAnalysisUrl(`https://arxiv.org/abs/${card.arxivId}`) : undefined;
   const sourceUrl = safeAnalysisUrl(card.url) ?? arxivUrl;
@@ -133,7 +135,12 @@ export default function AclGraphCardModal({
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [entry.card.id]);
 
-  return <div className="acl-modal-backdrop" onClick={onClose}>
+  return <div className="acl-modal-backdrop"
+    onPointerDown={event => { dismissFromBackdrop.current = event.target === event.currentTarget; }}
+    onClick={event => {
+      if (dismissFromBackdrop.current && event.target === event.currentTarget) onClose();
+      dismissFromBackdrop.current = false;
+    }}>
     <div
       className={`acl-card-modal acl-modal-${card.kind}`}
       ref={dialogRef}
@@ -164,7 +171,7 @@ export default function AclGraphCardModal({
               <AclGraphBadge badge={READ_DEPTH_BADGES[card.readDepth]} />
               {arxivUrl && <a className="acl-badge acl-tone-blue" href={arxivUrl} target="_blank" rel="noopener noreferrer">arXiv {card.arxivId}</a>}
             </> : <>
-              <AclGraphBadge badge={VLLM_STATUS_BADGES[card.vllmStatus]} />
+              {card.state !== "closed" && <AclGraphBadge badge={VLLM_STATUS_BADGES[card.vllmStatus]} />}
               <AclGraphBadge badge={ASCEND_APPLICABILITY_BADGES[card.ascendApplicability]} />
               <span className="acl-badge acl-tone-gray">{card.hardwareDependency}</span>
               <AclGraphBadge badge={formatPrStateBadge(card.state, card.mergedAt)} />
@@ -179,8 +186,14 @@ export default function AclGraphCardModal({
       <div className="acl-modal-body" ref={bodyRef}>
         {card.kind === "paper" ? <>
           <section className="acl-v2-section" aria-labelledby="acl-v2-problem">
-            <h3 id="acl-v2-problem">1. 研究问题</h3>
-            <FieldGrid fields={[["场景", card.problem.scenario], ["已有 Gap", card.problem.existingGap], ["影响", card.problem.impact]]} />
+            {"question" in card.problem ? <>
+              <h3 id="acl-v2-problem">1. 问题定义</h3>
+              <Prose text={card.problem.question} />
+              <FieldGrid fields={[["输入", card.problem.inputs], ["输出", card.problem.output], ["约束", card.problem.constraints]]} />
+            </> : <>
+              <h3 id="acl-v2-problem">1. 研究问题</h3>
+              <FieldGrid fields={[["场景", card.problem.scenario], ["已有 Gap", card.problem.existingGap], ["影响", card.problem.impact]]} />
+            </>}
           </section>
           <section className="acl-v2-section" aria-labelledby="acl-v2-method">
             <h3 id="acl-v2-method">2. 优化方法</h3>
@@ -252,7 +265,7 @@ export default function AclGraphCardModal({
         <div className="acl-modal-controls">
           <div className="acl-scope-toggle" role="group" aria-label="卡片切换范围">
             <button type="button" aria-pressed={navScope === "problem"} onClick={() => onNavScopeChange("problem")}>本问题内</button>
-            <button type="button" aria-pressed={navScope === "global"} onClick={() => onNavScopeChange("global")}>全专题</button>
+            <button type="button" aria-pressed={navScope === "global"} onClick={() => onNavScopeChange("global")}>{globalScopeLabel}</button>
           </div>
           <span className="acl-modal-readout" aria-live="polite">{position}</span>
           <small className="acl-modal-keyboard-hint">← / → 切换 · Esc 关闭</small>

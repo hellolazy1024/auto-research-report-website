@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 import AclGraphAnalysis from "./AclGraphAnalysis";
-import type { AclGraphProblem } from "./aclgraph-analysis";
+import { getAclGraphAnalysisStats, loadProblems } from "./aclgraph-analysis";
+import problemData from "./operator-optimization-problems.json";
 import TopicDetailLayout from "./TopicDetailLayout";
 import TopicDirectoryCard from "./TopicDirectoryCard";
 import type { Topic } from "./TopicPages";
@@ -10,51 +11,16 @@ const sections = [
   { id: "analysis", label: "专题剖析", search: "?view=analysis" },
 ] as const;
 
-const problems: readonly AclGraphProblem[] = [
-  {
-    id: "shared-prefix-hbm-reads",
-    slug: "shared-prefix-hbm-reads",
-    index: 1,
-    title: "共享前缀 KV 如何在算子内减少重复读取？",
-    shortTitle: "前缀 KV 读取",
-    priorityBadge: "待调研",
-    gap: {
-      background: "当同一批的多个请求引用同一段前缀 KV 时，关注注意力算子如何加载这些 KV，以及同一份数据能否供多个请求的 Q 使用。",
-      existingLimitations: "待核查现有注意力后端的加载与分块方式，分别记录 Prefill 和 Decode 的适用条件。",
-      researchOpportunity: "在固定批量与前缀长度下，对比逐请求读取与同批共享读取，记录设备内存读量、算子延迟和输出误差。",
-    },
-    papers: [],
-    prs: [],
-  },
-  {
-    id: "fusion-intermediate-traffic",
-    slug: "fusion-intermediate-traffic",
-    index: 2,
-    title: "算子融合在什么条件下能减少中间张量读写？",
-    shortTitle: "融合与中间张量",
-    priorityBadge: "待调研",
-    gap: {
-      background: "从归一化、投影和激活等相邻操作入手，核对执行时是否需要将中间结果写回设备内存。",
-      existingLimitations: "待对照同一后端的融合路径与分离路径，记录支持的张量形状、数据类型及回退条件。",
-      researchOpportunity: "固定输入和精度配置，对比融合前后的设备内存读写量、算子耗时和数值误差，检查收益是否随输入形状变化。",
-    },
-    papers: [],
-    prs: [],
-  },
-];
-
-const analysisPresentation = {
-  title: "大模型推理中的算子优化问题",
-  gapHeadings: ["背景与场景", "现有工作与进展", "研究机会"] as const,
-  emptyMaterials: "论文和 PR 待核查后补充。",
-};
+const problems = loadProblems([problemData]);
+export const operatorStats = getAclGraphAnalysisStats(problems);
 
 export function OperatorOptimizationTopicCard({ topic }: { topic: Topic }) {
   return <TopicDirectoryCard
     title={topic.title}
     description={topic.description}
     path={`/topics/${topic.id}`}
-    status="框架初稿"
+    summary={`${operatorStats.problems} 个问题 · ${operatorStats.papers} 篇论文 · ${operatorStats.prs} 条 PR`}
+    repositories={{ vllm: operatorStats.upstreamPrs, "vllm-ascend": operatorStats.ascendPrs }}
     sections={sections}
   />;
 }
@@ -73,11 +39,27 @@ export default function OperatorOptimizationTopic({ topic }: { topic: Topic }) {
       current: section === id ? "page" : undefined,
     }))}
   >
-    {section === "analysis" ? <AclGraphAnalysis problems={problems} presentation={analysisPresentation} /> : (
+    {section === "analysis" ? <AclGraphAnalysis
+      problems={problems}
+      copy={{
+        eyebrow: "", title: "注意力算子的两类内存开销",
+        background: "背景与场景", progress: "现有工作与进展", opportunity: "研究机会",
+        showStepTags: false,
+      }}
+      problemLabels={{ count: "个问题", papers: "相关论文" }}
+    /> : (
       <section className="acl-analysis-overview" aria-labelledby="operator-optimization-guide">
         <h2 id="operator-optimization-guide">大模型推理为什么需要优化算子？</h2>
-        <p>注意力、矩阵乘法和归一化等计算由设备上的算子执行。分析一次算子执行时，可以沿着数据读取、片上计算和结果写回三个环节，判断时间花在哪里。</p>
-        <p>本专题先从注意力的前缀 KV 读取和相邻算子的融合入手，按推理阶段、输入形状、数据类型和 GPU 或 NPU 后端整理原理、实现与验证条件。</p>
+        <p>假设甲和乙读的是同一篇文章。甲请模型提取结论，乙请模型列出依据。模型先处理输入（Prefill），在每个全注意力层为读过的位置保存键 K 和值 V。文章位于两段输入的开头，同一模型、同一位置和相同前文使这段 KV 可以共享。</p>
+        <h3>生成下一个词时，数据去了哪里？</h3>
+        <ol>
+          <li><strong>读取。</strong>在逐步生成阶段（Decode），甲、乙各有一个查询向量 Q，代表各自当前位置要寻找的信息。设备从高带宽内存（HBM）分块读取历史 K、V，放入靠近计算单元的片上存储。</li>
+          <li><strong>计算。</strong>每个 Q 分别和可见位置的 K 打分。softmax 将分数变成总和为 1 的权重，再用这些权重对 V 求加权和。甲、乙即使读取同一段文章，也会因提问和已生成文本不同而得到各自的输出。</li>
+          <li><strong>写回并使用。</strong>这一层把每个位置的注意力输出交给输出投影。后续层继续处理，模型最后才给出下一个 token 的预测。历史 KV 仍可供后续解码步读取。</li>
+        </ol>
+        <h3>哪些搬运可以省下来？</h3>
+        <p><strong>同一份输入被多个请求读取。</strong>如果把甲、乙的 Q 分给两个独立任务，它们都要加载文章的 KV。把两个 Q 放进能共享片上数据的计算任务，就有机会让一块 KV 服务两次查询。各自问题和回答形成的私有后缀仍要单独计算。</p>
+        <p><strong>相邻操作传递中间结果。</strong>同样的注意力计算在处理整篇文章时会产生许多分数。若打分、softmax 和加权和分属三个内核，分数和权重可能分别写回 HBM 再读入。算子融合把相邻步骤放进同一个设备内核，当前块的中间值可以直接交给下一步。片上空间有限，长序列还需要分块并正确合并。</p>
         <Link to={{ pathname: path, search: "?view=analysis" }}>查看专题剖析</Link>
       </section>
     )}

@@ -26,17 +26,16 @@ function expectLayout(html: string, active: string, count: number, current = "pa
 }
 
 describe("technical topic details", () => {
-  it.each(["", "/", "?view=guide", "?view=papers", "?view=report&week=2026-11-23", "?view=evidence&kind=paper", "?view=overview"])("keeps a withdrawn KV topic URL closed: %s", suffix => {
-    const html = renderDetail("kv-cache" + suffix);
+  it.each(["", "/", "?view=guide", "?view=papers", "?view=report&week=2026-11-23", "?view=evidence&kind=paper", "?view=overview"])("shows the standard missing-topic result with suffix %s", suffix => {
+    const html = renderDetail("missing-topic" + suffix);
     expect(html).toContain("没有找到该专题。");
     expect(html).toContain('href="/topics"');
-    expect(html).not.toContain('class="kv-topic"');
-    expect(html).not.toContain('id="kv-basics-process"');
-    expect(html).not.toContain('class="kv-reading-card"');
   });
 
   it.each([
     ["aclgraph?view=evidence", "专题剖析", 2],
+    ["pipeline-reordering", "导引", 2],
+    ["pipeline-reordering?view=analysis", "专题剖析", 2],
     ["speculative-decoding?view=evidence", "专题剖析", 2],
     ["speculative-decoding?view=analysis", "专题剖析", 2],
     ["distributed-inference-control-plane", "总览", 6],

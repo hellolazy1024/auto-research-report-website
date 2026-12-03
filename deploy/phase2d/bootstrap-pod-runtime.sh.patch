@@ -1,0 +1,28 @@
+--- a/bin/bootstrap-pod-runtime.sh
++++ b/bin/bootstrap-pod-runtime.sh
+@@ -292,6 +292,8 @@
+     for name in data revocations artifacts; do
+         plain_dir "$WB/$name" workbenchapi:workbenchapi 00700
+     done
++    # Parent data ACL/ownership policy also applies to private per-owner DBs.
++    plain_dir "$WB/data/private-agents" workbenchapi:workbenchapi 00700
+     plain_dir "$WB/tunnel-home" workbenchtunnel:workbenchtunnel 00700
+     plain_dir "$WB/logs/tunnel" workbenchsandbox:workbenchsandbox 00750
+     for path in "$ENGINE" "$ENGINE/config"; do
+@@ -489,6 +491,16 @@
+ repair_offline_files
+ repaired=true
+ if "$no_start"; then exit 0; fi
++
++# Enable this gate only after the explicit offline v4 migration has passed.
++# The helper reads schema metadata, never site.json or credential values.
++if [[ -e "$WB/config/phase2d-v4-required" ]]; then
++    safe_path "$WB/scripts/check_v4_startup.py"
++    /usr/bin/setpriv --reuid=workbenchapi --regid=workbenchapi --clear-groups \
++        --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
++        /usr/bin/env -i PATH=/usr/bin:/bin HOME="$WB" LANG=C.UTF-8 \
++        "$WB/current/venv/bin/python" -I "$WB/scripts/check_v4_startup.py" 9>&- 3>&- 4>&-
++fi
+ 
+ # Recheck before starting; a concurrent external launch must not be duplicated.
+ if outer_is_up; then

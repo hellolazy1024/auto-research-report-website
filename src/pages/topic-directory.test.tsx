@@ -17,14 +17,26 @@ function renderDirectory(topics: Topic[], schemaVersion: TopicIndex["schemaVersi
 }
 
 describe("technical topic directory", () => {
+  it("renders the published topics in index order", () => {
+    const cards = renderDirectory(index.topics);
+    const ids = index.topics.map(topic => topic.id);
+    expect(ids).toEqual(["aclgraph", "speculative-decoding", "distributed-inference-control-plane", "inference-diagnosis", "slo-inference-execution", "kv-quantization", "operator-optimization"]);
+    const indexedCards = cards.filter(card => !card.includes('href="/topics/pipeline-reordering"'));
+    ids.forEach((id, position) => expect(indexedCards[position]).toContain(`href="/topics/${id}"`));
+  });
   it("renders every published topic with the same evidence and section slots", () => {
     const cards = renderDirectory(index.topics);
     const paths = [
       "/topics/aclgraph?view=analysis",
+      "/topics/inference-diagnosis?view=analysis",
+      "/topics/slo-inference-execution?view=analysis",
       "/topics/speculative-decoding?view=analysis",
       "/topics/distributed-inference-control-plane?view=instances",
+      "/topics/kv-quantization?view=analysis",
+      "/topics/operator-optimization?view=analysis",
+      "/topics/pipeline-reordering?view=analysis",
     ];
-    expect(cards).toHaveLength(index.topics.filter(topic => topic.id !== "kv-cache").length);
+    expect(cards).toHaveLength(index.topics.length + 1);
     expect(cards.join("")).not.toContain("/topics/kv-cache");
     for (const path of paths) {
       const card = cards.find(html => html.includes('href="' + path + '"'));
@@ -51,6 +63,7 @@ describe("technical topic directory", () => {
       "/topics/aclgraph",
       "/topics/speculative-decoding",
       "/topics/distributed-inference-control-plane",
+      "/topics/pipeline-reordering",
       "/topics/operator-optimization",
     ];
     const positions = expectedPaths.map(path => cards.findIndex(card => card.includes(`href="${path}"`)));
@@ -73,6 +86,20 @@ describe("technical topic directory", () => {
     expect(html).toContain(heading);
     expect(html).toContain('href="/topics"');
     if (search) expect(html).toContain('id="problem-shared-prefix-hbm-reads"');
+  });
+
+  it.each([
+    ["hydragen", "§4.2 · 图 4"],
+    ["vllm-remove-cascade", "#61126 · Overview / Validation"],
+    ["flashattention-io", "§3.2 · 图 2 左图及图注"],
+  ])("opens operator evidence from its card link: %s", (card, source) => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={[`/topics/operator-optimization?view=analysis&card=${card}`]}>
+        <Routes><Route path="/topics/:topicId" element={<TopicPages index={index} />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain(source);
   });
 
   it("keeps the date, question and reading link for a generic dynamic report", () => {

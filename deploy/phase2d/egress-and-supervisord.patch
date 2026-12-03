@@ -1,0 +1,110 @@
+--- a/scripts/workbench_egress_gateway.py
++++ b/scripts/workbench_egress_gateway.py
+@@ -19,6 +19,16 @@
+ IDLE_TIMEOUT = 120
+ SHUTDOWN_TIMEOUT = 5
+ DEFAULT_ALLOW = 'github.com:443,api.github.com:443'
++
++
++def phase2d_allow(base, answer_llm=False, decisionrag=False):
++    # Reject widening --allow itself; each optional destination has an explicit flag.
++    if frozenset(base.split(',')) != frozenset(DEFAULT_ALLOW.split(',')):
++        raise ValueError('base_allowlist')
++    allowed = set(DEFAULT_ALLOW.split(','))
++    if answer_llm or decisionrag:
++        allowed.add('opencode.ai:443')
++    return ','.join(sorted(allowed))
+
+
+ def authority(value):
+@@ -34,6 +44,29 @@
+         if '.' in host and not host.rsplit('.', 1)[-1].isdigit():
+             return host, port
+     raise ValueError('authority')
++
++
++async def pinned_authority(host, port):
++    # Resolve once on the host side, before contacting the upstream proxy.
++    # Reject mixed public/private answers too; pass only the validated numeric
++    # authority upstream so a second DNS lookup cannot rebind the destination.
++    records = await asyncio.wait_for(
++        asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM),
++        CONNECT_TIMEOUT,
++    )
++    addresses = []
++    for family, _, _, _, address in records:
++        if family not in (socket.AF_INET, socket.AF_INET6):
++            raise ValueError('destination_family')
++        ip = ipaddress.ip_address(address[0])
++        mapped = getattr(ip, 'ipv4_mapped', None)
++        if not ip.is_global or ip.is_multicast or (mapped and not mapped.is_global):
++            raise ValueError('destination_not_public')
++        addresses.append(ip)
++    if not addresses:
++        raise ValueError('destination_empty')
++    ip = addresses[0]
++    return f'[{ip}]:{port}' if ip.version == 6 else f'{ip}:{port}'
+
+
+ def loopback(value):
+@@ -199,8 +232,9 @@
+                 return
+             allowed, target = True, f'{host}:{port}'
+             status = 502
++            pinned = await pinned_authority(host, port)
+             upstream_r, upstream_w = await asyncio.wait_for(asyncio.open_connection(*self.upstream, limit=HEADER_LIMIT), CONNECT_TIMEOUT)
+-            upstream_w.write(f'CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n'.encode())
++            upstream_w.write(f'CONNECT {pinned} HTTP/1.1\r\nHost: {pinned}\r\n\r\n'.encode())
+             await asyncio.wait_for(upstream_w.drain(), HEADER_TIMEOUT)
+             response = await headers(upstream_r)
+             if not re.fullmatch(rb'HTTP/1\.[01] 2[0-9]{2}(?: [\x20-\x7e]*)?', response):
+@@ -246,11 +280,13 @@
+         parser.add_argument('--socket', default='/root/workbench/run/egress/github-oauth.sock')
+         parser.add_argument('--upstream', default='127.0.0.1:18080')
+         parser.add_argument('--allow', default=DEFAULT_ALLOW)
++        parser.add_argument('--enable-answer-llm-egress', action='store_true')
++        parser.add_argument('--enable-decisionrag-egress', action='store_true')
+         parser.add_argument('--mode', type=lambda v: int(v, 8), default=0o660)
+         parser.add_argument('--max-connections', type=int, default=32)
+         args = parser.parse_args(argv)
+         os.umask(0o077)
+-        asyncio.run(serve(Gateway(args.socket, loopback(args.upstream), args.allow, args.mode, args.max_connections)))
++        asyncio.run(serve(Gateway(args.socket, loopback(args.upstream), phase2d_allow(args.allow, args.enable_answer_llm_egress, args.enable_decisionrag_egress), args.mode, args.max_connections)))
+         return 0
+     except Exception:
+         print('egress-gateway refused: error=runtime', file=sys.stderr)
+--- a/config/supervisord.conf
++++ b/config/supervisord.conf
+@@ -18,6 +18,9 @@
+ serverurl=unix:///root/workbench/run/supervisord.sock
+
+ [program:workbench-egress-gateway]
++; Phase 2D opt-in: append --enable-answer-llm-egress and/or
++; --enable-decisionrag-egress to this command only after approving the provider.
++; Keep --allow limited to the two GitHub authorities; env -i remains mandatory.
+ command=/usr/bin/setpriv --reuid=workbenchegress --regid=workbenchegress --clear-groups --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/env -i PATH=/usr/bin:/bin HOME=/root/workbench LANG=C.UTF-8 /root/workbench/supervisor-venv/bin/python -I /root/workbench/scripts/workbench_egress_gateway.py --socket /root/workbench/run/egress/github-oauth.sock --upstream 127.0.0.1:18080 --allow github.com:443,api.github.com:443 --mode 0660 --max-connections 32
+ directory=/root/workbench
+ priority=10
+--- a/config/inner-supervisord.conf
++++ b/config/inner-supervisord.conf
+@@ -55,6 +55,9 @@
+ stderr_logfile_maxbytes=5MB
+ stderr_logfile_backups=3
+
++; Phase 2D: keep secrets in private site.json; never add environment=credentials.
++; runner disables access logs and uses MetadataOnlyFormatter.
++; TERM / stopwaitsecs=270 exceeds runner graceful timeout=240.
+ [program:workbenchapi]
+ command=/usr/bin/setpriv --reuid=workbenchapi --regid=workbenchapi --clear-groups --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/env -i PATH=/usr/bin:/bin HOME=/root/workbench LANG=C.UTF-8 /root/workbench/current/venv/bin/python -I -m research_workbench.runner --config /root/workbench/config/site.json --port 8767
+ directory=/root/workbench/current
+--- a/scripts/workbench_egress_bridge.py
++++ b/scripts/workbench_egress_bridge.py
+@@ -9,6 +9,8 @@
+ from run_workbench_tunnel import SafeParser
+
+
++# The bridge cannot widen policy: all CONNECT destinations are checked by Gateway.
++# Do not add direct-network fallback or log request headers/relayed content.
+ class Bridge(Connections):
+     def __init__(self, socket_path, listen=('127.0.0.1', 18081), max_connections=32):
+         super().__init__(max_connections)

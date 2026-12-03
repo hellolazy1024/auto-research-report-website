@@ -43,6 +43,7 @@ from research_workbench.retrieval.decision_rag import (
 )
 from research_workbench.retrieval.systemone_client import (
     ALLOWED_SYSTEMONE_ENDPOINTS,
+    DEFAULT_SYSTEMONE_API_ENDPOINT,
     DEFAULT_SYSTEMONE_ENDPOINT,
     SYSTEMONE_MODELS,
     AsyncSystemOneDecisionClient,
@@ -537,7 +538,9 @@ def test_endpoint_allowlist_rejects_ssrf_before_sending(client_kind, endpoint):
             lambda request: calls.append(request),
             options={"endpoint": endpoint},
         )
-    assert ALLOWED_SYSTEMONE_ENDPOINTS == frozenset({DEFAULT_SYSTEMONE_ENDPOINT})
+    assert ALLOWED_SYSTEMONE_ENDPOINTS == frozenset(
+        {DEFAULT_SYSTEMONE_ENDPOINT, DEFAULT_SYSTEMONE_API_ENDPOINT}
+    )
     assert caught.value.code == "invalid_endpoint"
     assert caught.value.delivery_state == "not_sent"
     assert calls == []

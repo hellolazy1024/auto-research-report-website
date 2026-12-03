@@ -18,21 +18,28 @@ export function publicUrl(value:string) {
  try { const u=new URL(value); return ["https:","http:"].includes(u.protocol)&&!u.username&&!u.password?u.href:undefined; } catch{return undefined;}
 }
 const hash=/^[a-f0-9]{64}$/;
+export const snapshotRecord=(index:GroupIndex,id:string)=>index.snapshots.find(s=>s.snapshotId===id||s.aliases?.includes(id));
 export function validateIndex(data:unknown):asserts data is GroupIndex {
  const index=data as GroupIndex;
  if(index?.schemaVersion!==1||!Array.isArray(index.snapshots)||!Array.isArray(index.modSearchIndex)||!hash.test(index.currentSnapshotId)) throw new Error("组内 MOD 索引格式不受支持。");
  if(!index.snapshots.some(s=>s.snapshotId===index.currentSnapshotId&&!s.withdrawn)) throw new Error("当前快照未列入有效索引。");
  if(new Set(index.snapshots.map(s=>s.snapshotId)).size!==index.snapshots.length) throw new Error("快照索引含重复身份。");
+ const identities=new Set(index.snapshots.map(s=>s.snapshotId));
  for(const s of index.snapshots) {
   if(!hash.test(s.snapshotId)||(!s.withdrawn&&(s.bundlePath!=="versions/"+s.snapshotId+"/bundle.json"||!hash.test(s.bundleSha256||"")))) throw new Error("快照路径或版本不合法。");
+  if(s.aliases!==undefined&&!Array.isArray(s.aliases)) throw new Error("快照别名格式不合法。");
+  for(const alias of s.aliases||[]){
+   if(typeof alias!=="string"||!hash.test(alias)||identities.has(alias)) throw new Error("快照别名不合法或重复。");
+   identities.add(alias);
+  }
  }
 }
 export async function decodeBundle(text:string,index:GroupIndex,snapshotId:string):Promise<Bundle> {
- const row=index.snapshots.find(s=>s.snapshotId===snapshotId);
+ const row=snapshotRecord(index,snapshotId);
  if(!row||row.withdrawn) throw new Error(row?.withdrawn?"该历史快照因公开范围调整，已撤回正文。":"该快照不存在，请选择索引中列出的版本。");
  if(await digest(text)!==row.bundleSha256) throw new Error("快照文件校验不一致，已停止显示。");
  const bundle=JSON.parse(text) as Bundle;
- if(!validate(bundle)||bundle.payloadSha256!==snapshotId||await digest(canonical(bundle.payload))!==snapshotId) throw new Error("数据版本或内容校验不一致，已停止显示。");
+ if(!validate(bundle)||bundle.payloadSha256!==row.snapshotId||await digest(canonical(bundle.payload))!==row.snapshotId) throw new Error("数据版本或内容校验不一致，已停止显示。");
  const p=bundle.payload, mods=new Set(p.mods.map(m=>m.id)),sources=new Set(p.sourceSnapshots.map(s=>s.id)),relations=new Set(p.relations.map(r=>r.id));
  if(mods.size!==p.mods.length||sources.size!==p.sourceSnapshots.length||relations.size!==p.relations.length) throw new Error("数据实体身份重复。");
  if(p.mods.some(m=>m.id!=="mod:vllm-hust:"+m.componentId||m.sourceRefs.some(r=>!sources.has(r.sourceSnapshotId)))||
@@ -61,7 +68,7 @@ export function useGroupData(requested:string|null) {
  useEffect(()=>{
   if(!index.data||!snapshot)return;
   const controller=new AbortController();
-  const row=index.data.snapshots.find(s=>s.snapshotId===snapshot);
+  const row=snapshotRecord(index.data,snapshot);
   if(!row||row.withdrawn||!row.bundlePath){setState({snapshot,error:row?.withdrawn?"该历史快照因公开范围调整，已撤回正文。":"该快照不存在，请选择有效版本。"});return;}
   const url=groupAsset(row.bundlePath);
   fetch(url,{signal:controller.signal,cache:staticJsonFetchCache(url)})

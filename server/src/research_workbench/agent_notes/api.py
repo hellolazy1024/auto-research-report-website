@@ -18,6 +18,7 @@ from .hmac_auth import (
     require_json,
 )
 from .memories_api import add_memories_routes
+from .rate_limit import NotesSecurityLimits
 from .service import NotesService, note_version, query_integer, query_parameters
 from .validation import (
     MAX_BATCH_BYTES,
@@ -85,15 +86,21 @@ def build_agent_notes_router(
     clock=time,
 ) -> APIRouter:
     router = APIRouter(route_class=NotesRoute)
+    limits = getattr(auth_config, "notes_security_limits", None)
+    if limits is None:
+        limits = NotesSecurityLimits.from_env()
     service = NotesService(
         member_dependency=member_dependency,
         control_store=control_store,
         kb_store=kb_store,
         research_store=research_store,
         auth_config=auth_config,
+        limits=limits,
         clock=clock,
     )
-    hmac_auth = HMACAuthenticator(control_store, integration_secret_resolver, clock=clock)
+    hmac_auth = HMACAuthenticator(
+        control_store, integration_secret_resolver, clock=clock, limits=limits
+    )
 
     async def prepare(request, allowed=(), maximum=MAX_EVENT_BYTES):
         raw = await read_bounded_body(request, maximum)
@@ -252,4 +259,6 @@ def build_agent_notes_router(
             methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             include_in_schema=False,
         )
+    router.service = service
+    router.hmac_auth = hmac_auth
     return router

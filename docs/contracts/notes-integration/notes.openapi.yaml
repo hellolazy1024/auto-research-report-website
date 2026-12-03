@@ -24,7 +24,7 @@
         "tags": [
           "Integration"
         ],
-        "description": "Maximum raw batch: 1 MiB (1048576 bytes); maximum UTF-8 JSON serialized event: 128 KiB (131072 bytes); 1..100 events; exactly one identity/owner per batch. Identity must have an explicit integration binding. All events are validated before note mutations. Viewer owners can delete but cannot upsert. Integration sourceApp and project ownership are enforced. Missing/cross-owner reports reject the entire batch with 404. Deleted/archived source failures and version conflicts are per-item results within HTTP 200. Lower versions are ignored; equal versions require identical semantic content and operation; higher versions replace the note. Deletes write tombstones even for unknown notes. Archived reports accept only empty highlightText with non-empty noteMarkdown. A same-key/same-raw-body retry returns the original response; different raw bytes conflict. Retry with a fresh timestamp and nonce.",
+        "description": "Maximum raw batch: 1 MiB (1048576 bytes); maximum UTF-8 JSON serialized event: 128 KiB (131072 bytes); 1..100 events; exactly one identity/owner per batch. Identity must have an explicit integration binding. All events are validated before note mutations. Viewer owners can delete but cannot upsert. Integration sourceApp and project ownership are enforced. Missing/cross-owner reports reject the entire batch with 404. Deleted/archived source failures and version conflicts are per-item results within HTTP 200. Lower versions are ignored; equal versions require identical semantic content and operation; higher versions replace active notes only. Deletes write permanent tombstones even for unknown notes. A higher-version upsert of a deleted note returns HTTP 200 with per-item status=source_deleted and errorCode=source_deleted; the tombstone and export checkpoint remain unchanged. A new note requires a new externalNoteId. Archived reports accept only empty highlightText with non-empty noteMarkdown. A same-key/same-raw-body retry returns the original response; different raw bytes conflict. Retry with a fresh timestamp and nonce. Report targets are normalized before persistence and semantic hashing for BOTH upserts and batch delete tombstones: sectionId, plain anchor and wb-sel:v1 ptr accept only known report schema path segments plus numeric indexes (including methodology/inclusionCriteria/0 and methodology/exclusionCriteria/0), or numeric structural IDs such as sec-12, section-4, p-2 and blk-34 (plain locations only). Bare schema fields map to root pointers; section-one, paragraph-one, methods and retrieval-evaluation map to /sections/0, /sections/0/paragraphs/0 and /methodology. A leading # is removed from plain locations. Arbitrary words, prose, whitespace, CJK text and content-derived dictionary keys fail closed to a verified section or /. wb-sel:v1 retains only ptr and safe integer offsets 0 <= s < e; pre, suf and all other context parameters are discarded. Equal-version events differing only in discarded context are duplicate; changed retained locations, offsets or bodies conflict. Raw-byte idempotency remains unchanged, so different discarded context under the same key still conflicts. Tombstones remain permanent and exports contain no optional target or body. A newer upsert cannot retarget an identity with report provenance to a daily/external target: version_conflict (PUT 409; batch per-item HTTP 200). Ownership and lifecycle checks cover a monotonic, content-free set of all incoming and retained report provenance IDs, including after updates and tombstones. Permanent deletion barriers still return source_deleted.",
         "security": [
           {
             "IntegrationId": [],
@@ -67,8 +67,8 @@
                         "target": {
                           "reportId": "dddddddd-dddd-4ddd-8ddd-111111111111",
                           "reportVersion": "rep-v1",
-                          "sectionId": "methods",
-                          "anchor": "retrieval-evaluation"
+                          "sectionId": "/methodology",
+                          "anchor": "/methodology"
                         },
                         "highlightText": "Evaluate retrieval quality before generation.",
                         "noteMarkdown": "Compare this method with our baseline. 研究笔记。",
@@ -402,8 +402,8 @@
                       "target": {
                         "reportId": "dddddddd-dddd-4ddd-8ddd-111111111111",
                         "reportVersion": "rep-v1",
-                        "sectionId": "methods",
-                        "anchor": "retrieval-evaluation"
+                        "sectionId": "/methodology",
+                        "anchor": "/methodology"
                       },
                       "highlightText": "Evaluate retrieval quality before generation.",
                       "noteMarkdown": "Compare this method with our baseline. 研究笔记。",
@@ -555,8 +555,8 @@
                   "target": {
                     "reportId": "dddddddd-dddd-4ddd-8ddd-111111111111",
                     "reportVersion": "rep-v1",
-                    "sectionId": "methods",
-                    "anchor": "retrieval-evaluation"
+                    "sectionId": "/methodology",
+                    "anchor": "/methodology"
                   },
                   "highlightText": "Evaluate retrieval quality before generation.",
                   "noteMarkdown": "Compare this method with our baseline. 研究笔记。",
@@ -660,7 +660,7 @@
         "tags": [
           "Private notes"
         ],
-        "description": "Requires PAT scope notes:write OR active WorkbenchSession + X-CSRF-Token + exact allowed Origin. Viewer role cannot upsert, even with notes:write. Idempotency-Key is required. Body externalNoteId/sourceApp must match path/query. Maximum raw body is 128 KiB. Validate the complete event and project/report ownership, then return stale/duplicate/conflict outcomes before applying source lifecycle checks to actual new upserts. Archived sources require highlightText=\"\" and non-empty noteMarkdown. A higher version may replace a note tombstone, but cannot resurrect a permanently deleted report. Referencing a permanently deleted report latches permanentlyBlockedSource on the note key, even if the upsert fails; subsequent deletes cannot clear it or retarget it away. Every newer upsert remains 410 source_deleted.",
+        "description": "Requires PAT scope notes:write OR active WorkbenchSession + X-CSRF-Token + exact allowed Origin. Viewer role cannot upsert, even with notes:write. Idempotency-Key is required. Body externalNoteId/sourceApp must match path/query. Maximum raw body is 128 KiB. Validate the complete event and project/report ownership, then return stale/duplicate/conflict outcomes before applying source lifecycle checks to actual new upserts. Archived sources require highlightText=\"\" and non-empty noteMarkdown. A permanently deleted note cannot be restored by a higher version or by changing its target: every newer upsert returns 410 source_deleted. A new note requires a new externalNoteId. Referencing a permanently deleted report latches permanentlyBlockedSource on the note key, even if the upsert fails; subsequent deletes cannot clear it or retarget it away. Every newer upsert remains 410 source_deleted. Report targets are normalized before persistence and semantic hashing for BOTH upserts and batch delete tombstones: sectionId, plain anchor and wb-sel:v1 ptr accept only known report schema path segments plus numeric indexes (including methodology/inclusionCriteria/0 and methodology/exclusionCriteria/0), or numeric structural IDs such as sec-12, section-4, p-2 and blk-34 (plain locations only). Bare schema fields map to root pointers; section-one, paragraph-one, methods and retrieval-evaluation map to /sections/0, /sections/0/paragraphs/0 and /methodology. A leading # is removed from plain locations. Arbitrary words, prose, whitespace, CJK text and content-derived dictionary keys fail closed to a verified section or /. wb-sel:v1 retains only ptr and safe integer offsets 0 <= s < e; pre, suf and all other context parameters are discarded. Equal-version events differing only in discarded context are duplicate; changed retained locations, offsets or bodies conflict. Raw-byte idempotency remains unchanged, so different discarded context under the same key still conflicts. Tombstones remain permanent and exports contain no optional target or body. A newer upsert cannot retarget an identity with report provenance to a daily/external target: version_conflict (PUT 409; batch per-item HTTP 200). Ownership and lifecycle checks cover a monotonic, content-free set of all incoming and retained report provenance IDs, including after updates and tombstones. Permanent deletion barriers still return source_deleted.",
         "security": [
           {
             "UserPAT": []
@@ -712,8 +712,8 @@
                     "target": {
                       "reportId": "dddddddd-dddd-4ddd-8ddd-111111111111",
                       "reportVersion": "rep-v1",
-                      "sectionId": "methods",
-                      "anchor": "retrieval-evaluation"
+                      "sectionId": "/methodology",
+                      "anchor": "/methodology"
                     },
                     "highlightText": "Evaluate retrieval quality before generation.",
                     "noteMarkdown": "Compare this method with our baseline. 研究笔记。",
@@ -1894,7 +1894,8 @@
     },
     "schemas": {
       "PrivateNoteEvent": {
-        "$ref": "./note-event.schema.json"
+        "$ref": "./note-event.schema.json",
+        "description": "Report locations and semantic comparisons use the content-free normalization described on batch POST and item PUT, for both upserts and tombstones. Legacy archived repairs publish once at a fresh export sequence with a recomputed HEAD digest. Mandatory retention at version 9007199254740991 keeps that version for redaction or a mandatory retention/privacy tombstone; it never emits a larger integer. Incremental consumers must apply the fresh checkpoint even at an unchanged ceiling version. Client same-version DELETE of a live note remains 409 version_conflict; DELETE of an existing tombstone is duplicate, and versions above the ceiling remain 422 validation_failed. This retention exception is not simulated by the fixed-lifecycle mock. Independent daily/external targets retain their selectors."
       },
       "Identity": {
         "$ref": "./note-event.schema.json#/$defs/Identity"

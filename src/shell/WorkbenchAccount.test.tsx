@@ -13,7 +13,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const anonymous = () => json({ detail: { code: "authentication_required" } }, 401);
 let fetcher: ReturnType<typeof vi.fn>;
 function Page() { const location = useLocation(); return <><p data-testid="page-location">{location.pathname + location.search}</p><Link to="/reports">前往日报档案</Link></>; }
-function show(path = "/topics/kv-cache", strict = false) {
+function show(path = "/topics/aclgraph", strict = false) {
   const tree = <WorkbenchSessionProvider><SiteLayout days={[]}><Page /></SiteLayout></WorkbenchSessionProvider>;
   return render(<MemoryRouter initialEntries={[path]}>{strict ? <StrictMode>{tree}</StrictMode> : tree}</MemoryRouter>);
 }
@@ -27,7 +27,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("shared same-origin login entry", () => {
-  it.each(["/", "/reports", "/reports/2026-11-28?version=abc&section=chapter-3", "/topics/kv-cache", "/group-mods/mod-1", "/research?study=s1&job=j1&token=discard"])("offers login without restricting the public page at %s", async (path) => {
+  it.each(["/", "/reports", "/reports/2026-11-28?version=abc&section=chapter-3", "/topics/aclgraph", "/group-mods/mod-1", "/research?study=s1&job=j1&token=discard"])("offers login without restricting the public page at %s", async (path) => {
     show(path); const link = await header().findByRole("link", { name: "登录" });
     const href = new URL(link.getAttribute("href")!, "https://workbench.example.org");
     const [pathname, query] = path.split("?");
@@ -42,7 +42,7 @@ describe("shared same-origin login entry", () => {
     await act(async () => { fireEvent(window, new Event("focus")); fireEvent(window, new Event("pageshow")); fireEvent(document, new Event("visibilitychange")); });
     await header().findByLabelText("账号菜单 @controlled-a"); expect(fetcher).toHaveBeenCalledTimes(2);
     expect(header().queryByRole("link", { name: "登录" })).toBeNull();
-    expect(screen.getByTestId("page-location").textContent).toBe("/topics/kv-cache");
+    expect(screen.getByTestId("page-location").textContent).toBe("/topics/aclgraph");
   });
   it.each([false, true])("reuses the account menu for real logout semantics (all=%s)", async (all) => {
     fetcher.mockResolvedValueOnce(json(session)); show("/reports");
@@ -78,7 +78,7 @@ describe("non-research login feedback", () => {
     [503, "github_unavailable", "GitHub 登录暂不可用，请稍后重新登录。"],
   ])("keeps one-use %s/%s visible across anonymous rechecks and navigation", async (status, code, notice) => {
     fetcher.mockResolvedValueOnce(json({ detail: { code, github_login: "controlled-a", message: "raw token=private" } }, Number(status)));
-    show("/topics/kv-cache", true); await screen.findByText(String(notice)); expect(fetcher).toHaveBeenCalledTimes(1);
+    show("/topics/aclgraph", true); await screen.findByText(String(notice)); expect(fetcher).toHaveBeenCalledTimes(1);
     await act(async () => { fireEvent(window, new Event("focus")); }); expect(fetcher).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("link", { name: "前往日报档案" }));
     expect(screen.getByText(String(notice))).toBeTruthy(); expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
@@ -98,7 +98,7 @@ describe("non-research login feedback", () => {
 });
 
 describe("Pages stays outside the private session origin", () => {
-  it.each(["/", "/reports/2026-11-28?version=abc", "/topics/kv-cache", "/group-mods/mod-1", "/research?study=s1&job=j1"])("uses only the configured fixed host from %s", async (path) => {
+  it.each(["/", "/reports/2026-11-28?version=abc", "/topics/aclgraph", "/group-mods/mod-1", "/research?study=s1&job=j1"])("uses only the configured fixed host from %s", async (path) => {
     vi.stubEnv("VITE_WORKBENCH_MODE", ""); vi.stubEnv("VITE_WORKBENCH_ORIGIN", "https://research.example.org"); show(path);
     const link = header().getByRole("link", { name: "登录" }); const href = new URL(link.getAttribute("href")!);
     expect(href.href).toBe("https://research.example.org/#/login");

@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Github, ShieldCheck } from "lucide-react";
 import { Notice } from "./workbench-ui";
-import { useWorkbenchSession } from "./WorkbenchSession";
+import { useWorkbenchSession, type WorkbenchSessionState } from "./WorkbenchSession";
 import { adminLocation, archivesLocation, safeResearchContext, safeNextPath, loginRouteFor, registerRouteFor, githubLoginHref } from "./workbench-navigation";
-import type { Session, WorkbenchApi } from "./workbench-api";
+import { WorkbenchError, type Session, type WorkbenchApi } from "./workbench-api";
 import WorkbenchWorkspace from "./WorkbenchWorkspace";
+import WorkbenchAgentWorkspace from "./WorkbenchAgentWorkspace";
 import WorkbenchAdmin from "./WorkbenchAdmin";
 import WorkbenchArchives from "./WorkbenchArchives";
 import "./workbench.css";
+import "./workbench-agent.css";
 
 export default function ResearchWorkbench() {
   const state = useWorkbenchSession(), location = useLocation(), navigate = useNavigate();
@@ -28,14 +30,34 @@ export default function ResearchWorkbench() {
       {admin && <Link className="wb-button" to="/research">返回我的研究</Link>}
     </>}
   </section>;
+  const isPersonalAgent = session.member.authz_version !== undefined;
   return <div className="workbench">
     {connection && <Notice error>{connection} <button disabled={validating} onClick={() => void checkSession()}>{validating ? "正在检查…" : "重试"}</button></Notice>}
-    <SignedWorkbench key={session.member.user_id} api={api} session={session} available={!connection} research={research} openResearch={openResearch} onArchives={() => navigate(archivesLocation, { state: { researchReturn: rememberResearch() } })} />
+    <SignedWorkbench key={isPersonalAgent ? `${session.member.user_id}:v4:${session.member.authz_version}` : session.member.user_id} api={api} session={session} available={!connection} research={research} openResearch={openResearch} onArchives={() => navigate(archivesLocation, { state: { researchReturn: rememberResearch() } })} onClearMemory={state.onClearMemory} notifyAuthRejected={state.notifyAuthRejected} />
   </div>;
 }
-function SignedWorkbench({ api, session, available, research, openResearch, onArchives }: {
+function SignedWorkbench({ api: sourceApi, session, available, research, openResearch, onArchives, onClearMemory, notifyAuthRejected }: {
   api: WorkbenchApi; session: Session; available: boolean; research: { path: string; scrollY: number }; openResearch: (path: string) => void; onArchives: () => void;
+  onClearMemory?: WorkbenchSessionState["onClearMemory"]; notifyAuthRejected?: WorkbenchSessionState["notifyAuthRejected"];
 }) {
+  const isPersonalAgent = session.member.authz_version !== undefined;
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // Archives/admin stay mounted alongside chat. Their denials must revoke chat
+  // too, including generic 403 responses the legacy SDK does not broadcast.
+  const api = useMemo(() => !isPersonalAgent ? sourceApi : new Proxy(sourceApi, { get(target, key) {
+    const value = Reflect.get(target, key, target);
+    if (typeof value !== "function") return value;
+    return (...args: unknown[]) => {
+      const epoch = target.currentAuthEpoch(), owner = target.getSessionOwner();
+      const result = value.apply(target, args);
+      return result instanceof Promise ? result.catch(error => {
+        if (alive.current && epoch === target.currentAuthEpoch() && owner === target.getSessionOwner()
+          && error instanceof WorkbenchError && ([401, 403].includes(error.status) || error.code === "authz_stale")) notifyAuthRejected?.(error);
+        throw error;
+      }) : result;
+    };
+  } }), [sourceApi, isPersonalAgent, notifyAuthRejected]);
   const location = useLocation(), admin = location.pathname === adminLocation, archives = location.pathname === archivesLocation;
   const [visitedResearch, setVisitedResearch] = useState(!admin && !archives);
   const [deletedReports, setDeletedReports] = useState<ReadonlySet<string>>(new Set());
@@ -57,7 +79,8 @@ function SignedWorkbench({ api, session, available, research, openResearch, onAr
   const search = admin || archives ? context.path.slice(context.path.indexOf("?") < 0 ? context.path.length : context.path.indexOf("?")) : location.search;
   return <>
     {(visitedResearch || (!admin && !archives)) && <div hidden={admin || archives} data-workbench-view="research">
-      <WorkbenchWorkspace ownerId={session.member.user_id} api={api} available={available} researchSearch={search} onNavigate={openResearch} onArchives={onArchives} deletedReports={deletedReports} onReportDeleted={id => setDeletedReports(old => new Set([...old, id]))} />
+      {isPersonalAgent ? <WorkbenchAgentWorkspace api={api} session={session} available={available} researchSearch={search} onNavigate={openResearch} onArchives={onArchives} deletedReports={deletedReports} onReportDeleted={id => setDeletedReports(old => new Set([...old, id]))} onClearMemory={onClearMemory} notifyAuthRejected={notifyAuthRejected} />
+        : <WorkbenchWorkspace ownerId={session.member.user_id} api={api} available={available} researchSearch={search} onNavigate={openResearch} onArchives={onArchives} deletedReports={deletedReports} onReportDeleted={id => setDeletedReports(old => new Set([...old, id]))} />}
     </div>}
     {archives && <header className="wb-top wb-admin-heading"><div><span className="wb-eyebrow">个人研究工作台</span><h1>已归档报告</h1></div><Link className="wb-button" to={context.path} state={{ researchRestore: context }}>返回我的研究</Link></header>}
     {(visitedArchives || archives) && <div hidden={!archives} data-workbench-view="archives"><WorkbenchArchives api={api} available={available && archives} onDeleteConfirmed={id => setDeletedReports(old => new Set([...old, id]))} /></div>}

@@ -22,7 +22,7 @@ class AcademicImportTests(unittest.TestCase):
         (self.source / "figures").mkdir()
         self.output = self.root / "staging"
         self.index = self.root / "topics.json"
-        self.original = {"schemaVersion": 2, "topics": [{"id": "aclgraph", "title": "old", "report": {"version": "old"}}, {"id": "kv-cache", "entries": ["untouched"]}, {"id": "speculative-decoding", "entries": ["untouched"]}]}
+        self.original = {"schemaVersion": 2, "topics": [{"id": "aclgraph", "title": "old", "report": {"version": "old"}}, {"id": "example-topic", "entries": ["untouched"]}, {"id": "speculative-decoding", "entries": ["untouched"]}]}
         self.index.write_text(json.dumps(self.original), encoding="utf-8")
         (self.source / "paper.md").write_text('---\ntitle: "论文"\nsubtitle: "Paper"\n---\n\n## 摘要 {.unnumbered}\n\n真正论文摘要。\n\n**关键词：** 图；推理\n\n# 正文\n![原创图](figures/diagram.svg)\n', encoding="utf-8")
         (self.source / "paper.tex").write_text('\\documentclass{article}\n\\includegraphics{figures/diagram.pdf}\n', encoding="utf-8")

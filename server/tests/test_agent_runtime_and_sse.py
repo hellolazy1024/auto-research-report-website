@@ -3334,7 +3334,18 @@ def test_report_linked_memory_identity_privacy_and_mid_generation_revocation(
                 "SELECT source_refs_json FROM agent_turn_events WHERE turn_id=? AND event_type='tool.result'",
                 (state.turn_id,),
             ).fetchone()
-            assert key in json.loads(event[0])
+            if revoke == "undo":
+                # Public checkout replays durable erasure before exposing events.
+                assert json.loads(event[0]) == []
+                assert (
+                    db.execute(
+                        "SELECT payload_json FROM agent_turn_events WHERE turn_id=? AND event_type='tool.result'",
+                        (state.turn_id,),
+                    ).fetchone()[0]
+                    == "{}"
+                )
+            else:
+                assert key in json.loads(event[0])
         with pytest.raises(AgentRuntimeError, match="stream_resume_unavailable"):
             runtime.journal.validate_replay(OWNER, state.turn_id)
         await runtime.aclose()

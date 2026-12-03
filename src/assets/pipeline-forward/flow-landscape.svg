@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
+<title id="title">一次前向中的数据流与流水位置</title><desc id="desc">两个独立微批 A/B 从主机准备，经 H2D、S1、P2P、S2、D2H 到主机读取。主机与设备协同覆盖输入与回收，跨设备阶段流水衔接 S1、P2P、S2，设备内算子间流水展开 S1 的 C1、K、C2。</desc>
+<defs>
+ <marker id="data-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4.5 L0 9 Z" fill="#94e2bc"/></marker>
+ <marker id="time-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8" fill="none" stroke="#91aa9d" stroke-width="1.3"/></marker>
+ <pattern id="batch-b" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="#4267c5"/><path d="M-2 2 L2 -2 M0 9 L9 0 M7 11 L11 7" stroke="#e9f2ff" stroke-width="1.8" opacity=".28"/></pattern>
+</defs>
+<style>
+ text { font-family: "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC", sans-serif; fill: #e7fff4; }
+ .muted { fill: #b7d2c5; } .warn { fill: #f5ca88; }
+ .zoom { stroke-dasharray: 6 5; }
+</style><rect width="1200" height="520" rx="18" fill="#103e34"/>
+<text x="36" y="38" font-size="17" font-weight="400" text-anchor="start" class="muted">流水线重排 · 执行总览</text>
+<text x="1164" y="38" font-size="18" font-weight="500" text-anchor="end" class="">目标：减少执行衔接中的等待</text>
+<text x="36" y="82" font-size="32" font-weight="500" text-anchor="start" class="">一次前向中的流水协同</text>
+<text x="36" y="114" font-size="18" font-weight="400" text-anchor="start" class="muted">A/B 是两个已选、独立的微批；沿数据去向看执行如何交叠。</text>
+<rect x="20" y="140" width="1160" height="370" rx="12" fill="#194b3e" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="42" y="173" font-size="21" font-weight="500" text-anchor="start" class="">主机与设备协同流水</text>
+<text x="1158" y="173" font-size="17" font-weight="400" text-anchor="end" class="muted">准备与提交配合设备计算，完成后回收</text>
+<rect x="285" y="195" width="675" height="238" rx="12" fill="#123f35" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="303" y="225" font-size="20" font-weight="500" text-anchor="start" class="">跨设备阶段流水</text>
+<text x="303" y="251" font-size="17" font-weight="400" text-anchor="start" class="muted">不同设备组接力；本批激活交接后，S2 才能接手</text>
+<rect x="301" y="269" width="365" height="150" rx="12" fill="#194b3e" stroke="#94e2bc" stroke-width="1.3" class="zoom"/>
+<text x="317" y="295" font-size="19" font-weight="500" text-anchor="start" class="">设备组 S1</text>
+<text x="317" y="322" font-size="18" font-weight="500" text-anchor="start" class="">设备内算子间流水</text>
+<rect x="316" y="344" width="91" height="52" rx="12" fill="#123f35" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="361.5" y="366" font-size="18" font-weight="500" text-anchor="middle" class="">C1</text>
+<text x="361.5" y="387" font-size="15.5" font-weight="400" text-anchor="middle" class="muted">产生数据</text>
+<rect x="437" y="344" width="91" height="52" rx="12" fill="#123f35" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="482.5" y="366" font-size="18" font-weight="500" text-anchor="middle" class="">K</text>
+<text x="482.5" y="387" font-size="15.5" font-weight="400" text-anchor="middle" class="muted">组内通信</text>
+<rect x="558" y="344" width="91" height="52" rx="12" fill="#123f35" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="603.5" y="366" font-size="18" font-weight="500" text-anchor="middle" class="">C2</text>
+<text x="603.5" y="387" font-size="15.5" font-weight="400" text-anchor="middle" class="muted">消费结果</text>
+<path d="M409 369 H431" fill="none" stroke="#94e2bc" stroke-width="2" marker-end="url(#data-arrow)"/>
+<path d="M530 369 H552" fill="none" stroke="#94e2bc" stroke-width="2" marker-end="url(#data-arrow)"/>
+<rect x="44" y="306" width="170" height="100" rx="12" fill="#123f35" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="129" y="334" font-size="21" font-weight="500" text-anchor="middle" class="">主机入口</text>
+<text x="129" y="359" font-size="17" font-weight="400" text-anchor="middle" class="muted">已知输入与元数据</text>
+<rect x="84" y="368" width="34" height="34" rx="6" fill="#147d6b"/>
+<text x="101.0" y="391" font-size="17" font-weight="500" text-anchor="middle" class="" style="fill:#e7fff4">A</text>
+<rect x="140" y="368" width="34" height="34" rx="6" fill="url(#batch-b)"/>
+<text x="157.0" y="391" font-size="17" font-weight="500" text-anchor="middle" class="" style="fill:#e7fff4">B</text>
+<path d="M220 369 H309" fill="none" stroke="#94e2bc" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text x="256" y="343" font-size="17" font-weight="500" text-anchor="middle" class="">H2D</text>
+<text x="256" y="397" font-size="15.5" font-weight="400" text-anchor="middle" class="muted">输入就绪</text>
+<path d="M650 369 H773" fill="none" stroke="#94e2bc" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text x="721" y="343" font-size="18" font-weight="500" text-anchor="middle" class="">P2P</text>
+<text x="721" y="397" font-size="16" font-weight="400" text-anchor="middle" class="muted">激活交接</text>
+<rect x="780" y="326" width="164" height="80" rx="12" fill="#194b3e" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="862" y="355" font-size="21" font-weight="500" text-anchor="middle" class="">设备组 S2</text>
+<text x="862" y="384" font-size="17" font-weight="400" text-anchor="middle" class="muted">接收后继续计算</text>
+<path d="M950 369 H1024" fill="none" stroke="#94e2bc" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text x="988" y="343" font-size="17" font-weight="500" text-anchor="middle" class="">D2H</text>
+<text x="988" y="397" font-size="15.5" font-weight="400" text-anchor="middle" class="muted">完成可读</text>
+<rect x="1030" y="306" width="140" height="100" rx="12" fill="#123f35" stroke="#5f8f7b" stroke-width="1.3"/>
+<text x="1100" y="339" font-size="21" font-weight="500" text-anchor="middle" class="">主机读取</text>
+<text x="1100" y="368" font-size="17" font-weight="400" text-anchor="middle" class="muted">A/B 本轮结果</text>
+<text x="1100" y="391" font-size="16" font-weight="400" text-anchor="middle" class="muted">确认传回完成</text>
+<text x="42" y="460" font-size="17" font-weight="400" text-anchor="start" class="muted">本例输入或索引在主机，结果需回到主机：H2D 为主机到设备，D2H 为设备到主机。</text>
+<text x="42" y="489" font-size="17" font-weight="400" text-anchor="start" class="muted">每批都沿同一条链推进。K 是 S1 组内集合通信；P2P 直接把阶段激活交给 S2。</text>
+</svg>

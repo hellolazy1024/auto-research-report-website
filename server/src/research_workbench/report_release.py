@@ -508,10 +508,17 @@ class SafeDirectory:
         if _fd is not None:
             return
         if os.name == "posix":
-            fd = os.open(self.path.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            ancestor_flags = (
+                getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+            leaf_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            fd = os.open(
+                self.path.anchor, ancestor_flags if len(self.path.parts) > 1 else leaf_flags
+            )
             try:
-                for part in self.path.parts[1:]:
-                    next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                for index, part in enumerate(self.path.parts[1:]):
+                    flags = leaf_flags if index == len(self.path.parts) - 2 else ancestor_flags
+                    next_fd = os.open(part, flags, dir_fd=fd)
                     os.close(fd)
                     fd = next_fd
                 self.fd = fd
@@ -538,7 +545,13 @@ class SafeDirectory:
         fd = os.dup(self.fd)
         try:
             for part in parts[:-1]:
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                flags = (
+                    getattr(os, "O_PATH", os.O_RDONLY)
+                    | os.O_DIRECTORY
+                    | os.O_NOFOLLOW
+                    | os.O_CLOEXEC
+                )
+                next_fd = os.open(part, flags, dir_fd=fd)
                 os.close(fd)
                 fd = next_fd
             return fd, parts[-1]
@@ -552,7 +565,9 @@ class SafeDirectory:
             return SafeDirectory(self.path / name)
         parent, leaf = self._parent(name)
         try:
-            fd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            fd = os.open(
+                leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent
+            )
         finally:
             os.close(parent)
         return SafeDirectory(self.path / name, _fd=fd)
@@ -562,7 +577,9 @@ class SafeDirectory:
         if self.fd is not None:
             parent, leaf = self._parent(name)
             try:
-                fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                fd = os.open(
+                    leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent
+                )
             finally:
                 os.close(parent)
         else:

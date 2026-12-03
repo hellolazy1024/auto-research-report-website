@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import stat
+import sys
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -189,12 +190,100 @@ def inventory(manifest_path):
     return {"operation": "inventory", "dryRun": True, "entries": result}
 
 
+def _add_v4_commands(commands):
+    """V4 has its own parser boundary; legacy argparse behavior stays unchanged."""
+    for name in ("migrate-v4", "backup-v4", "restore-v4", "verify-v4"):
+        command = commands.add_parser(name, add_help=False, allow_abbrev=False)
+        if name == "restore-v4":
+            command.add_argument("--backup-dir", type=Path, required=True)
+            command.add_argument("--target-dir", type=Path, required=True)
+            command.add_argument("--manifest-sha256", required=True)
+            command.add_argument(
+                "--preserve-revocations-from", type=Path, action="append", default=[]
+            )
+            command.add_argument("--current-data-dir", type=Path)
+        else:
+            command.add_argument("--data-dir", type=Path, required=True)
+            command.add_argument("--artifact-root", type=Path)
+        command.add_argument("--revocation-dir", type=Path, required=name == "restore-v4")
+        if name == "migrate-v4":
+            command.add_argument("--seed-default-quotas", action="store_true")
+            command.add_argument("--quota-defaults", type=Path)
+        elif name == "backup-v4":
+            command.add_argument("--output-dir", type=Path, required=True)
+            command.add_argument("--source-commit", required=True)
+        elif name == "verify-v4":
+            command.add_argument("--replay", action="store_true")
+        mode = command.add_mutually_exclusive_group()
+        mode.add_argument("--dry-run", action="store_true")
+        mode.add_argument("--execute", action="store_true")
+
+
+def _run_v4(argv):
+    from .agent_storage import recovery as ops
+
+    class V4Parser(argparse.ArgumentParser):
+        def error(self, message):
+            raise ops.OperationError("invalid_arguments", 2)
+
+    operation = argv[0]
+    dry_run = "--execute" not in argv
+    status = 0
+    try:
+        parser = V4Parser(add_help=False, allow_abbrev=False)
+        _add_v4_commands(parser.add_subparsers(dest="operation", required=True))
+        args = parser.parse_args(argv)
+        options = vars(args).copy()
+        options.pop("operation")
+        options.pop("execute")
+        options["dry_run"] = dry_run
+        if operation == "migrate-v4":
+            from .migration import migrate_v4
+
+            defaults_path = options.pop("quota_defaults")
+            if defaults_path is not None:
+                if not args.seed_default_quotas:
+                    raise ops.OperationError("invalid_defaults", 2)
+                try:
+                    options["defaults"] = ops.strict_json(
+                        ops.read_bytes(defaults_path, limit=4096, private=False)
+                    )
+                except (OSError, ValueError):
+                    raise ops.OperationError("invalid_defaults", 2) from None
+            result = migrate_v4(**options)
+        elif operation == "backup-v4":
+            from .archive_backup import backup_v4
+
+            result = backup_v4(**options)
+        elif operation == "restore-v4":
+            from .restore import restore_v4
+
+            result = restore_v4(**options)
+        else:
+            result = ops.verify_v4(**options)
+        if not result["ok"] or (
+            operation == "restore-v4" and not dry_run and not result["recovery_ready"]
+        ):
+            raise ops.OperationError("recovery_pending", 7)
+        encoded = ops.canonical_json(result)
+    except Exception as exc:
+        error = ops.operation_error(exc)
+        status = error.exit_code
+        encoded = ops.canonical_json(ops.receipt(operation, dry_run=dry_run, error=error))
+    # One write boundary, no argparse diagnostics or potentially private exception text.
+    print(encoded.decode("utf-8"), end="")
+    return status
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] in {"migrate-v4", "backup-v4", "restore-v4", "verify-v4"}:
+        raise SystemExit(_run_v4(sys.argv[1:]))
     from .auth.local_admin import add_commands, run_command
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     add_commands(commands)
+    _add_v4_commands(commands)
     listing = commands.add_parser("inventory")
     listing.add_argument("--manifest", type=Path, required=True)
     for name, role in (("backup", "workbench"), ("archive-legacy", "legacy-anonymous")):

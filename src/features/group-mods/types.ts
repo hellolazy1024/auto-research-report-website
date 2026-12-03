@@ -40,6 +40,6 @@ export type Bundle={schemaVersion:1;ruleVersion:string;payloadSha256:string;payl
  changes:Change[];audit:{id:string;name:string;decision:Decision;reason:string;kind:string|null;lifecycle:string|null}[];
  stages:Record<string,string>;scopeNotice:string;
 }};
-export type Snapshot={snapshotId:string;previousSnapshotId:string|null;bundlePath:string|null;bundleSha256:string|null;asOf:string;isBaseline:boolean;withdrawn?:boolean;counts:{mods:number;supportedMods:number;relations:number;questions:number;reviewNeeded:number}};
+export type Snapshot={snapshotId:string;previousSnapshotId:string|null;bundlePath:string|null;bundleSha256:string|null;asOf:string;isBaseline:boolean;withdrawn?:boolean;aliases?:string[];counts:{mods:number;supportedMods:number;relations:number;questions:number;reviewNeeded:number}};
 export type ModSearch={componentId:string;displayName:string;aliases:string[];problemSummary:string;maintainerNames:string[];stageIds:string[];relatedWorks?:string[];topicIds?:string[];eligibilityLabel:string};
 export type GroupIndex={schemaVersion:1;currentSnapshotId:string;snapshots:Snapshot[];modSearchIndex:ModSearch[]};

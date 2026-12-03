@@ -86,7 +86,7 @@ describe("badges and safe analysis helpers", () => {
       portable_framework: { label: "框架通用·可迁移", tone: "blue" }, cuda_specific_needs_port: { label: "CUDA 绑定·需移植", tone: "orange" },
       unverified: { label: "待验证", tone: "gray" },
     });
-    expect(READ_DEPTH_BADGES).toEqual({ fulltext: { label: "全文精读", tone: "green" }, abstract_only: { label: "基于摘要", tone: "gray" } });
+    expect(READ_DEPTH_BADGES).toEqual({ fulltext: { label: "全文精读", tone: "green" }, sections: { label: "正文重点核读", tone: "blue" }, abstract_only: { label: "基于摘要", tone: "gray" } });
   });
 
   it.each<[AclGraphVenueTier, string, string, string]>([

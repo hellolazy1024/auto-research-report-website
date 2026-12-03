@@ -8,7 +8,7 @@ const immutablePaths = [
   `word-reports/2026-11-28/${hash}/report.json`,
   `word-reports/2024-02-29/${hash}/assets/Figure_1.svg`,
   `word-reports/2000-02-29/${hash}/report.json`,
-  `word-reports/topic-papers/kv-cache/${hash}/papers.json`,
+  `word-reports/topic-papers/example-topic/${hash}/papers.json`,
   `word-reports/topic-reports/0-topic/${hash}/nested/report.json`,
   `group-research/versions/${hash}/bundle.json`,
   `group-research/versions/${hash}/nested/Bundle_1.json`,
@@ -42,13 +42,13 @@ describe("strict immutable path boundaries", () => {
     ...["2026-02-30", "2026-02-29", "1900-02-29", "2026-13-01", "2026-00-01", "2026-11-00", "2026-11-32", "2026-1-28"]
       .map(date => `word-reports/${date}/${hash}/report.json`),
     `word-reports/2026-11-28/${hash}`, `word-reports/2026-11-28/${hash}/`,
-    `word-reports/topic-reports/kv-cache/${hash}`, `group-research/versions/${hash}`,
+    `word-reports/topic-reports/example-topic/${hash}`, `group-research/versions/${hash}`,
     ...[".hidden", "../report.json", "nested/../report.json", "nested/./report.json", "nested//report.json", "report..json", "nested/.secret/report.json", "report.json/", "a b.json", "中文.json"]
       .map(file => `word-reports/2026-11-28/${hash}/${file}`),
     ...["%2e%2e", "%2E", "%2f", "%2F", "%5c", "%5C", "%252e", "%61"]
       .map(segment => `group-research/versions/${hash}/${segment}/bundle.json`),
     ...["Uppercase", "under_score", "-leading", ".hidden"].map(slug => `word-reports/topic-reports/${slug}/${hash}/report.json`),
-    `word-reports/other/kv-cache/${hash}/report.json`, `group-research/latest/${hash}/bundle.json`,
+    `word-reports/other/example-topic/${hash}/report.json`, `group-research/latest/${hash}/bundle.json`,
     report.replaceAll("/", "\\"), report + "?version=1", report + "#chapter", report + "?", report + "#",
     "https://workbench.sage.org.ai/" + report + "?q=1", "https://workbench.sage.org.ai/" + report + "#chapter",
     `https://workbench.sage.org.ai/word-reports/2026-11-28/${hash}/./report.json`,

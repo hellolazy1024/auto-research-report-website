@@ -8,6 +8,14 @@ class MetadataOnlyFormatter(logging.Formatter):
     # Unrecognized third-party messages become a generic event. In particular,
     # httpx request URLs, Uvicorn tracebacks and OAuth callback queries are dropped.
     EVENTS = {
+        "Agent outbox failed (%s)": "agent_outbox_failed",
+        "agent_worker_failed": "agent_worker_failed",
+        "cold_retention_failed": "cold_retention_failed",
+        "notes_pull_failed": "notes_pull_failed",
+        "answer_llm_request": "answer_llm_request",
+        "answer_llm_fallback": "answer_llm_fallback",
+        "systemone_request": "systemone_request",
+        "http_transport_event": "http_transport_event",
         "Workbench request failed (%s)": "request_failed",
         "Workbench maintenance failed (%s)": "maintenance_failed",
         "Research worker stopped (%s)": "worker_stopped",

@@ -1,17 +1,62 @@
 import { validId } from "./workbench-api";
+import type { ReportPanelTab } from "./workbench-agent-contracts";
 export const adminLocation = "/research/admin";
 export const archivesLocation = "/research/archives";
 export const loginLocation = "/login";
 export const registerLocation = "/register";
 export type ResearchContext = { path: string; scrollY: number };
+export type AgentReportTab = ReportPanelTab;
+const agentReportTabs = new Set<string>(["original", "outline", "notes"]);
+
+/** Accept tree_builder's kb:<digest> IDs, section anchors and bounded JSON Pointers. */
+export function validSectionParam(value: string): boolean {
+  return value.length >= 1 && value.length <= 128 && !/[^A-Za-z0-9._:/~-]/.test(value) && !value.includes("..");
+}
+
 export function researchPath(search = "") {
   const params = new URLSearchParams(search), studies = params.getAll("study"), conversations = params.getAll("conversation"), jobs = params.getAll("job");
-  const overview = params.getAll("view").length === 1 && params.get("view") === "reports";
-  if (studies.length > 1 || conversations.length > 1 || jobs.length > 1 || (studies.length > 0 && conversations.length > 0) ||
-    [...studies, ...conversations, ...jobs].some(id => !validId(id)) || (jobs.length && !studies.length && !conversations.length && !overview)) return "/research";
+  const projects = params.getAll("project"), sessions = params.getAll("session"), tabs = params.getAll("tab"), sections = params.getAll("section");
+  const views = params.getAll("view"), overview = views.length === 1 && views[0] === "reports";
+  if ([studies, conversations, jobs, projects, sessions, tabs, sections, views].some(values => values.length > 1)
+    || (studies.length > 0 && conversations.length > 0)
+    || ((studies.length > 0 || conversations.length > 0) && (projects.length > 0 || sessions.length > 0))
+    || [...studies, ...conversations, ...jobs, ...projects, ...sessions].some(id => !validId(id))
+    || views.some(view => view !== "reports") || tabs.some(tab => !agentReportTabs.has(tab)) || sections.some(section => !validSectionParam(section))
+    || (jobs.length > 0 && !studies.length && !conversations.length && !projects.length && !sessions.length && !overview)
+    || ((tabs.length > 0 || sections.length > 0) && !jobs.length)) return "/research";
   const next = new URLSearchParams();
-  if (studies[0]) next.set("study", studies[0]); if (conversations[0]) next.set("conversation", conversations[0]); if (jobs[0]) next.set("job", jobs[0]); if (overview) next.set("view", "reports");
+  if (studies[0]) next.set("study", studies[0]);
+  if (conversations[0]) next.set("conversation", conversations[0]);
+  if (projects[0]) next.set("project", projects[0]);
+  if (sessions[0]) next.set("session", sessions[0]);
+  if (jobs[0]) next.set("job", jobs[0]);
+  if (tabs[0]) next.set("tab", tabs[0]);
+  if (sections[0]) next.set("section", sections[0]);
+  if (overview) next.set("view", "reports");
   return "/research" + (next.size ? "?" + next : "");
+}
+
+/** Share the return-path allowlist; invalid or conflicting coordinates yield defaults. */
+export function parseAgentResearchParams(search: string): {
+  projectId?: string; sessionId?: string; jobId?: string; tab: AgentReportTab; section?: string; overview: boolean;
+  legacyStudyId?: string; legacyConversationId?: string; invalid: boolean;
+} {
+  const path = researchPath(search);
+  const params = new URLSearchParams(path.split("?")[1]);
+  const input = new URLSearchParams(search);
+  const invalid = [...input].some(([key, value]) => params.getAll(key).length !== 1 || params.get(key) !== value)
+    || (search.replace(/^\?/, "").length > 0 && !params.size);
+  return {
+    invalid,
+    legacyStudyId: params.get("study") || undefined,
+    legacyConversationId: params.get("conversation") || undefined,
+    projectId: params.get("project") || undefined,
+    sessionId: params.get("session") || undefined,
+    jobId: params.get("job") || undefined,
+    tab: (params.get("tab") || "original") as AgentReportTab,
+    section: params.get("section") || undefined,
+    overview: params.get("view") === "reports",
+  };
 }
 export function safeResearchContext(value: unknown): ResearchContext | undefined {
   if (!value || typeof value !== "object") return;

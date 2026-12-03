@@ -170,8 +170,22 @@ class CatalogStoreMixin:
         else:
             _enqueue_source_deleted_outbox(conn, fact["ownerUserId"], identity, self.clock())
 
-    def _revoked(self, conn, report_id, study_id):
+    @staticmethod
+    def _permanent_report_denial(conn, report_id):
+        from ..agent_storage.revocation_log import control_denial_key
+
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='wb_runtime_meta'").fetchone():
+            return False
         return (
+            conn.execute(
+                "SELECT 1 FROM wb_runtime_meta WHERE key=?",
+                (control_denial_key("report", report_id),),
+            ).fetchone()
+            is not None
+        )
+
+    def _revoked(self, conn, report_id, study_id):
+        return self._permanent_report_denial(conn, report_id) or (
             conn.execute(
                 """SELECT 1 FROM wb_research_tombstones WHERE
             (kind='study' AND object_id=?) OR (kind IN ('job','report') AND object_id=?) LIMIT 1""",
@@ -181,7 +195,7 @@ class CatalogStoreMixin:
         )
 
     def _record_deleted(self, conn, job_id, study_id):
-        return (
+        return self._permanent_report_denial(conn, job_id) or (
             conn.execute(
                 "SELECT 1 FROM wb_research_tombstones WHERE (kind='study' AND object_id=?) OR (kind='job' AND object_id=?) OR (kind='report' AND object_id=? AND reason='deleted') LIMIT 1",
                 (study_id, job_id, job_id),

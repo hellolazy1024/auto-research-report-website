@@ -216,7 +216,7 @@ describe("frozen ACLGraph contract", () => {
   });
   it("preserves engineering fallback filters and the specialized topic routes", () => {
     for (const id of ["engineering-fixture"]) {
-      const topic = { ...actualIndex.topics.find((item) => item.id === "kv-cache"), id } as unknown as Topic;
+      const topic = { ...actualIndex.topics.find((item) => item.id === "distributed-inference-control-plane"), id } as unknown as Topic;
       expect(topic.report).toBeUndefined();
       const html = renderTopic(`/topics/${id}`, topic);
       expect(html).toContain("专题收录 PR");

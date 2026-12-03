@@ -7,6 +7,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .agent_storage.recovery import OperationReceipt, operation_boundary
 from .archive_contract import ONLINE_REPORT_DAYS, require_archive_schema
 from .operations import (
     explicit_path,
@@ -219,8 +220,9 @@ def stage_restore(
         return plan
     from time import time
 
-    from .auth import AuthStore
-    from .research import ResearchConfig, ResearchStore
+    from .auth.store import _RecoveryAuthStore as AuthStore
+    from .research import ResearchConfig
+    from .research.storage import _RecoveryResearchStore as ResearchStore
 
     clock = clock or time
     os.umask(0o077)
@@ -387,3 +389,369 @@ def stat_mode(path):
     import stat
 
     return stat.S_IMODE(path.stat().st_mode)
+
+
+@operation_boundary
+def restore_v4(
+    backup_dir,
+    target_dir,
+    *,
+    manifest_sha256,
+    revocation_dir,
+    preserve_revocations_from=(),
+    current_data_dir=None,
+    dry_run=True,
+) -> OperationReceipt:
+    """Restore under a durable pending marker; preserve authority even on failure.
+
+    The pending marker belongs to the final target, while replay and readiness
+    checks operate on a separate candidate. Thus recovery_ready can certify the
+    candidate before the marker that blocks the final target is removed.
+    """
+    import shutil
+    import tempfile
+    from contextlib import ExitStack
+    from time import time
+
+    from .agent_storage import recovery as ops
+    from .agent_storage import revocation_log as revocations
+
+    backup = ops.safe_path(backup_dir)
+    manifest = ops.validate_manifest(backup, manifest_sha256)
+    target = ops.safe_path(target_dir)
+    authority = ops.safe_path(revocation_dir)
+    if (
+        target.is_relative_to(backup)
+        or backup.is_relative_to(target)
+        or authority.is_relative_to(backup)
+        or backup.is_relative_to(authority)
+    ):
+        raise ops.OperationError("unsafe_path", 3)
+    if authority == target or any(
+        authority.is_relative_to(target / name) for name in ("private-agents", "report-artifacts")
+    ):
+        raise ops.OperationError("unsafe_path", 3)
+    current = ops.safe_path(current_data_dir) if current_data_dir is not None else None
+    if current is not None and (target.is_relative_to(current) or current.is_relative_to(target)):
+        raise ops.OperationError("unsafe_path", 3)
+
+    def target_preflight():
+        if not target.exists():
+            return
+        for path in ops.tree_files(target):
+            relative = path.relative_to(target)
+            if path.name.endswith(ops.SIDECARS):
+                raise ops.OperationError("sqlite_sidecar", 3)
+            if path.name.endswith((".sqlite3", ".sqlite", ".db")):
+                raise ops.OperationError("target_conflict", 3)
+            allowed = (
+                path.is_relative_to(authority)
+                or relative.parts[0] == "revocations"
+                or str(relative) in {"recovery-layout.json", ".instance.lock", ".storage-v4.lock"}
+            )
+            if not allowed:
+                raise ops.OperationError(
+                    "recovery_pending"
+                    if path.name == "restore-pending.json"
+                    else "target_conflict",
+                    7 if path.name == "restore-pending.json" else 3,
+                )
+
+    target_preflight()
+    with ExitStack() as stack:
+        original = stack.enter_context(ops.bundle_candidate(backup, manifest))
+        current_copy = None
+        roots = [ops.safe_path(path) for path in preserve_revocations_from]
+        if authority.exists():
+            roots.append(authority)
+        if (target / "revocations").exists() and target / "revocations" != authority:
+            roots.append(target / "revocations")
+        if (target / "recovery-layout.json").exists():
+            roots.append(ops.resolve_layout(target)["revocation_dir"])
+        if current is not None:
+            stack.enter_context(ops.offline_fence(current))
+            current_layout = ops.resolve_layout(current)
+            if current_layout["deployment_id"] != manifest["deployment_id"]:
+                raise ops.OperationError("deployment_mismatch", 3)
+            roots.append(current_layout["revocation_dir"])
+            with ops.publication_fences(current, current_layout):
+                current_copy, current_logs, current_artifacts = stack.enter_context(
+                    ops.isolated_snapshot(
+                        current,
+                        check_unchanged=dry_run or authority != current_layout["revocation_dir"],
+                    )
+                )
+            revocations.replay_revocations(
+                current_copy, revocation_dir=current_logs, artifact_root=current_artifacts
+            )
+            ops.verify_candidate(
+                current_copy, revocation_dir=current_logs, artifact_root=current_artifacts
+            )
+            with (
+                ops._open_control(original / "workbench.sqlite3", readonly=True) as old,
+                ops._open_control(current_copy / "workbench.sqlite3", readonly=True) as latest,
+            ):
+                origin_sql = "SELECT value FROM wb_runtime_meta WHERE key='origin'"
+                if old.execute(origin_sql).fetchone() != latest.execute(origin_sql).fetchone():
+                    raise ops.OperationError("deployment_mismatch", 3)
+        # A trusted manifest authenticates the old snapshot, not current denial
+        # state. At least one independent, explicitly retained authority is needed.
+        roots = sorted(set(roots), key=str)
+        if not roots or not any(not root.is_relative_to(backup) for root in roots):
+            raise ops.OperationError("authoritative_facts_missing", 7)
+        base = Path(
+            stack.enter_context(tempfile.TemporaryDirectory(prefix="restore-v4-preflight-"))
+        )
+        frozen_roots = []
+        destination_copy = None
+        for index, root in enumerate(roots):
+            if not root.exists():
+                raise ops.OperationError("authoritative_facts_missing", 7)
+            before = ops.fingerprint(root)
+            frozen = base / f"source-{index}" / "revocations"
+            ops.copy_tree(root, frozen)
+            if before != ops.fingerprint(root):
+                raise ops.OperationError("writer_not_quiescent", 6)
+            layout = ops.resolve_layout(frozen.parent, revocation_dir=frozen)
+            if layout["deployment_id"] != manifest["deployment_id"]:
+                raise ops.OperationError("deployment_mismatch", 3)
+            with revocations._snapshot(layout, all_owners=True, adopt=False):
+                pass
+            for journal in ops.tree_files(frozen):
+                if journal.name.endswith("deletions.jsonl"):
+                    with revocations._legacy_snapshot(journal):
+                        pass
+            frozen_roots.append(frozen)
+            if root == authority:
+                destination_copy = frozen
+        # Validate all cross-source conflicts on a private root before touching
+        # the requested target or adding anything to its durable authority.
+        preview_authority = base / "merged" / "revocations"
+        ops.copy_tree(destination_copy or frozen_roots[0], preview_authority)
+        sources = [*frozen_roots, original / "revocations"]
+        if current_copy is not None:
+            # The isolated current-state replay may have enrolled previously
+            # unimported legacy facts. Those facts are authoritative too.
+            sources.append(current_logs)
+        merged = revocations.merge_revocation_roots(preview_authority, sources)
+        ops.fsync_tree(preview_authority)
+
+        if dry_run:
+            destination = base / "target"
+            with ops.directory(destination, create=True):
+                pass
+            retained = preview_authority
+        else:
+            with ops.directory(target, create=True):
+                pass
+            stack.enter_context(ops.offline_fence(target, has_database=False))
+            target_preflight()
+            if not authority.exists():
+                ops.copy_tree(destination_copy or frozen_roots[0], authority)
+            merged = revocations.merge_revocation_roots(authority, sources)
+            ops.fsync_tree(authority)
+            destination, retained = target, authority
+        ops.write_json(
+            destination / "restore-pending.json",
+            dict(
+                schema_version=1,
+                manifest_sha256=manifest_sha256,
+                deployment_id=manifest["deployment_id"],
+                ready=False,
+            ),
+        )
+
+        # Staging is on the target filesystem so publication consists of renames.
+        stage_parent = base if dry_run else target.parent
+        stage_container = Path(
+            stack.enter_context(
+                tempfile.TemporaryDirectory(prefix=".restore-v4-", dir=stage_parent)
+            )
+        )
+        stage = stage_container / "data"
+        ops.copy_tree(original, stage)
+        # Retain legacy sources independently. The authoritative new log merge
+        # does not replace legacy parent tombstones or their replay semantics.
+        journal_sources = [*sources]
+        if current_copy is not None:
+            journal_sources.append(current_copy)
+        for root in journal_sources:
+            for journal in ops.tree_files(root):
+                if (
+                    not journal.name.endswith("deletions.jsonl")
+                    or journal.name == "private-deletions.jsonl"
+                ):
+                    continue
+                digest = ops.digest_file(journal)
+                name = "retained-" + digest + ".deletions.jsonl"
+                if not (retained / name).exists():
+                    ops.copy_file(journal, retained / name)
+                if not (stage / name).exists():
+                    ops.copy_file(journal, stage / name)
+        shutil.rmtree(stage / "revocations")  # Only our freshly created scratch copy.
+        # Wave 1 discovers the conventional research journal relative to data.
+        # Mirror its retained bytes in staging so the same legacy cursor is
+        # established before publication; the durable authority is never moved.
+        conventional = destination / "revocations" / "research-deletions.jsonl"
+        legacy_source = (
+            conventional if conventional.exists() else retained / "research-deletions.jsonl"
+        )
+        if legacy_source.exists():
+            ops.copy_file(legacy_source, stage / "revocations" / "research-deletions.jsonl")
+        ops.rebind(stage, retained, stage / "report-artifacts", manifest["deployment_id"])
+
+        # Current control state includes membership, credentials, research usage,
+        # all provider calls/reservations, and remote execution identities. Keeping
+        # that entire coherent image also preserves their relational dependencies.
+        floors = {}
+        with ops._open_control(stage / "workbench.sqlite3", readonly=True) as db:
+            floors = dict(db.execute("SELECT user_id,authz_version FROM wb_auth_members"))
+        credential_policy = "disabled_without_current_state"
+        if current_copy is not None:
+            ops.unlink_file(stage / "workbench.sqlite3")
+            ops.online_backup(current_copy / "workbench.sqlite3", stage / "workbench.sqlite3")
+            credential_policy = "reconciled_from_current"
+            for source, relative, kind, _, size, digest in ops.referenced_files(
+                current_copy, current_artifacts
+            ):
+                if kind != "report_artifact":
+                    continue
+                dest = stage / relative
+                if dest.exists():
+                    if ops.digest_file(dest) == digest and dest.stat().st_size == size:
+                        continue
+                    ops.unlink_file(dest)
+                ops.check_reference(source, size, digest)
+                ops.copy_file(source, dest)
+            # Preserve newer private owners absent from the snapshot as well.
+            for owner in ops.owners(current_copy):
+                dest = stage / "private-agents" / owner
+                if not (dest / "agent_kb.sqlite3").exists():
+                    retained_journal = stage_container / (owner + ".legacy.jsonl")
+                    if (dest / "private-deletions.jsonl").exists():
+                        ops.copy_file(dest / "private-deletions.jsonl", retained_journal)
+                    if dest.exists():
+                        shutil.rmtree(dest)
+                    ops.copy_tree(current_copy / "private-agents" / owner, dest)
+                    if retained_journal.exists():
+                        combined = dest / "private-deletions.jsonl"
+                        if not combined.exists():
+                            ops.copy_file(retained_journal, combined)
+                        elif ops.digest_file(retained_journal) != ops.digest_file(combined):
+                            ops.append_file(retained_journal, combined)
+                    continue
+                latest_journal = current_copy / "private-agents" / owner / "private-deletions.jsonl"
+                staged_journal = dest / "private-deletions.jsonl"
+                if latest_journal.exists():
+                    with revocations._legacy_snapshot(latest_journal, owner=owner):
+                        pass
+                    if not staged_journal.exists():
+                        ops.copy_file(latest_journal, staged_journal)
+                    elif ops.digest_file(latest_journal) != ops.digest_file(staged_journal):
+                        # Legacy private frames have individual checksums, not a
+                        # sequence chain. Concatenation preserves both histories;
+                        # their stable imported event IDs deduplicate on replay.
+                        ops.append_file(latest_journal, staged_journal)
+        with ops._open_control(stage / "workbench.sqlite3") as db, db:
+            sessions = db.execute("SELECT count(*) FROM wb_auth_sessions").fetchone()[0]
+            for table in TRANSIENT_TABLES:
+                db.execute(f"DELETE FROM {table}")
+            db.execute("DELETE FROM wb_agent_stream_leases")
+            db.execute("DELETE FROM wb_integration_nonces")
+            if current_copy is None:
+                db.execute(
+                    "UPDATE wb_auth_local_credentials SET disabled_at=COALESCE(disabled_at,?)",
+                    (time(),),
+                )
+            db.execute(
+                "INSERT INTO wb_runtime_meta(key,value) VALUES('generation_blocked','1') ON CONFLICT(key) DO UPDATE SET value='1'"
+            )
+            db.execute(
+                "INSERT INTO wb_runtime_meta(key,value) VALUES('recovery_requires_engine_reconciliation','1') ON CONFLICT(key) DO UPDATE SET value='1'"
+            )
+        ops.write_json(
+            stage / "recovery-block-generations.json",
+            {"requiresEngineReconciliation": True},
+            replace=True,
+        )
+        # Merging may route events into a different retained stream. Remove only
+        # applied evidence from the staged databases; never remove denial facts.
+        for owner, path in ops.databases(stage):
+            with ops._open_control(path) as db, db:
+                table, column = (
+                    ("note_sync_cursors", "source_app") if owner else ("wb_runtime_meta", "key")
+                )
+                for prefix in (
+                    "@revocation-v1:cursor:*",
+                    "@revocation-v1:session-applied:*",
+                    "@revocation-v1:legacy:*",
+                ):
+                    db.execute(f"DELETE FROM {table} WHERE {column} GLOB ?", (prefix,))
+        replayed = revocations.replay_revocations(
+            stage, revocation_dir=retained, artifact_root=stage / "report-artifacts"
+        )
+        if not replayed["ready"]:
+            raise ops.OperationError("replay_incomplete", 7)
+        ops.prune_unreferenced_files(stage, stage / "report-artifacts")
+        with ops._open_control(stage / "workbench.sqlite3", readonly=True) as db:
+            for owner, epoch in db.execute("SELECT user_id,authz_version FROM wb_auth_members"):
+                if epoch < floors.get(owner, 0):
+                    raise ops.OperationError("authoritative_facts_missing", 7)
+        with ops.isolated_snapshot(
+            stage, revocation_dir=retained, artifact_root=stage / "report-artifacts"
+        ) as (check, check_logs, check_artifacts):
+            verified = ops.verify_candidate(
+                check, revocation_dir=check_logs, artifact_root=check_artifacts
+            )
+        # The exact candidate that will be published must be recovery-ready while
+        # the final target still carries its pending marker.
+        ready = revocations.recovery_ready(
+            stage, revocation_dir=retained, artifact_root=stage / "report-artifacts"
+        )
+        if not ready["ready"]:
+            raise ops.OperationError("recovery_pending", 7)
+        result = dict(
+            manifest_sha256=manifest_sha256,
+            owners=verified["owners"],
+            files=len(manifest["files"]),
+            bytes=sum(item["size"] for item in manifest["files"]),
+            versions=verified["versions"],
+            revocations_merged=merged,
+            replay=replayed,
+            sessions_invalidated=sessions,
+            credential_policy=credential_policy,
+            generation_blocked=True,
+            candidate_ready=True,
+        )
+        answer = ops.receipt(
+            "restore-v4", dry_run=dry_run, changed=not dry_run, ready=not dry_run, result=result
+        )
+        if dry_run:
+            return answer
+        # No destination payload may already exist; authority is deliberately
+        # outside this rename set and survives every failure after preservation.
+        ops.rebind(stage, authority, target / "report-artifacts", manifest["deployment_id"])
+        ops.fsync_tree(stage)
+        ops.fsync_tree(authority)
+        names = sorted(os.listdir(stage), key=lambda name: (name == "workbench.sqlite3", name))
+        with ops.directory(stage) as src, ops.directory(target) as dst:
+            for name in names:
+                if name in {".instance.lock", ".storage-v4.lock"} or (
+                    name == "revocations" and (target / name).exists()
+                ):
+                    continue
+                if os.path.lexists(target / name):
+                    if name == "recovery-layout.json":
+                        ops.unlink_file(target / name)
+                    else:
+                        raise ops.OperationError("target_conflict", 3)
+                os.rename(name, name, src_dir_fd=src, dst_dir_fd=dst)
+            os.fsync(dst)
+        ops.write_json(target / "restore-complete.json", answer)
+        ops.fsync_tree(target)
+        ops.unlink_file(target / "restore-pending.json")
+        final = revocations.recovery_ready(target, revocation_dir=authority)
+        if not final["ready"]:
+            ops.write_json(target / "restore-pending.json", {"schema_version": 1, "ready": False})
+            raise ops.OperationError("recovery_pending", 7)
+        return answer
