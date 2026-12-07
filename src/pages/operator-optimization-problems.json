@@ -54,7 +54,7 @@
           ]
         },
         "effectsAndLimits": {
-          "performanceSummary": "作者在图 4 中观察到，共享前缀相对较长且批量较大时，解码注意力相对基线的加速更明显。",
+          "performanceSummary": "图 4 将 Hydragen 与逐条序列计算完整注意力的 FlashAttention 实现作对照。共享前缀相对私有后缀越长、批量越大，Hydragen 在这组解码注意力微基准中的加速越明显。",
           "experimentalConditions": "单张 A100 40 GB，8 个查询头、1 个 KV 头、头维度 128；扫描批大小和前后缀长度。",
           "limitations": "私有后缀仍需逐请求读取。这组微基准衡量解码注意力，无法直接得到 Prefill 或服务尾延迟。",
           "engineeringApplicability": "移植到其他后端时，需要核对分块、掩码和局部结果合并能力；910B2 上的收益仍待测量。"
@@ -71,7 +71,7 @@
             "refId": "H2",
             "section": "§4.2 · 图 4",
             "sourceUrl": "https://arxiv.org/pdf/2402.05099#page=10",
-            "quoteExcerpt": "原文摘要（中文转述）：图中对比不同前后缀长度和批量下的解码注意力耗时。",
+            "quoteExcerpt": "原文摘要（中文转述）：图中给出不同批量和前后缀长度下，Hydragen 相对于 FlashAttention 的解码注意力加速比。",
             "metrics": [
               "单卡 A100 40 GB；耗时趋势为论文作者报告。"
             ]
@@ -160,7 +160,7 @@
         "problem": {
           "scenario": "在一个注意力头内，多个查询位置都要与允许访问的键位置打分。",
           "existingGap": "常规分步实现把整张分数矩阵和概率矩阵写入设备内存，后续操作再读回。",
-          "impact": "序列变长时，这些中间矩阵按位置对数增长，带来额外存储和带宽开销。"
+          "impact": "每个查询位置与每个键位置的组合，在分数矩阵和权重矩阵中各占一个元素。自注意力的序列长度翻倍时，两张完整矩阵的元素数量都变为原来的四倍，写出和读回它们的数据量也随之增加。"
         },
         "method": {
           "keyIdea": "让一个内核在片上完成当前块的打分、softmax 更新和 V 的加权汇总。",
