@@ -6064,8 +6064,8 @@
         "byRepository": {}
       },
       "coverage": {
-        "firstDay": "",
-        "lastDay": "",
+        "firstDay": "2026-12-03",
+        "lastDay": "2026-12-03",
         "days": 0,
         "prs": 0
       }
