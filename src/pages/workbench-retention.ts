@@ -1,7 +1,7 @@
 import { useEffect, useReducer } from "react";
 
 export const reportRetentionNotice = "本人可在线阅读30天，期满转为管理员可读的长期存档；本人可删除在线及归档报告。";
-export const archivedReportNotice = "报告已到期并存档，本人不能预览或下载，管理员可读取未删除的存档。你仍可删除这份报告。";
+export const archivedReportNotice = "这份报告已超过 30 天，原文不再在线提供；摘要和你的笔记仍保留";
 export const reportDeletionScope = "删除这份报告的在线内容、冷存档、全部格式和私有内容快照。确认后管理员也不能再读取，当前研究和其他报告保留。";
 export const studyDeletionScope = "删除整项研究及其在线和归档报告、全部格式和私有内容快照。确认后管理员也不能再读取其中的报告。";
 export const deletionAcceptedNotice = "删除已确认，所有角色的新读取已撤销；文件清理由后台继续处理。";

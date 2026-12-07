@@ -341,9 +341,11 @@ def test_track1_frozen_storage_hooks_and_health(worlds, monkeypatch, location):
             self.revocation_dir = revocation_dir
             seen["kb_dir"] = revocation_dir
 
-    def seed(database_path, *, clock):
+    def seed(database_path, defaults=None, *, clock):
         seen["seed"] = database_path, clock
-        seed_default_quotas(original_control(database_path, clock=clock), clock=clock)
+        seed_default_quotas(
+            original_control(database_path, clock=clock), defaults=defaults, clock=clock
+        )
 
     def ready(data_dir, *, revocation_dir, artifact_root):
         seen["recovery"] = data_dir, revocation_dir, artifact_root

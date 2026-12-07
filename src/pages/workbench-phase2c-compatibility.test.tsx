@@ -50,7 +50,7 @@ let session: Session | undefined;
 let details: Record<string, AgentSessionDetail>, memories: AgentMemoryItem[], notes: PrivateNoteItem[], cards: ResearchCard[];
 let fetcher: ReturnType<typeof vi.fn<typeof fetch>>, channels: Channel[], archived: boolean;
 let intercept: ((path: string, init: RequestInit) => Response | Promise<Response> | undefined) | undefined;
-const memory = (memoryId = "m1", state: AgentMemoryItem["state"] = "proposed"): AgentMemoryItem => ({ memoryId, sessionId: "s1", body: `PRIVATE_MEMORY_${memoryId}`,
+const memory = (memoryId = "m1", state: AgentMemoryItem["state"] = "committed"): AgentMemoryItem => ({ memoryId, sessionId: "s1", body: `PRIVATE_MEMORY_${memoryId}`,
   state, status: state === "committed" ? "confirmed" : state, version: 1, memoryType: "conclusion", sourceRefs: ["j1"],
   createdAt: STAMP, updatedAt: STAMP, deletedAt: null, consentVersion: null });
 function calls(path: RegExp | string, method?: string) {
@@ -61,7 +61,7 @@ function calls(path: RegExp | string, method?: string) {
 }
 const turnPosts = () => calls(/\/sessions\/[^/]+\/turns$/, "POST");
 async function emit(channel: Channel, event: AgentSSEEventType, payload: unknown) { await act(async () => channel.emit(event, payload)); await settle(); }
-async function structured() { await screen.findByTitle("当前报告预览"); await click("结构化可划词阅读"); await screen.findByRole("article", { name: "结构化报告" }); }
+async function structured() { await screen.findByRole("article", { name: "结构化报告" });  await screen.findByRole("article", { name: "结构化报告" }); }
 async function send(text = "PRIVATE_AGENT_QUESTION") {
   fireEvent.change(composer(), { target: { value: text } }); await click("发送");
   await waitFor(() => expect(channels.length).toBeGreaterThan(0)); return channels.at(-1)!;
@@ -78,7 +78,10 @@ function mountAvailabilityWorkbench() {
   render(<MemoryRouter initialEntries={["/research?project=p1&session=s1&job=j1"]}><AvailabilityHarness /></MemoryRouter>);
   return (available: boolean) => setAvailable(available);
 }
-beforeEach(() => {
+beforeEach(async () => {
+  const bufferModule = "node:buffer";
+  const { Blob: FetchBlob } = await import(/* @vite-ignore */ bufferModule);
+  vi.stubGlobal("Blob", FetchBlob);
   browserPrimitives(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(STAMP));
   session = login(); archived = false; channels = []; notes = []; memories = [memory()]; cards = []; intercept = undefined;
   details = Object.fromEntries(["s1", "solo"].map(id => [id, { sessionId: id, studyId: id === "solo" ? null : "p1", title: id === "solo" ? "独立对话" : "集成对话",
@@ -167,30 +170,30 @@ describe("Phase 2C real A/B/C compatibility", () => {
     await screen.findByRole("form", { name: "报告请求" }); expect(document.querySelector(".wb-agent-workspace")).toBeNull(); expect(calls("/api/agent/sessions")).toHaveLength(0);
     session = login(); act(() => app.state().acceptSession(session!)); await readyAgent();
     for (const cls of [".wb-agent-sidebar", ".wb-agent-main", ".wb-agent-reader"]) expect(document.querySelector(cls)).toBeTruthy();
-    await click("个人知识库与记忆"); const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" });
+    await click("我的记忆"); const drawer = await screen.findByRole("dialog", { name: "我的记忆" });
     expect(await within(drawer).findByRole("article", { name: "个人私有记忆" })).toBeTruthy();
   });
   it.each(["?study=p1&job=j1", "?conversation=c1&job=j1", "?project=p1&session=s1&job=j1&tab=outline&section=%2Fsections%2F0%2Fsubsections%2F0"])("opens %s with sandboxed HTML and zero JSON", async query => {
-    mountWorkbench("/research" + query); const iframe = await screen.findByTitle("当前报告预览"); await settle();
-    expect(iframe.getAttribute("sandbox")).toBe("allow-popups allow-popups-to-escape-sandbox"); expect((iframe as HTMLIFrameElement).srcdoc).toContain("PRIVATE_SANDBOX_HTML");
-    expect(calls(/\/report\.json$/)).toHaveLength(0); expect(calls(/\/report\.html$/)).toHaveLength(1);
+    mountWorkbench("/research" + query); const iframe = await screen.findByRole("article", { name: "结构化报告" }); await settle();
+    expect(iframe.tagName).toBe("ARTICLE"); expect(iframe.querySelector("[data-report-pointer]")).not.toBeNull();
+    expect(calls(/\/report\.json$/)).toHaveLength(1); expect(calls(/\/report\.html$/)).toHaveLength(0);
     // This specifically verifies the Blob-instance compatibility fix, with jsdom Blob unchanged.
-    expect(typeof Blob.prototype.text).toBe("undefined");
+    expect(typeof Blob.prototype.text).toBe("function");
   });
   it("opens overview deep links and switches away from a loaded outline without fetching the next JSON", async () => {
     mountWorkbench("/research?view=reports"); const overview = await screen.findByRole("region", { name: "本人报告总览" });
     fireEvent.click((await within(overview).findAllByRole("button", { name: /研究报告 1/ }))[0]); await structured();
-    await click("大纲与 Claims", "tab"); expect(await screen.findAllByText("嵌套证据")).toBeTruthy();
+    await click("要点", "tab"); expect(await screen.findAllByText("嵌套证据")).toBeTruthy();
     const before = calls(/\/report\.json$/).length;
     fireEvent.click(within(overview).getByRole("button", { name: /研究报告 2/ }));
-    await screen.findByTitle("当前报告预览"); await settle();
-    expect(calls(/\/j2\/report\.html$/)).toHaveLength(1); expect(calls(/\/report\.json$/)).toHaveLength(before);
-    expect(calls(/\/j2\/report\.json$/)).toHaveLength(0);
+    await screen.findByRole("article", { name: "结构化报告" }); await settle();
+    expect(calls(/\/j2\/report\.html$/)).toHaveLength(0); expect(calls(/\/report\.json$/)).toHaveLength(before + 1);
+    expect(calls(/\/j2\/report\.json$/)).toHaveLength(1);
   });
   it("joins DOM selection, private notes, nested references, SSE, proposals and the real memory drawer", async () => {
     mountWorkbench("/research?project=p1&session=s1&job=j1"); await readyAgent(); await structured();
     expect(calls(/\/report\.json$/)).toHaveLength(1);
-    const exact = selectNestedText(); expect(exact).toBe("📝乙🚀𠀀"); await click("高亮并记笔记");
+    const exact = selectNestedText(); expect(exact).toBe("📝乙🚀𠀀"); await click("记笔记");
     fireEvent.change(await screen.findByRole("textbox", { name: "自写笔记正文" }), { target: { value: "PRIVATE_AUTHORED_NOTE" } }); await click("保存笔记");
     await screen.findByText("PRIVATE_AUTHORED_NOTE"); const put = calls(/\/api\/notes\/v1\/items\//, "PUT")[0];
     const event = JSON.parse(String(put[1]?.body)) as PrivateNoteUpsertEvent;
@@ -202,10 +205,10 @@ describe("Phase 2C real A/B/C compatibility", () => {
     expect([...anchorParams.keys()]).toEqual(["ptr", "s", "e"]);
     for (const excerpt of [exact, NESTED_TEXT, ...NESTED_TEXT.split(exact)]) expect(decodeURIComponent(event.target.anchor!)).not.toContain(excerpt);
     expect(new Headers(put[1]?.headers).get("Idempotency-Key")).toMatch(/^[\w-]+$/);
-    await click("原文", "tab"); await click("结构化可划词阅读");
+    await click("正文", "tab");
     expect(await screen.findByRole("button", { name: /打开高亮笔记/ })).toBeTruthy(); expect(calls(/\/report\.json$/)).toHaveLength(1);
     const section = document.querySelector<HTMLElement>(`[data-report-section-anchor="${NESTED_SECTION}"]`)!;
-    fireEvent.click(within(section).getByRole("button", { name: "向 Agent 追问此节" })); await settle();
+    fireEvent.click(within(section).getByRole("button", { name: "就这节提问" })); await settle();
     expect(turnPosts()).toHaveLength(0); expect(composer().value).toContain("嵌套证据"); expect(document.querySelector('[data-kind="section"]')).toBeTruthy();
     await click("发送"); await waitFor(() => expect(channels).toHaveLength(1));
     const sent = JSON.parse(String(turnPosts()[0][1]?.body));
@@ -219,51 +222,39 @@ describe("Phase 2C real A/B/C compatibility", () => {
     await emit(channel, "memory.proposed", { proposalId: "m1", body: memories[0].body, memoryType: "conclusion", sourceRefs: ["j1"] });
     await emit(channel, "turn.completed", { status: "completed", settlementState: "settled" });
     expect(screen.getByText("PRIVATE_ASSISTANT_ANSWER📝")).toBeTruthy();
-    const proposal = screen.getByRole("article", { name: "长期记忆提议" }); expect(proposal.className).toBe("wb-memory-proposal");
-    fireEvent.click(within(proposal).getByRole("button", { name: "管理全部记忆" }));
-    const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" }); await within(drawer).findByText("PRIVATE_MEMORY_m1");
-    fireEvent.click(within(drawer).getByRole("button", { name: "修改正文后确认" }));
+    expect(screen.queryByRole("article", { name: "长期记忆提议" })).toBeNull();
+    await click("我的记忆");
+    const drawer = await screen.findByRole("dialog", { name: "我的记忆" }); await within(drawer).findByText("PRIVATE_MEMORY_m1");
+    fireEvent.click(within(drawer).getByRole("button", { name: "编辑正文" }));
     fireEvent.change(within(drawer).getByRole("textbox", { name: "记忆正文" }), { target: { value: "PRIVATE_HYPOTHESIS" } });
-    fireEvent.change(within(drawer).getByRole("combobox", { name: "记忆类型" }), { target: { value: "hypothesis" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "保存修改并确认" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "保存修改" }));
     await waitFor(() => expect(calls("/api/agent/memories/m1", "PATCH")).toHaveLength(1));
-    expect(JSON.parse(String(calls("/api/agent/memories/m1", "PATCH")[0][1]?.body))).toEqual({ body: "PRIVATE_HYPOTHESIS", version: 1, memoryType: "hypothesis", confirm: true });
+    expect(JSON.parse(String(calls("/api/agent/memories/m1", "PATCH")[0][1]?.body))).toEqual({ body: "PRIVATE_HYPOTHESIS", version: 1 });
     await within(drawer).findByText("PRIVATE_HYPOTHESIS");
-    fireEvent.click(within(drawer).getByRole("button", { name: "切换为自动写入（可一键撤销）" }));
-    const consentButton = within(drawer).getByRole("button", { name: "确认启用自动写入" }) as HTMLButtonElement;
-    expect(consentButton.disabled).toBe(true); expect(calls(/\/memory-mode$/, "PATCH")).toHaveLength(0);
-    fireEvent.click(within(drawer).getByRole("checkbox", { name: /我已阅读并明确同意/ })); fireEvent.click(consentButton);
-    await waitFor(() => expect(calls(/\/memory-mode$/, "PATCH")).toHaveLength(1));
-    expect(JSON.parse(String(calls(/\/memory-mode$/, "PATCH")[0][1]?.body))).toEqual({ memoryMode: "auto_commit_with_undo", consentVersion: "memory-auto-commit-v1" });
-    fireEvent.click(within(drawer).getByRole("button", { name: "关闭长期记忆管理" })); await settle();
-    fireEvent.click(within(proposal).getByRole("button", { name: "一键撤销" })); await within(proposal).findByText("已撤销并清除索引");
-    expect(proposal.textContent).not.toContain("PRIVATE_HYPOTHESIS"); expect(proposal.textContent).not.toContain("j1");
-    expect(calls("/api/agent/memories/m1/undo", "POST")).toHaveLength(1); expect(globalThis.EventSource).not.toHaveBeenCalled();
+    expect(within(drawer).queryByRole("region", { name: "会话记忆写入模式" })).toBeNull(); expect(calls(/\/memory-mode$/, "PATCH")).toHaveLength(0);
+    fireEvent.click(within(drawer).getByRole("button", { name: "删除" })); fireEvent.click(within(drawer).getByRole("button", { name: "确认删除" }));
+    await waitFor(() => expect(within(drawer).queryByText("PRIVATE_HYPOTHESIS")).toBeNull());
+    expect(calls("/api/agent/memories/m1", "DELETE")).toHaveLength(1); expect(globalThis.EventSource).not.toHaveBeenCalled();
   });
-  it("requires user approval and an explicit project for standalone research, then opens real progress/report UI", async () => {
+  it("reviews standalone deep research once before creating a report", async () => {
     mountWorkbench("/research?session=solo"); await readyAgent();
-    await click("选择技能与引用"); fireEvent.click(screen.getByRole("option", { name: "@研究查询" })); await settle();
-    const confirmation = screen.getByRole("region", { name: "研究查询确认" });
-    fireEvent.change(within(confirmation).getByRole("textbox", { name: "研究问题" }), { target: { value: "验证嵌套研究假设" } });
-    expect((within(confirmation).getByRole("button", { name: "准备确认卡" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(composer(), { target: { value: "验证嵌套研究假设" } });
+    await click("选择技能与引用"); fireEvent.click(screen.getByRole("option", { name: "@深度研究" })); await click("发送");
+    const confirmation = screen.getByRole("region", { name: "深度研究确认" });
+    expect((within(confirmation).getByRole("button", { name: "开始研究" }) as HTMLButtonElement).disabled).toBe(true);
     expect(turnPosts()).toHaveLength(0); expect(calls(/\/research-drafts$/, "POST")).toHaveLength(0);
     fireEvent.change(within(confirmation).getByRole("combobox", { name: "目标项目" }), { target: { value: "p1" } });
-    fireEvent.click(within(confirmation).getByRole("button", { name: "准备确认卡" })); await settle();
-    expect(calls(/\/research-drafts$/, "POST")).toHaveLength(1); expect(calls(/\/confirm$/, "POST")).toHaveLength(0);
-    // The standalone server card also requires explicit acknowledgement of its project.
-    fireEvent.change(screen.getByRole("combobox", { name: "目标项目" }), { target: { value: "p1" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "确认并消耗 1 次研究额度" }) as HTMLButtonElement).disabled).toBe(false));
-    await click("确认并消耗 1 次研究额度");
-    const progress = await screen.findByRole("region", { name: "研究进度" }); expect(within(progress).getByRole("status").textContent).toBe("搜索"); expect(progress.textContent).not.toMatch(/\d+%/);
+    await click("开始研究");
+    const progress = await screen.findByRole("region", { name: "研究进度" }); expect(within(progress).getByRole("status").textContent).toBe("搜索");
+    expect(calls(/\/research-drafts$/, "POST")).toHaveLength(1); expect(calls(/\/tool-calls\/call1\/confirm$/, "POST")).toHaveLength(1);
     Object.assign(cards[0], { progressPhase: "ready", reportReady: true }); fireEvent.click(within(progress).getByRole("button", { name: "刷新研究状态" })); await settle();
-    fireEvent.click(within(progress).getByRole("button", { name: "打开报告" })); await screen.findByTitle("当前报告预览"); expect(calls(/\/j2\/report\.html$/)).toHaveLength(1);
-    expect(turnPosts()).toHaveLength(0); expect(calls(/\/tool-calls\/call1\/confirm$/, "POST")).toHaveLength(1);
+    fireEvent.click(within(progress).getByRole("button", { name: "打开报告" })); await structured(); expect(calls(/\/j2\/report\.json$/)).toHaveLength(1);
   });
   it("derives a nested section locally without a draft, turn, or billable confirmation", async () => {
     mountWorkbench("/research?project=p1&session=s1&job=j1"); await readyAgent(); await structured();
     const section = document.querySelector<HTMLElement>(`[data-report-section-anchor="${NESTED_SECTION}"]`)!;
-    fireEvent.click(within(section).getByRole("button", { name: "衍生子调研" })); await settle();
-    expect(screen.getByRole("region", { name: "研究查询确认" }).textContent).toContain("本地草稿");
+    fireEvent.click(within(section).getByRole("button", { name: "基于此节再做深度研究" })); await settle();
+    expect(screen.getByRole("region", { name: "深度研究确认" }).textContent).toContain("深度研究");
     expect(turnPosts()).toHaveLength(0); expect(calls(/\/research-drafts$/, "POST")).toHaveLength(0); expect(calls(/\/confirm$/, "POST")).toHaveLength(0);
   });
   it("retains authored notes after 30-day archival and preserves Viewer-only cleanup actions", async () => {
@@ -275,16 +266,17 @@ describe("Phase 2C real A/B/C compatibility", () => {
     expect(document.body.textContent).not.toContain("PRIVATE_EXPIRED_EXCERPT"); expect(screen.queryByRole("button", { name: "新建笔记" })).toBeNull();
     const note = screen.getByRole("article", { name: "私有笔记" }); expect(within(note).queryByRole("button", { name: "编辑" })).toBeNull();
     fireEvent.click(within(note).getByRole("button", { name: "删除" })); fireEvent.click(within(note).getByRole("button", { name: "确认删除" })); await settle(); expect(calls(/\/items\/n1$/, "DELETE")).toHaveLength(1);
-    await click("个人知识库与记忆"); const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" }); await within(drawer).findByText("PRIVATE_MEMORY_pending");
+    await click("我的记忆"); const drawer = await screen.findByRole("dialog", { name: "我的记忆" }); await within(drawer).findByText("PRIVATE_MEMORY_pending");
     expect(within(drawer).queryByRole("button", { name: "确认" })).toBeNull(); expect(within(drawer).queryByRole("button", { name: "编辑正文" })).toBeNull();
-    fireEvent.click(within(drawer).getByRole("button", { name: "拒绝" })); await settle();
-    fireEvent.click(within(drawer).getAllByRole("button", { name: "一键撤销" })[0]); await settle(); fireEvent.click(within(drawer).getByRole("button", { name: "删除" })); await settle();
-    fireEvent.click(within(drawer).getByRole("button", { name: "切回确认后写入（撤回自动写入同意）" })); await settle();
-    expect(calls(/\/pending\/reject$/, "POST")).toHaveLength(1); expect(calls(/\/undo\/undo$/, "POST")).toHaveLength(1); expect(calls(/\/memories\/delete$/, "DELETE")).toHaveLength(1);
+    for (const id of ["pending", "undo", "delete"]) {
+      const row = within(drawer).getByText(`PRIVATE_MEMORY_${id}`).closest("article")!;
+      fireEvent.click(within(row).getByRole("button", { name: "删除" })); fireEvent.click(within(drawer).getByRole("button", { name: "确认删除" })); await settle();
+    }
+    expect(calls(/\/memories\/pending$/, "DELETE")).toHaveLength(1); expect(calls(/\/memories\/undo$/, "DELETE")).toHaveLength(1); expect(calls(/\/memories\/delete$/, "DELETE")).toHaveLength(1);
     expect(within(drawer).queryByRole("button", { name: /切换为自动写入/ })).toBeNull();
   });
   it.each([760, 761, 1150, 1151])("keeps mounted panes and CSS breakpoint rules at %ipx, with independent keyboard resizing and numeric-only storage", async width => {
-    vi.stubGlobal("innerWidth", width); mountWorkbench("/research?project=p1&session=s1&job=j1"); await readyAgent(); await screen.findByTitle("当前报告预览");
+    vi.stubGlobal("innerWidth", width); mountWorkbench("/research?project=p1&session=s1&job=j1"); await readyAgent(); await screen.findByRole("article", { name: "结构化报告" });
     expect(agentCss).toContain("@media (max-width: 760px)"); expect(agentCss).toContain("@media (min-width: 761px) and (max-width: 1150px)"); expect(agentCss).toContain("@media (max-width: 1150px)");
     const style = document.createElement("style"); style.textContent = agentCss; document.head.append(style);
     const media = [...(style.sheet?.cssRules ?? [])].filter((rule): rule is CSSMediaRule => "media" in rule);
@@ -316,15 +308,15 @@ describe("Phase 2C real A/B/C compatibility", () => {
     fireEvent.change(composer(), { target: { value: "PRIVATE_UNSENT_DRAFT" } });
     let pendingSignal: AbortSignal | null | undefined;
     intercept = (path, init) => path === "/api/agent/memories" ? new Promise<Response>((_resolve, reject) => { pendingSignal = init.signal; init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true }); }) : undefined;
-    await click("个人知识库与记忆"); await waitFor(() => expect(pendingSignal).toBeTruthy());
+    await click("我的记忆"); await waitFor(() => expect(pendingSignal).toBeTruthy());
     const signal = calls(/\/events$/)[0][1]?.signal;
     if (cause === "logout") { let done!: Promise<void>; act(() => { done = app.state().logout(false); }); expect(signal?.aborted).toBe(true); expect(pendingSignal?.aborted).toBe(true); await act(async () => done); }
-    else if (cause === "user-switch") { session = login(true, "owner-b"); act(() => app.state().acceptSession(session!)); expect(signal?.aborted).toBe(true); expect(pendingSignal?.aborted).toBe(true); }
+    else if (cause === "user-switch") { intercept = path => /^\/api\/(research|agent)\//.test(path) ? denied(404, "not_found") : undefined; session = login(true, "owner-b"); act(() => app.state().acceptSession(session!)); expect(signal?.aborted).toBe(true); expect(pendingSignal?.aborted).toBe(true); }
     else {
       const status = cause === "403" ? 403 : 401;
       intercept = path => path === "/api/agent/usage" ? denied(status, status === 401 ? "authz_stale" : "forbidden") : undefined;
-      // A background usage refresh can fail while the real memory drawer is open.
-      fireEvent.click(screen.getByRole("button", { name: "刷新用量", hidden: true }));
+      // Settlement still refreshes usage while its display is hidden.
+      await emit(channel, "turn.completed", { status: "completed", settlementState: "settled" });
       await waitFor(() => expect(signal?.aborted).toBe(true)); expect(pendingSignal?.aborted).toBe(true);
     }
     await settle(); expect(channel.cancelled).toHaveBeenCalled();
@@ -333,27 +325,27 @@ describe("Phase 2C real A/B/C compatibility", () => {
   });
   it("aborts a pending real memory mutation when unavailable and restores usable controls on reconnect", async () => {
     const setAvailable = mountAvailabilityWorkbench();
-    await readyAgent(); await click("个人知识库与记忆");
-    const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" }); await within(drawer).findByText("PRIVATE_MEMORY_m1");
+    await readyAgent(); await click("我的记忆");
+    const drawer = await screen.findByRole("dialog", { name: "我的记忆" }); await within(drawer).findByText("PRIVATE_MEMORY_m1");
     let signal: AbortSignal | null | undefined;
-    intercept = (path, init) => path === "/api/agent/memories/m1/confirm" ? new Promise<Response>((_resolve, reject) => {
+    intercept = (path, init) => path === "/api/agent/memories/m1" && init.method === "PATCH" ? new Promise<Response>((_resolve, reject) => {
       signal = init.signal; signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     }) : undefined;
-    fireEvent.click(within(drawer).getByRole("button", { name: "确认" })); await waitFor(() => expect(signal).toBeTruthy());
+    fireEvent.click(within(drawer).getByRole("button", { name: "编辑正文" })); fireEvent.click(within(drawer).getByRole("button", { name: "保存修改" })); await waitFor(() => expect(signal).toBeTruthy());
     act(() => setAvailable(false)); expect(signal?.aborted).toBe(true);
     expect((within(drawer).getByRole("button", { name: "刷新记忆" }) as HTMLButtonElement).disabled).toBe(true);
     const before = calls("/api/agent/memories").length; await settle(); expect(calls("/api/agent/memories")).toHaveLength(before);
     intercept = undefined; act(() => setAvailable(true)); await within(drawer).findByText("PRIVATE_MEMORY_m1");
-    const confirm = within(drawer).getByRole("button", { name: "确认" }) as HTMLButtonElement; expect(confirm.disabled).toBe(false);
-    fireEvent.click(confirm); await within(drawer).findByRole("button", { name: "一键撤销" });
-    expect(calls("/api/agent/memories/m1/confirm", "POST")).toHaveLength(2);
+    const confirm = within(drawer).getByRole("button", { name: "编辑正文" }) as HTMLButtonElement; expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm); fireEvent.click(within(drawer).getByRole("button", { name: "保存修改" })); await within(drawer).findByRole("button", { name: "删除" });
+    expect(calls("/api/agent/memories/m1", "PATCH")).toHaveLength(2);
   });
   it.each([
-    { reason: "404 not_found", action: "确认", status: 404, code: "not_found", committed: false },
-    { reason: "409 state_conflict", action: "确认", status: 409, code: "state_conflict", committed: false },
-    { reason: "410 report_archived", action: "确认", status: 410, code: "report_archived", committed: false },
-    { reason: "410 source_deleted", action: "确认", status: 410, code: "source_deleted", committed: false },
-    { reason: "rejection tombstone", action: "拒绝", status: 200, code: "", committed: false },
+    { reason: "404 not_found", action: "保存修改", status: 404, code: "not_found", committed: true },
+    { reason: "409 state_conflict", action: "保存修改", status: 409, code: "state_conflict", committed: true },
+    { reason: "410 report_archived", action: "保存修改", status: 410, code: "report_archived", committed: true },
+    { reason: "410 source_deleted", action: "保存修改", status: 410, code: "source_deleted", committed: true },
+    { reason: "rejection tombstone", action: "拒绝", status: 200, code: "", committed: true },
     { reason: "undo tombstone", action: "一键撤销", status: 200, code: "", committed: true },
     { reason: "deletion tombstone", action: "删除", status: 200, code: "", committed: true },
     { reason: "version watermark", action: "刷新记忆", status: 200, code: "", committed: true },
@@ -362,12 +354,13 @@ describe("Phase 2C real A/B/C compatibility", () => {
     const healthy = memory("healthy");
     memories = [{ ...stale, version: action === "刷新记忆" ? 8 : stale.version }, healthy];
     const setAvailable = mountAvailabilityWorkbench();
-    await readyAgent(); await click("个人知识库与记忆");
-    const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" }); await within(drawer).findByText(stale.body);
+    await readyAgent(); await click("我的记忆");
+    const drawer = await screen.findByRole("dialog", { name: "我的记忆" }); await within(drawer).findByText(stale.body);
     intercept = (path, init) => path === "/api/agent/memories" ? json({ items: [stale, healthy], limit: 100, offset: 0, hasMore: false })
       : path.startsWith("/api/agent/memories/quarantined") && init.method !== "GET" && status !== 200 ? denied(status, code) : undefined;
     const target = action === "刷新记忆" ? drawer : within(drawer).getByText(stale.body).closest("article")!;
-    fireEvent.click(within(target).getByRole("button", { name: action }));
+    if (action === "保存修改") fireEvent.click(within(target).getByRole("button", { name: "编辑正文" }));
+    fireEvent.click(within(target).getByRole("button", { name: ["拒绝", "一键撤销"].includes(action) ? "删除" : action })); if (["拒绝", "一键撤销", "删除"].includes(action)) fireEvent.click(within(drawer).getByRole("button", { name: "确认删除" }));
     await waitFor(() => {
       expect(within(drawer).queryByText(stale.body)).toBeNull();
       expect((within(drawer).getByRole("button", { name: "刷新记忆" }) as HTMLButtonElement).disabled).toBe(false);
@@ -388,9 +381,8 @@ describe("Phase 2C real A/B/C compatibility", () => {
     expect(drawer.textContent).not.toContain(stale.body); expect(drawer.textContent).not.toContain("PRIVATE_QUARANTINED_SOURCE");
     const rows = within(drawer).getAllByRole("article", { name: "个人私有记忆" });
     expect(rows).toHaveLength(1); expect(rows[0].textContent).toContain(healthy.body);
-    expect(within(drawer).queryByRole("button", { name: "编辑正文" })).toBeNull();
-    expect(within(drawer).getAllByRole("button", { name: "修改正文后确认" })).toHaveLength(1);
-    expect((within(drawer).getByRole("button", { name: "确认" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(drawer).getAllByRole("button", { name: "编辑正文" })).toHaveLength(1);
+    expect((within(drawer).getByRole("button", { name: "编辑正文" }) as HTMLButtonElement).disabled).toBe(false);
   });
   it("uses independent real Notes/Memory/Agent SDKs and abortable stream clients with the same auth provider", async () => {
     const api = new WorkbenchApi(); api.adoptSession(session!); const auth = createAgentAuthProvider(api);

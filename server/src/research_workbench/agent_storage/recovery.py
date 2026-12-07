@@ -904,6 +904,19 @@ def _verify_private(db, owner):
         def tables(conn):
             return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
+        memory_tables = {
+            "agent_memory_schema",
+            "agent_memory_meta",
+            "agent_memory_runs",
+            "agent_memory_suppressions",
+        }
+        if not tables(db) & memory_tables:
+            # Accept only the complete, exact pre-v2 schema for older backups.
+            # The live store installs v2 before replay or any content access.
+            expected.execute("DROP TRIGGER agent_memory_erase_meta")
+            for name in memory_tables:
+                expected.execute(f"DROP TABLE {name}")
+            expected.execute("ALTER TABLE agent_memories DROP COLUMN write_policy")
         if tables(db) != tables(expected):
             raise OperationError("private_schema_invalid", 4)
         for table in tables(expected):
@@ -1124,7 +1137,13 @@ def payload_inventory(data, logs, artifacts):
             kind = "revocation_head"
         elif path.name == "research-deletions.jsonl" or path.name.endswith(".deletions.jsonl"):
             kind = "legacy_journal"
-        elif path.name in {"deployment.json", "streams.json", "append.lock", "initialize.lock"}:
+        elif path.name in {
+            "deployment.json",
+            "streams.json",
+            "append.lock",
+            "initialize.lock",
+            "memory-hmac-v2.key",
+        }:
             kind = "deployment_metadata"
         elif path.name.endswith(".lock"):
             continue
@@ -1331,6 +1350,7 @@ def _manifest_shape(value):
                 "revocations/deployment.json",
                 "revocations/streams.json",
                 "revocations/initialize.lock",
+                "revocations/memory-hmac-v2.key",
                 "revocations/control/append.lock",
             } or (owner is not None and str(rel) == f"revocations/owners/{owner}/append.lock")
         if not valid:

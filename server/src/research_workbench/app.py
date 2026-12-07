@@ -42,6 +42,8 @@ from .config import WorkbenchConfig, authentication_config
 from .report_release import LiveReportsManager
 from .runtime import InstanceLock
 from .security import RequestBoundary, StaticCacheToken, error_response
+from .site_budget import SiteBudget
+from .site_budget_api import SiteBudgetBoundary
 from .web import WorkbenchStaticFiles
 
 LOG = logging.getLogger(__name__)
@@ -55,10 +57,14 @@ class _BoundaryFastAPI(FastAPI):
 
     def build_middleware_stack(self):
         # ServerErrorMiddleware must send its 500 through the same final boundary.
-        return RequestBoundary(
-            super().build_middleware_stack(),
+        return SiteBudgetBoundary(
+            RequestBoundary(
+                super().build_middleware_stack(),
+                config=self._boundary_config,
+                static_token=self._static_token,
+            ),
+            owner=self,
             config=self._boundary_config,
-            static_token=self._static_token,
         )
 
 
@@ -136,7 +142,9 @@ def _services(config, auth_config, github, engine_client, dispatcher_factory, cl
             payload = super().admin_usage(user, day=day)
             return with_member_logins(config.database, payload, "usage")
 
-    auth_store = AuthStore(config.database, clock=clock)
+    auth_store = AuthStore(
+        config.database, clock=clock, agent_quota_defaults=config.agent.quota_defaults()
+    )
     auth = AuthService(auth_config, auth_store, github=github)
     auth.initialize()
     research = AdminDisplayResearchStore(
@@ -153,6 +161,7 @@ def _services(config, auth_config, github, engine_client, dispatcher_factory, cl
         ),
         clock=clock,
     )
+    research.site_budget = SiteBudget(auth_store, config.site_budget, clock=clock)
     require_archive_schema(config.database, website=True)
     research.prune()
     research.process_artifact_operations(limit=20)
@@ -317,6 +326,7 @@ def create_app(
                 0o600,
             )
             os.close(descriptor)
+            application.state.site_budget = store.site_budget
             application.state.workbench_auth = auth
             application.state.research_store = store
             application.state.research_worker = worker
@@ -362,6 +372,7 @@ def create_app(
                         ):
                             options["revocation_dir"] = config.revocation_dir
                     control_store = ControlPlaneStore(config.database, **control_options)
+                    control_store.site_budget = application.state.site_budget
                     kb_store = UserKBStore(config.data_dir, **kb_options)
                     if (
                         config.agent.seed_default_quotas
@@ -369,9 +380,13 @@ def create_app(
                     ):
                         seed_default_agent_quotas = default_quota_seeder()
                         if seed_default_agent_quotas is not None:
-                            seed_default_agent_quotas(config.database, clock=clock)
+                            seed_default_agent_quotas(
+                                config.database, config.agent.quota_defaults(), clock=clock
+                            )
                         else:
-                            seed_default_quotas(control_store, clock=clock)
+                            seed_default_quotas(
+                                control_store, defaults=config.agent.quota_defaults(), clock=clock
+                            )
                     decision_client = agent_systemone_client
                     answer_generator = agent_answer_generator
                     if decision_client is None and config.systemone.configured:
@@ -418,10 +433,17 @@ def create_app(
                     # Bridges are stateless: both use the same canonical private
                     # drafts. Runtime keyword arguments and callId match directly.
                     skills_bridge = ResearchSkillBridge(control_store, kb_store, store, clock=clock)
+                    from .agent_runtime.memory_extraction import create_client
+
+                    memory_client = create_client(config.answer_llm, config.memory_extraction)
+                    if memory_client is not None:
+                        owned_clients.append(memory_client)
                     runtime_router = build_agent_runtime_router(
                         **shared,
                         systemone_client=decision_client,
                         answer_generator=answer_generator,
+                        memory_config=config.memory_extraction,
+                        memory_client=memory_client,
                         tree_cache=tree_cache,
                         skill_registry=agent_skill_registry,
                         research_draft_creator=skills_bridge.create_draft,
@@ -723,12 +745,16 @@ def create_app(
             return error_response(503, "not_ready", "研究服务暂不可修改，请稍后重试。")
         generation = (
             request.method == "POST"
-            and path.startswith("/api/research/studies/")
+            and path.startswith(("/api/research/studies/", "/api/research/conversations/"))
             and (path.endswith("/jobs") or path.endswith("/retry"))
         )
         if generation and not generation_ready():
             return error_response(503, "not_ready", "研究服务暂不可接收新的生成，请稍后重试。")
         return None
+
+    @application.get("/api/admin/site-budget")
+    def site_budget_summary(user=Depends(require_admin)):
+        return application.state.site_budget.summary()
 
     class GenerationReadinessMiddleware:
         def __init__(self, app):

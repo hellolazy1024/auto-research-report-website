@@ -1,0 +1,570 @@
+{
+  "sourceRevision": "aba5b7de8c2056dd9b42c275cb22cbc3f2d8f095",
+  "captures": [
+    {
+      "record_time_label": "结果文件更新",
+      "capture_content_id": "0c2efa59af7df7561d90c911e39772bcce835f1099cb0a5ebfb3991a16b4478e",
+      "analysis_method": "cbpz-v1",
+      "analysis_parameters": {},
+      "id": "c4c2ffe74c440d19f782",
+      "name": "frontierscience-tp2-160-run-018.cbpz.json.gz",
+      "state": "ready",
+      "revision": "0fcd6b6799602ca80a0b156d4d7b5cbcd1ac0b6afe2bb2fbad498f1c2a8410a4",
+      "source_labels": {
+        "source_kind": "offline",
+        "workload_ids": [
+          "W05"
+        ],
+        "dataset_id": "FRONTIERSCIENCE",
+        "dataset_name": "FRONTIERSCIENCE"
+      },
+      "raw_files_local": false,
+      "format": "precomputed-analysis-bundle"
+    },
+    {
+      "record_time_label": "结果文件更新",
+      "capture_content_id": "33cbe66a14a379e90a737212a5d4c03bdb97e9a1f7a98d4dfb5e869c26288f09",
+      "analysis_method": "cbpz-v1",
+      "analysis_parameters": {},
+      "id": "c109bc41a3f8975d4042",
+      "name": "hle-verified-full25-0000-a3951ab5--native.cbpz.json.gz",
+      "state": "ready",
+      "revision": "2cc33f9750fee5ba399201e06aca9ad32d67c23fa9005830410a9aa81db4990e",
+      "source_labels": {
+        "source_kind": "offline",
+        "workload_ids": [
+          "W05"
+        ],
+        "dataset_id": "HLE_VERIFIED",
+        "dataset_name": "HLE-Verified"
+      },
+      "raw_files_local": false,
+      "format": "precomputed-analysis-bundle"
+    },
+    {
+      "record_time_label": "结果文件更新",
+      "capture_content_id": "eeac89a385b61ed68ead176ac0a3e2f359a1b12762101fb87112f6769f5e09c1",
+      "analysis_method": "cbpz-v1",
+      "analysis_parameters": {},
+      "id": "a36947b06a3b47a92bb6",
+      "name": "swe-pro-v1-200-c8-20261103-run01.cbpz.json.gz",
+      "state": "ready",
+      "revision": "746199a0d7a6df8dbd307ce5484d336dc47eeed721d042ec83813a9375e15007",
+      "source_labels": {
+        "source_kind": "offline",
+        "workload_ids": [
+          "W15"
+        ],
+        "dataset_id": "SWE_BENCH_PRO",
+        "dataset_name": "SWE-bench Pro"
+      },
+      "raw_files_local": false,
+      "format": "precomputed-analysis-bundle"
+    },
+    {
+      "record_time_label": "结果文件更新",
+      "capture_content_id": null,
+      "analysis_method": "cbpz-v1",
+      "analysis_parameters": {},
+      "id": "eae922fe166b529de2e5",
+      "name": "terminal-bench-15-accepted.cbpz.json.gz",
+      "state": "ready",
+      "revision": "120a21f75619f0e1db101ace42263bfd4486d507cd680fbdc4ee8d589b5e7875",
+      "source_labels": {
+        "source_kind": "offline",
+        "workload_ids": [],
+        "dataset_id": "TERMINAL_BENCH_2_1",
+        "dataset_name": "TerminalBench 2.1 · 15题已验收"
+      },
+      "raw_files_local": false,
+      "format": "precomputed-analysis-bundle"
+    }
+  ],
+  "display_catalog": {
+    "schema": "cbpz-display-catalog/v1",
+    "source": "https://github.com/vLLM-HUST/vllm-hust-benchmark/blob/main/workload-preparation/data/catalogs/workload_delivery_classification_v1.json",
+    "retrieved_at": "2026-11-06",
+    "scope": "display categories only; does not imply observed runs",
+    "classes": [
+      {
+        "id": "W01",
+        "name": "通用问答与开放生成",
+        "family_id": "general-single-turn-assistant",
+        "source_ids": [
+          "WILDCHAT",
+          "LMSYS_CHAT",
+          "DOLLY",
+          "NATURALQUESTIONS",
+          "DUREADER",
+          "NATURAL_INSTRUCTIONS",
+          "OASST1",
+          "TULU3",
+          "ULTRACHAT",
+          "LONGWRITER"
+        ]
+      },
+      {
+        "id": "W02",
+        "name": "对话续接",
+        "family_id": "conversation-continuation",
+        "source_ids": [
+          "WILDCHAT",
+          "LMSYS_CHAT",
+          "OASST1",
+          "ULTRACHAT",
+          "SPOKENWOZ",
+          "DAILYTALK"
+        ]
+      },
+      {
+        "id": "W03",
+        "name": "给定检索材料的问答与跟进",
+        "family_id": "rag-followup",
+        "source_ids": [
+          "QRECC",
+          "QASPER",
+          "NARRATIVEQA",
+          "DUREADER",
+          "NATURALQUESTIONS",
+          "LONGBENCH"
+        ]
+      },
+      {
+        "id": "W04",
+        "name": "文档分析与理解",
+        "family_id": "document-grounded-analysis",
+        "source_ids": [
+          "LONGBENCH",
+          "LONGBENCH_V2",
+          "INFINITEBENCH",
+          "QUALITY",
+          "QASPER",
+          "NARRATIVEQA",
+          "LONGALPACA"
+        ]
+      },
+      {
+        "id": "W05",
+        "name": "独立知识与推理求解",
+        "family_id": "standalone-reasoning",
+        "source_ids": [
+          "GSM8K",
+          "MATH500",
+          "BBH",
+          "GPQA",
+          "MMLU_PRO",
+          "AI2_ARC",
+          "OPENMATH2",
+          "OPENTHOUGHTS3",
+          "LABBENCH",
+          "HLE_VERIFIED",
+          "FRONTIERSCIENCE"
+        ]
+      },
+      {
+        "id": "W06",
+        "name": "结构化生成与格式转换",
+        "family_id": "structured-generation",
+        "source_ids": [
+          "JSONSCHEMABENCH",
+          "STRUCTEVAL",
+          "SPIDER",
+          "SCHEMASTORE",
+          "NATURAL_INSTRUCTIONS"
+        ]
+      },
+      {
+        "id": "W07",
+        "name": "摘要",
+        "family_id": "text-summarization",
+        "source_ids": [
+          "XSUM",
+          "MULTINEWS",
+          "BILLSUM",
+          "XLSUM",
+          "DOLLY",
+          "NATURAL_INSTRUCTIONS"
+        ]
+      },
+      {
+        "id": "W08",
+        "name": "翻译",
+        "family_id": "text-translation",
+        "source_ids": [
+          "FLORES200",
+          "NATURAL_INSTRUCTIONS"
+        ]
+      },
+      {
+        "id": "W09",
+        "name": "信息抽取与分类",
+        "family_id": "text-extraction-classification",
+        "source_ids": [
+          "DOLLY",
+          "NATURAL_INSTRUCTIONS",
+          "TULU3",
+          "PAWS"
+        ]
+      },
+      {
+        "id": "W10",
+        "name": "改写与编辑",
+        "family_id": "text-rewriting",
+        "source_ids": [
+          "NATURAL_INSTRUCTIONS",
+          "TULU3",
+          "DOLLY"
+        ]
+      },
+      {
+        "id": "W11",
+        "name": "单题代码生成与测试",
+        "family_id": "code-generation-with-tests",
+        "source_ids": [
+          "HUMANEVAL",
+          "MBPP",
+          "BIGCODEBENCH",
+          "DS1000",
+          "LIVECODEBENCH",
+          "OPENCODE",
+          "OPENTHOUGHTS3"
+        ]
+      },
+      {
+        "id": "W12",
+        "name": "代码评判",
+        "family_id": "code-evaluation",
+        "source_ids": [
+          "CODEJUDGE_EVAL"
+        ]
+      },
+      {
+        "id": "W13",
+        "name": "仓库上下文代码补全",
+        "family_id": "repository-completion",
+        "source_ids": [
+          "REPOBENCH",
+          "CROSSCODEEVAL"
+        ]
+      },
+      {
+        "id": "W14",
+        "name": "交互式代码编辑助手",
+        "family_id": "interactive-code-editing",
+        "source_ids": [
+          "TRACELAB"
+        ]
+      },
+      {
+        "id": "W15",
+        "name": "长程仓库软件工程任务",
+        "family_id": "repository-agent-loop",
+        "source_ids": [
+          "SWE_BENCH",
+          "SWE_VERIFIED",
+          "SWESMITH",
+          "SWE_BENCH_PRO"
+        ]
+      },
+      {
+        "id": "W16",
+        "name": "状态化环境操作",
+        "family_id": "stateful-environment-interaction",
+        "source_ids": [
+          "AGENTBENCH",
+          "SCIENCEWORLD"
+        ]
+      },
+      {
+        "id": "W17",
+        "name": "数据库查询与更新执行",
+        "family_id": "database-query-update",
+        "source_ids": [
+          "AGENTBENCH",
+          "SPIDER"
+        ]
+      },
+      {
+        "id": "W18",
+        "name": "知识图谱查询与遍历",
+        "family_id": "knowledge-graph-traversal",
+        "source_ids": [
+          "AGENTBENCH"
+        ]
+      },
+      {
+        "id": "W19",
+        "name": "网页导航与交互",
+        "family_id": "web-navigation-interaction",
+        "source_ids": [
+          "AGENTBENCH",
+          "MIND2WEB",
+          "WEBARENA",
+          "VISUALWEBARENA",
+          "WORKARENA"
+        ]
+      },
+      {
+        "id": "W20",
+        "name": "操作系统与终端任务",
+        "family_id": "os-command-execution",
+        "source_ids": [
+          "AGENTBENCH",
+          "TERMINAL_BENCH_2_1"
+        ]
+      },
+      {
+        "id": "W21",
+        "name": "桌面GUI操作",
+        "family_id": "desktop-gui-interaction",
+        "source_ids": [
+          "OSWORLD"
+        ]
+      },
+      {
+        "id": "W22",
+        "name": "应用API多步工作流",
+        "family_id": "application-api-workflow",
+        "source_ids": [
+          "APPWORLD",
+          "BFCL",
+          "TOOLBENCH",
+          "DEEPPLANNING"
+        ]
+      },
+      {
+        "id": "W23",
+        "name": "规则约束业务办理与排障",
+        "family_id": "policy-constrained-service",
+        "source_ids": [
+          "TAUBENCH"
+        ]
+      },
+      {
+        "id": "W24",
+        "name": "工具选择与参数生成",
+        "family_id": "tool-call-generation",
+        "source_ids": [
+          "BFCL",
+          "XLAM_TOOL",
+          "TOOLACE"
+        ]
+      },
+      {
+        "id": "W25",
+        "name": "主动证据检索与综合",
+        "family_id": "evidence-search-synthesis",
+        "source_ids": [
+          "GAIA",
+          "BFCL"
+        ]
+      },
+      {
+        "id": "W26",
+        "name": "约束规划与重规划",
+        "family_id": "constraint-planning",
+        "source_ids": [
+          "DEEPPLANNING"
+        ]
+      },
+      {
+        "id": "W27",
+        "name": "科学实验规划",
+        "family_id": "scientific-experiment-planning",
+        "source_ids": [
+          "DISCOVERYBENCH",
+          "SCIENCEWORLD",
+          "LABBENCH",
+          "MLAGENTBENCH",
+          "SCIENCEAGENTBENCH"
+        ]
+      },
+      {
+        "id": "W28",
+        "name": "仿真、分析与验证流水线",
+        "family_id": "simulation-analysis-verification",
+        "source_ids": [
+          "SCIENCEWORLD",
+          "DISCOVERYBENCH",
+          "BIXBENCH",
+          "NATUREBENCH",
+          "SCIENCEAGENTBENCH"
+        ]
+      },
+      {
+        "id": "W29",
+        "name": "科学代码工作流",
+        "family_id": "scientific-coding-workflow",
+        "source_ids": [
+          "SCIENCEAGENTBENCH",
+          "NATUREBENCH",
+          "MLEBENCH",
+          "MLAGENTBENCH",
+          "BIXBENCH",
+          "PAPERBENCH",
+          "DS1000"
+        ]
+      },
+      {
+        "id": "W30",
+        "name": "演化语料检索",
+        "family_id": "evolving-corpus-rag",
+        "source_ids": [
+          "DRAGON_PUBLIC",
+          "TEMPORALWIKI"
+        ]
+      },
+      {
+        "id": "W31",
+        "name": "跨会话对话记忆",
+        "family_id": "conversation-memory-recall",
+        "source_ids": [
+          "LONGMEMEVAL",
+          "LOCOMO"
+        ]
+      },
+      {
+        "id": "W32",
+        "name": "任务经历与环境轨迹记忆",
+        "family_id": "experience-memory-recall",
+        "source_ids": [
+          "LONGMEMEVAL_V2"
+        ]
+      },
+      {
+        "id": "W33",
+        "name": "一般图像理解",
+        "family_id": "image-understanding",
+        "source_ids": [
+          "VISIONARENA",
+          "MMMU"
+        ]
+      },
+      {
+        "id": "W34",
+        "name": "视觉文档与图表理解",
+        "family_id": "visual-document-chart",
+        "source_ids": [
+          "CHARTQA",
+          "MMMU",
+          "DOCVQA"
+        ]
+      },
+      {
+        "id": "W35",
+        "name": "视频理解",
+        "family_id": "video-understanding",
+        "source_ids": [
+          "VIDEOMME",
+          "VIDEOMME_V2",
+          "MVBENCH",
+          "LONGVIDEOBENCH",
+          "STREAMINGBENCH",
+          "OVOBENCH"
+        ]
+      },
+      {
+        "id": "W36",
+        "name": "离线音频识别与理解",
+        "family_id": "offline-audio-understanding",
+        "source_ids": [
+          "LIBRISPEECH",
+          "FLEURS",
+          "WAVCAPS"
+        ]
+      },
+      {
+        "id": "W37",
+        "name": "音频流交互",
+        "family_id": "audio-streaming-interaction",
+        "source_ids": [
+          "FULL_DUPLEX_BENCH",
+          "SPOKENWOZ",
+          "DAILYTALK"
+        ]
+      },
+      {
+        "id": "W38",
+        "name": "文本到语音生成",
+        "family_id": "text-to-speech-generation",
+        "source_ids": [
+          "LIBRITTS",
+          "LJSPEECH"
+        ]
+      },
+      {
+        "id": "W39",
+        "name": "向量表示与相似度／检索任务",
+        "family_id": "embedding-retrieval",
+        "source_ids": [
+          "BEIR_SCIFACT",
+          "BEIR_NFCORPUS",
+          "MSMARCO_PASSAGE",
+          "STSB",
+          "PAWS"
+        ]
+      },
+      {
+        "id": "W40",
+        "name": "相关性重排",
+        "family_id": "reranking",
+        "source_ids": [
+          "BEIR_SCIFACT",
+          "BEIR_NFCORPUS",
+          "MSMARCO_PASSAGE"
+        ]
+      }
+    ],
+    "deliverables": [
+      {
+        "id": "MMLU_PRO",
+        "name": "MMLU-Pro"
+      },
+      {
+        "id": "HLE_VERIFIED",
+        "name": "HLE-Verified"
+      },
+      {
+        "id": "SWE_BENCH_PRO",
+        "name": "SWE-bench-Pro"
+      },
+      {
+        "id": "FRONTIERSCIENCE",
+        "name": "FrontierScience"
+      },
+      {
+        "id": "TERMINAL_BENCH_2_1",
+        "name": "TerminalBench2.1"
+      }
+    ],
+    "source_catalog_sha256": "85d5b86534340dd0030757af3fd89315f4d225c915cddd35a8de6abee0513ce4"
+  },
+  "discovery_complete": true,
+  "dataset_statuses": {
+    "MMLU_PRO": {
+      "state": "not_submitted",
+      "ready_bundles": 0,
+      "report_pr": null
+    },
+    "HLE_VERIFIED": {
+      "state": "ready",
+      "ready_bundles": 1,
+      "report_pr": null
+    },
+    "SWE_BENCH_PRO": {
+      "state": "ready",
+      "ready_bundles": 1,
+      "report_pr": null
+    },
+    "FRONTIERSCIENCE": {
+      "state": "ready",
+      "ready_bundles": 1,
+      "report_pr": null
+    },
+    "TERMINAL_BENCH_2_1": {
+      "state": "ready",
+      "ready_bundles": 1,
+      "report_pr": null
+    }
+  }
+}

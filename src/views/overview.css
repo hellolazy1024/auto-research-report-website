@@ -244,18 +244,6 @@
   gap: 2px;
 }
 
-.bar-vllm {
-  background: var(--color-vllm);
-}
-
-.bar-ascend {
-  background: var(--color-ascend);
-}
-
-.bar-paper {
-  background: var(--color-paper);
-}
-
 .latest-card-counts {
   display: flex;
   flex-wrap: wrap;
@@ -496,66 +484,6 @@
   color: var(--ink-primary);
 }
 
-.segmented-pills,
-.date-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  width: fit-content;
-}
-
-.segmented-pills {
-  padding: 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-}
-
-.pill-btn,
-.preset-chip,
-.filter-reset-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 4px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.pill-btn {
-  border-color: transparent;
-  background: transparent;
-  font-size: 13px;
-}
-
-.pill-btn i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-.overview-filter-close:hover,
-.pill-btn:hover,
-.preset-chip:hover,
-.filter-reset-btn:hover:enabled {
-  background: var(--bg-hover);
-}
-
-.pill-btn[aria-pressed="true"],
-.preset-chip[aria-pressed="true"],
-.overview-date-bound[aria-expanded="true"] {
-  border-color: var(--border-accent);
-  background: var(--brand-soft);
-  color: var(--brand-primary);
-}
-
 .overview-date-bounds,
 .overview-date-month {
   display: grid;
@@ -619,32 +547,7 @@
   margin-top: 8px;
 }
 
-.overview-date-days .preset-chip {
-  padding: 3px 0;
-  white-space: nowrap;
-}
-
-.filter-reset-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
 /* Status Cards */
-.overview-status-card {
-  padding: 28px 24px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  text-align: center;
-  font-size: 14px;
-}
-
-.overview-status-card.error {
-  border-color: var(--status-warn-border);
-  background: var(--status-warn-bg);
-  color: var(--status-warn-ink);
-}
 
 /* Executive KPI Grid */
 .overview-kpi-grid {

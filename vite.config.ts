@@ -34,6 +34,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     base: localReports || pipelinePreview ? "/" : env.VITE_BASE_PATH || "/",
     publicDir: pipelinePreview ? env.VITE_DAILY_REPORTS_DIR : localReports ? "../work/docx-preview" : "public",
     plugins: [react(), groupValidator],
+    build: { rollupOptions: { input: { workbench: "index.html", workloads: "workloads/index.html" } } },
     server: { port: 5173, strictPort: true, proxy: researchProxy },
     preview: { port: 5173, strictPort: true, proxy: researchProxy },
   };

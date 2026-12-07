@@ -8,6 +8,7 @@ import stat
 from pathlib import Path
 
 KEYS = {
+    "ENGINE_SITE_BUDGET_ORIGIN",
     "ENGINE_DATA_DIR",
     "ENGINE_SERVER_TOKEN",
     "ENGINE_GENERATION_CONFIG",

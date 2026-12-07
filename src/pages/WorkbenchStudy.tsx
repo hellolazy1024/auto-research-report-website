@@ -7,6 +7,7 @@ import WorkbenchReportPanel from "./WorkbenchReportPanel";
 import WorkbenchComposer from "./WorkbenchComposer";
 import type { WorkspaceProject } from "./workbench-projects";
 import WorkbenchJobCard from "./WorkbenchJobCard";
+import WorkbenchContentState, { contentFailure, type ContentFailure } from "./WorkbenchContentState";
 import { deletionAcceptedNotice, purgePendingNotice, reportDeletionScope } from "./workbench-retention";
 export default function WorkbenchStudy({ api, id, jobId, revision, available, draft, onDraft, operation, operationError, onGenerate, onChanged, onJob, onLoaded, onJobsLoaded, projects, project, deletedReports, onReportDeleted }: {
   api: WorkbenchApi; id: string; projects: WorkspaceProject[]; project?: string; onJobsLoaded?: (id: string, jobs: Job[]) => void; jobId?: string; revision: number; available: boolean; draft: Draft; onDraft: (draft: Draft) => void;
@@ -15,7 +16,8 @@ export default function WorkbenchStudy({ api, id, jobId, revision, available, dr
 }) {
   const [study, setStudy] = useState<Study>(), [jobs, setJobs] = useState<Job[]>([]), [total, setTotal] = useState(0), [usage, setUsage] = useState<Usage>();
   const [error, setError] = useState(""), [usageError, setUsageError] = useState(""), [loading, setLoading] = useState(true), [refresh, setRefresh] = useState(0);
-  const [reportJob, setReportJob] = useState<Job>(), [jobError, setJobError] = useState("");
+  const [reportJob, setReportJob] = useState<Job>(), [jobError, setJobError] = useState<ContentFailure | undefined>();
+  const [readFailure, setReadFailure] = useState<ContentFailure>();
   const [panelOpen, setPanelOpen] = useState(!!jobId);
   useEffect(() => { setPanelOpen(!!jobId); }, [jobId]);
   useEffect(() => { onJobsLoaded?.(id, jobs); }, [id, jobs, onJobsLoaded]);
@@ -53,7 +55,7 @@ export default function WorkbenchStudy({ api, id, jobId, revision, available, dr
       if (!page.value) return;
       loadedJobCountRef.current = page.value.items.length;
       setStudy(next.value); setJobs(page.value.items); setTotal(page.value.total);
-    }).catch((error) => { if (!controller.signal.aborted) { setError(errorMessage(error));
+    }).catch((error) => { if (!controller.signal.aborted) { setError(errorMessage(error)); setReadFailure(contentFailure(error));
       if (error instanceof WorkbenchError && [404, 410].includes(error.status)) { setStudy(undefined); setJobs([]); setReportJob(undefined); }
     } }).finally(() => { if (!controller.signal.aborted) { setLoading(false); setStudyBusy(false); } });
     api.usage(controller.signal).then((next) => { if (!controller.signal.aborted) { setUsage(next); setUsageError(""); } })
@@ -71,11 +73,11 @@ export default function WorkbenchStudy({ api, id, jobId, revision, available, dr
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", schedule); };
   }, [jobs, study?.activeJobCount, reportJob, refresh, studyBusy, jobBusy, busy]);
   useEffect(() => {
-    setReportJob((old) => old?.id === jobId ? old : undefined); setJobError("");
+    setReportJob((old) => old?.id === jobId ? old : undefined); setJobError(undefined);
     if (!jobId) { setJobBusy(false); return; }
     const controller = new AbortController(); setJobBusy(true);
     api.job(id, jobId, controller.signal).then((job) => { if (!controller.signal.aborted) setReportJob(job); })
-      .catch((error) => { if (!controller.signal.aborted) setJobError(errorMessage(error)); })
+      .catch((error) => { if (!controller.signal.aborted) setJobError(contentFailure(error)); })
       .finally(() => { if (!controller.signal.aborted) setJobBusy(false); });
     return () => controller.abort();
   }, [api, id, jobId, revision, refresh]);
@@ -133,7 +135,7 @@ export default function WorkbenchStudy({ api, id, jobId, revision, available, dr
   }
   useEffect(() => { onLoaded(study); }, [study, onLoaded]);
   if (loading) return <Notice>正在读取当前研究…</Notice>;
-  if (!study) return <Notice error>{error || "内容不存在、已到期或当前账号无法访问。"}<button onClick={() => setRefresh(v => v + 1)}>重新读取研究</button></Notice>;
+  if (!study) return <WorkbenchContentState failure={readFailure ?? contentFailure(undefined)} onRetry={() => setRefresh(v => v + 1)} retryLabel="重新读取研究" />;
   const unavailableQuota = !!usage && (usage.charged >= usage.dailyGenerationLimit || usage.active >= usage.activeJobLimit);
   const visibleJobs = jobs.filter(job => !deletedReports.has(job.reportId ?? job.id));
   const reports = visibleJobs.filter(job => job.status === "complete");

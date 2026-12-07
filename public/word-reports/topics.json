@@ -6016,6 +6016,44 @@
       "entries": []
     },
     {
+      "id": "distributed-parallel-optimization",
+      "title": "分布式并行计算优化",
+      "description": "大模型推理多设备协同：并行配置、集合通信、流水线与专家负载、长上下文分片。",
+      "labels": {},
+      "coverage": {
+        "firstDay": "2026-11-02",
+        "lastDay": "2026-11-30",
+        "days": 4,
+        "prs": 4
+      },
+      "counts": {
+        "total": 4,
+        "byRepository": {
+          "vllm": 1,
+          "vllm-ascend": 2,
+          "sglang": 1
+        }
+      },
+      "entries": []
+    },
+    {
+      "id": "pd-disaggregation",
+      "title": "PD 分离",
+      "description": "从一次在线请求理解 Prefill–Decode 分离，按问题追踪两端配置、路由、KV 交接与复用、灵活执行和故障回收。",
+      "labels": {},
+      "coverage": {
+        "firstDay": "2026-12-03",
+        "lastDay": "2026-12-03",
+        "days": 0,
+        "prs": 0
+      },
+      "counts": {
+        "total": 0,
+        "byRepository": {}
+      },
+      "entries": []
+    },
+    {
       "id": "operator-optimization",
       "title": "算子优化",
       "description": "从两个请求阅读同一篇文章出发，追踪注意力算子怎样读取共享 KV，以及算子融合怎样减少中间张量读写。",

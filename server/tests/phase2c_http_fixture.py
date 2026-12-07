@@ -94,6 +94,9 @@ async def serve(root, version):
         @asynccontextmanager
         async def seeded_lifespan(application):
             async with original_lifespan(application):
+                # Explicit adapter keeps legacy mutation contracts testable.
+                if version == 4:
+                    app.state.agent_runtime.legacy_memory_proposals = True
                 auth = app.state.workbench_auth.store
                 users = {}
                 password_hash = hash_password(PASSWORD)
@@ -158,6 +161,7 @@ async def serve(root, version):
                     memory = kb.propose_memory(
                         owner, session, "live pending memory", source_ids=[reports[0]]
                     )
+                    kb.confirm_memory(owner, memory)
                     viewer = users["viewer-v"]
                     viewer_study = research.create_study(
                         viewer, "Viewer owned project", idempotency_key=str(uuid4())

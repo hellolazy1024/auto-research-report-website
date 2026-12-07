@@ -11,6 +11,7 @@ import WorkbenchAdmin from "./WorkbenchAdmin";
 import WorkbenchArchives from "./WorkbenchArchives";
 import "./workbench.css";
 import "./workbench-agent.css";
+import "./workbench-agent-layout.css";
 
 export default function ResearchWorkbench() {
   const state = useWorkbenchSession(), location = useLocation(), navigate = useNavigate();

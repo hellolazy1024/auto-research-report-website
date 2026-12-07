@@ -8,15 +8,18 @@ SQLite writer contention; SQLite transactions remain the cross-process authority
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import random
 import sqlite3
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep, time
 from uuid import uuid4
 
 from ..agent_storage.control_schema import ControlStoreError
+from ..agent_storage.optional_work import lock_scope
 from .sse import ERROR_STATUS, AgentRuntimeError, EventJournal, fail, json_line, utc_iso
 
 _LEDGER_LOCK = threading.RLock()
@@ -79,6 +82,10 @@ class AgentLedgerManager:
                     code = "idempotency_conflict"
                 raise fail(code if code in ERROR_STATUS else "internal_error") from None
             except sqlite3.OperationalError as exc:
+                from ..agent_storage.optional_work import deadline as optional_deadline
+
+                if optional_deadline.get() is not None:
+                    raise fail("internal_error") from None
                 if not any(word in str(exc).lower() for word in ("locked", "busy")):
                     raise fail("internal_error") from None
                 if monotonic() >= deadline:
@@ -167,7 +174,7 @@ class AgentLedgerManager:
             raise fail("authz_stale")
         digests = request_digests(session_id, normalized_body, idempotency_key)
         candidate = str(uuid4())
-        with _LEDGER_LOCK:
+        with lock_scope(_LEDGER_LOCK):
             self.authorize(owner_user_id, authz_version, write=True)
             with self.kb_store.connection(owner_user_id) as db:
                 session = db.execute(
@@ -258,7 +265,7 @@ class AgentLedgerManager:
             EventJournal(self.kb_store, clock=self.clock).update_metadata(owner, turn, request=body)
 
     def release_if_unstarted(self, turn_id, *, orphaned_only=False, min_age_seconds=None):
-        with _LEDGER_LOCK:
+        with lock_scope(_LEDGER_LOCK):
             row = self.turn(turn_id)
             if row["state"] != "reserved" or row["started"]:
                 return False
@@ -409,23 +416,45 @@ class AgentLedgerManager:
         model_id="jev-1.14",
         canonical_id="typesafe/jev-1.14.0",
         price_version=None,
+        site_tokens=0,
+        site_cost_nusd=0,
+        _db=None,
     ):
         identity = self.call_identity(turn_id, call_index)
-        with _LEDGER_LOCK:
-            turn = self.turn(turn_id)
+        with (
+            lock_scope(_LEDGER_LOCK),
+            self.control_store.transaction() if _db is None else nullcontext(_db) as db,
+        ):
+            turn = db.execute(
+                "SELECT * FROM wb_agent_usage_ledger WHERE turn_id=?", (turn_id,)
+            ).fetchone()
+            if turn is None:
+                raise fail("not_found")
             version = price_version if price_version is not None else turn["price_version"]
             if not isinstance(version, str) or not version.strip():
                 raise fail("invalid_request")
-            existing = self.get_call(identity)
+            existing = db.execute(
+                "SELECT * FROM wb_agent_calls WHERE call_id=?", (identity,)
+            ).fetchone()
             if existing:
                 if tuple(
                     existing[k] for k in ("provider", "model_id", "canonical_id", "price_version")
                 ) != (provider, model_id, canonical_id, version):
                     raise fail("idempotency_conflict")
-                return existing | {"created": False}
+                return dict(existing) | {"created": False}
             # Claim execution BEFORE a call intent. This closes the race against
             # the primitive's release operation, which only checks sent calls.
-            self.control_call(self.control_store.mark_turn_running, turn_id)
+            self.control_call(self.control_store.mark_turn_running, turn_id, db=db)
+            wallet = getattr(self.control_store, "site_budget", None)
+            if wallet is not None:
+                from ..site_budget import SiteBudgetError
+
+                try:
+                    wallet.reserve(
+                        identity, tokens=site_tokens, cost_nusd=site_cost_nusd, track="agent", db=db
+                    )
+                except SiteBudgetError as exc:
+                    raise fail(exc.code) from None
             row = self.control_call(
                 self.control_store.record_agent_call,
                 turn_id,
@@ -436,12 +465,88 @@ class AgentLedgerManager:
                 usage_identity=identity,
                 state="prepared",
                 price_version=version,
+                db=db,
             )
             return row | {"created": True}
 
+    def prepare_optional_call(
+        self, turn_id, *, site_tokens, site_cost_nusd, model_id, canonical_id
+    ):
+        """One optional intent per turn, two wallets, one lock and transaction."""
+        integer(site_tokens)
+        integer(site_cost_nusd)
+        key = "memory_call:v2:" + turn_id
+        with lock_scope(_LEDGER_LOCK), self.control_store.transaction() as db:
+            prior = db.execute("SELECT value FROM wb_runtime_meta WHERE key=?", (key,)).fetchone()
+            if prior:
+                call_id = json.loads(prior[0])["call_id"]
+                return dict(
+                    db.execute(
+                        "SELECT * FROM wb_agent_calls WHERE call_id=?", (call_id,)
+                    ).fetchone()
+                ) | {"created": False}
+            indexes = [
+                int(r[0].rsplit(":", 1)[1])
+                for r in db.execute(
+                    "SELECT call_id FROM wb_agent_calls WHERE turn_id=?", (turn_id,)
+                )
+            ]
+            index = max(indexes, default=0) + 1
+            self.control_call(
+                self.control_store.extend_turn_reservation,
+                turn_id,
+                additional_tokens=site_tokens,
+                additional_cost_nusd=site_cost_nusd,
+                db=db,
+            )
+            call = self.prepare_call(
+                turn_id,
+                index,
+                model_id=model_id,
+                canonical_id=canonical_id,
+                site_tokens=site_tokens,
+                site_cost_nusd=site_cost_nusd,
+                _db=db,
+            )
+            db.execute(
+                "INSERT INTO wb_runtime_meta(key,value) VALUES(?,?)",
+                (
+                    key,
+                    json.dumps(
+                        dict(
+                            call_id=call["call_id"],
+                            purpose="memory_extraction",
+                            tokens=site_tokens,
+                            cost=site_cost_nusd,
+                            released=False,
+                        )
+                    ),
+                ),
+            )
+            return call
+
+    @staticmethod
+    def _release_optional(db, call_id):
+        turn = db.execute(
+            "SELECT turn_id FROM wb_agent_calls WHERE call_id=?", (call_id,)
+        ).fetchone()
+        key = "memory_call:v2:" + turn[0]
+        row = db.execute("SELECT value FROM wb_runtime_meta WHERE key=?", (key,)).fetchone()
+        if row is None:
+            return
+        data = json.loads(row[0])
+        if data["call_id"] != call_id or data["released"]:
+            return
+        db.execute(
+            "UPDATE wb_agent_usage_ledger SET reserved_tokens=reserved_tokens-?,reserved_cost_nusd=reserved_cost_nusd-? WHERE turn_id=?",
+            (data["tokens"], data["cost"], turn[0]),
+        )
+        data["released"] = True
+        db.execute("UPDATE wb_runtime_meta SET value=? WHERE key=?", (json.dumps(data), key))
+
     def _transition(self, call_id, state, **usage):
-        with _LEDGER_LOCK:
-            old = self.get_call(call_id)
+        with lock_scope(_LEDGER_LOCK), self.control_store.transaction() as db:
+            old = db.execute("SELECT * FROM wb_agent_calls WHERE call_id=?", (call_id,)).fetchone()
             if old is None:
                 raise fail("not_found")
             if state == "not_started" and old["state"] not in {"prepared", "not_started"}:
@@ -451,8 +556,15 @@ class AgentLedgerManager:
             for value in usage.values():
                 integer(value)
             if state == "completed":
-                return self.control_call(self._complete_atomic, call_id, usage)
-            return self.control_call(
+                result = self.control_call(self._complete_atomic, call_id, usage, db=db)
+                self._settle_site(
+                    call_id,
+                    usage["input_tokens"] + usage["output_tokens"],
+                    usage["cost_nusd"],
+                    db=db,
+                )
+                return result
+            result = self.control_call(
                 self.control_store.record_agent_call,
                 old["turn_id"],
                 **{
@@ -467,14 +579,24 @@ class AgentLedgerManager:
                     )
                 },
                 state=state,
+                db=db,
                 **usage,
             )
+            wallet = getattr(self.control_store, "site_budget", None)
+            if wallet is not None:
+                if state == "sent_unknown":
+                    wallet.sent(call_id, track="agent", db=db)
+                elif state == "not_started":
+                    self._settle_site(call_id, 0, 0, not_sent=True, db=db)
+            if state == "not_started":
+                self._release_optional(db, call_id)
+            return result
 
-    def _complete_atomic(self, call_id, usage):
+    def _complete_atomic(self, call_id, usage, *, db=None):
         # SQLite's input_tokens+output_tokens silently becomes REAL on overflow;
         # SUM may then overflow or lose precision. Bound all day totals using
         # Python integers before committing any definitive usage.
-        with self.control_store.transaction() as db:
+        with self.control_store.transaction() if db is None else nullcontext(db) as db:
             old = db.execute("SELECT * FROM wb_agent_calls WHERE call_id=?", (call_id,)).fetchone()
             if old["state"] == "completed":
                 if any(old[key] != value for key, value in usage.items()):
@@ -534,6 +656,13 @@ class AgentLedgerManager:
     def mark_call_not_started(self, call_id):
         return self._transition(call_id, "not_started")
 
+    def _settle_site(self, call_id, tokens, cost_nusd, *, not_sent=False, db=None):
+        wallet = getattr(self.control_store, "site_budget", None)
+        if wallet is not None:
+            wallet.settle(
+                call_id, tokens=tokens, cost_nusd=cost_nusd, not_sent=not_sent, track="agent", db=db
+            )
+
     def mark_call_provably_unsent(self, call_id):
         """Only a trusted transport's explicit not_sent result permits this."""
 
@@ -550,8 +679,10 @@ class AgentLedgerManager:
                     "UPDATE wb_agent_calls SET state='not_started',updated_at=? WHERE call_id=?",
                     (self.clock(), call_id),
                 )
+                self._settle_site(call_id, 0, 0, not_sent=True, db=db)
+                self._release_optional(db, call_id)
 
-        with _LEDGER_LOCK:
+        with lock_scope(_LEDGER_LOCK):
             self.control_call(mark)
 
     def complete_call(
@@ -576,7 +707,7 @@ class AgentLedgerManager:
             raise fail("not_found")
         if price_version is not None and price_version != old["price_version"]:
             raise fail("idempotency_conflict")
-        return self._transition(
+        result = self._transition(
             call_id,
             "completed",
             input_tokens=input_tokens,
@@ -585,10 +716,12 @@ class AgentLedgerManager:
             cost_nusd=cost_nusd,
         )
 
+        return result
+
     def extend_turn_reservation(self, turn_id, *, additional_tokens=0, additional_cost_nusd=0):
         integer(additional_tokens)
         integer(additional_cost_nusd)
-        with _LEDGER_LOCK:
+        with lock_scope(_LEDGER_LOCK):
             return self.control_call(
                 self.control_store.extend_turn_reservation,
                 turn_id,
@@ -596,10 +729,43 @@ class AgentLedgerManager:
                 additional_cost_nusd=additional_cost_nusd,
             )
 
-    def settle_turn_if_reconciled(self, turn_id, *, error_code=None):
+    def _finalize_optional_call(self, turn_id, provably_unsent):
+        """One terminal turn's optional intent, under the normal settlement lock.
+
+        A prepared intent never crossed before_send. A sent_unknown intent is
+        refundable only with this process's explicit trusted transport proof.
+        Recovery may release prepared work but never invent that proof.
+        """
+        with self.control_store.transaction() as db:
+            marker = db.execute(
+                "SELECT value FROM wb_runtime_meta WHERE key=?", ("memory_call:v2:" + turn_id,)
+            ).fetchone()
+            if marker is None:
+                return
+            identity = json.loads(marker[0])["call_id"]
+            call = db.execute(
+                "SELECT state FROM wb_agent_calls WHERE call_id=? AND turn_id=?",
+                (identity, turn_id),
+            ).fetchone()
+            if call is None or not (
+                call[0] == "prepared" or call[0] == "sent_unknown" and identity in provably_unsent
+            ):
+                return
+            db.execute(
+                "UPDATE wb_agent_calls SET state='not_started',updated_at=? WHERE call_id=?",
+                (self.clock(), identity),
+            )
+            self._settle_site(identity, 0, 0, not_sent=True, db=db)
+            self._release_optional(db, identity)
+
+    def settle_turn_if_reconciled(
+        self, turn_id, *, error_code=None, finalize_optional=False, provably_unsent=()
+    ):
         if error_code is not None and error_code not in {*ERROR_STATUS, "cancelled"}:
             raise fail("invalid_request")
-        with _LEDGER_LOCK:
+        with lock_scope(_LEDGER_LOCK):
+            if finalize_optional:
+                self._finalize_optional_call(turn_id, provably_unsent)
             turn = self.turn(turn_id)
             if turn["state"] == "released":
                 return turn | {"settlement_state": "settled"}

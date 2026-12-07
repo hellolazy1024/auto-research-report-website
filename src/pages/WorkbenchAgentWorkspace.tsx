@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { FileText, Maximize2, Minimize2, X } from "lucide-react";
 import { WorkbenchError, errorMessage, validId, type Job, type Session, type Study, type WorkbenchApi } from "./workbench-api";
 import { WorkbenchAgentApi } from "./workbench-agent-api";
 import { WorkbenchAgentStreamClient, type AgentTurnStreamHandle } from "./workbench-agent-stream";
@@ -11,7 +12,7 @@ import {
   type WorkbenchMemoryPanelProps, type WorkbenchMemoryProposalProps, type WorkbenchReportPanelAgentProps,
 } from "./workbench-agent-contracts";
 import {
-  agentFailure, agentWorkspaceReducer, createInitialAgentWorkspaceState, isTurnStreaming, normalizeResearchQuery,
+  agentFailure, agentWorkspaceReducer, createInitialAgentWorkspaceState, DEFAULT_PROJECT_SETTINGS, isTurnStreaming, normalizeResearchQuery,
   upsertReference, validResearchQuery, type AgentWorkspaceAction, type LocalResearchDraft, type AgentTurnMemoryProposal, type AgentFailureRecord,
 } from "./workbench-agent-state";
 import { parseAgentResearchParams, researchPath, validSectionParam } from "./workbench-navigation";
@@ -22,11 +23,16 @@ import WorkbenchAgentSessionList from "./WorkbenchAgentSessionList";
 import WorkbenchAgentConversation from "./WorkbenchAgentConversation";
 import WorkbenchAgentComposer from "./WorkbenchAgentComposer";
 import WorkbenchMemoryPanel from "./WorkbenchMemoryPanel";
+import { contentFailure, localizedRequestMessage, type ContentFailure } from "./WorkbenchContentState";
+import WorkbenchAgentDialog from "./WorkbenchAgentDialog";
+import WorkbenchAgentProjectSettings from "./WorkbenchAgentProjectSettings";
+import WorkbenchProjectReports from "./WorkbenchProjectReports";
 
 export interface WorkbenchAgentReportSlotProps {
-  api: WorkbenchApi; available: boolean; job?: Job; jobId?: string; jobs: Job[]; error?: string; context: string;
+  api: WorkbenchApi; available: boolean; job?: Job; jobId?: string; jobs: Job[]; error?: string | ContentFailure; context: string;
   deleted?: boolean; onClose: () => void; onSelect?: (jobId: string) => void; onRetry?: () => void; onCopy?: () => void;
   agent: WorkbenchReportPanelAgentProps;
+  onFullscreen?: () => void; readerFullscreen?: boolean;
 }
 export interface WorkbenchAgentWorkspaceProps {
   api: WorkbenchApi; session: Session; available: boolean; researchSearch: string; onNavigate: (path: string) => void;
@@ -75,9 +81,21 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
   const [overviewDismissed, setOverviewDismissed] = useState(false);
   const [focusRequest, setFocusRequest] = useState(0);
   const [legacyContext, setLegacyContext] = useState("");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [composerNotice, setComposerNotice] = useState("");
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [defaultReaderOpen, setDefaultReaderOpen] = useState(() => window.innerWidth >= 1440);
+  const readerRef = useRef<HTMLElement>(null);
   const splitRef = useRef<HTMLDivElement>(null), textareaRef = useRef<HTMLTextAreaElement>(null);
-  const sidebarRef = useRef<HTMLElement>(null), memoryDrawerRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null), memoryDrawerRef = useRef<HTMLDivElement>(null), memoryBackdropRef = useRef<HTMLButtonElement>(null);
+  const memoryReturnFocusRef = useRef<HTMLElement | null>(null);
   const sidebarWidth = useAgentSidebarWidth(), readerWidth = useAgentReaderWidth();
+  useEffect(() => {
+    const resize = () => { setViewportWidth(window.innerWidth); if (window.innerWidth >= 1024) dispatch({ type: "PATCH", patch: { drawerOpen: false } }); };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   const params = useMemo(() => parseAgentResearchParams(props.researchSearch), [props.researchSearch]);
   const dispatch = useCallback((action: AgentWorkspaceAction) => {
     if (cleared.current && action.type !== "RESET_ALL" && !(action.type === "PATCH" && action.patch.authClearedNotice)) return;
@@ -175,6 +193,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
     }, signal, write);
   }, [contextRequest, dispatch]);
   const memoryApi = useMemo<MemoryClientLike>(() => ({
+    getMemory: rawMemoryApi.getMemory ? (id, signal) => memoryAction(id, next => rawMemoryApi.getMemory!(id, next), signal) : undefined,
     listMemories: (params, signal) => contextRequest(next => rawMemoryApi.listMemories(params, next), signal),
     confirmMemory: (id, signal) => memoryAction(id, next => rawMemoryApi.confirmMemory(id, next), signal, true),
     editMemory: (id, input, signal) => memoryAction(id, next => rawMemoryApi.editMemory(id, input, next), signal, true),
@@ -226,7 +245,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
     writeLock.current = false; setBusy(false); setReconciling(false); setFocusRequest(0);
   }, [streamClient]);
   const showReadError = useCallback((error: unknown, patch: (message: string) => AgentWorkspaceAction) => {
-    if (!cleared.current && !isAgentAbortError(error)) dispatch(patch(error instanceof Error ? error.message : "读取失败，请重试。"));
+    if (!cleared.current && !isAgentAbortError(error)) dispatch(patch(localizedRequestMessage(error)));
   }, [dispatch]);
   const loadUsage = useCallback(async () => {
     const version = ++readVersions.current.usage;
@@ -301,7 +320,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
     // Locally created sessions already have an empty authoritative detail. Do not
     // race an initial GET against the first turn and overwrite its user message.
     if (current.current.sessionDetail?.sessionId === id) return;
-    dispatch({ type: "PATCH", patch: { sessionLoading: true, sessionError: "", researchCardsLoading: true, researchCardsError: "" } });
+    dispatch({ type: "PATCH", patch: { sessionLoading: true, sessionError: "", sessionFailure: undefined, researchCardsLoading: true, researchCardsError: "" } });
     void request(signal => agentApi.getSession(id, signal), controller.signal).then(async detail => {
       if (current.current.activeSessionId !== id) return;
       if (params.projectId && detail.studyId !== params.projectId) throw new AgentApiError("会话与项目不匹配。", "context_mismatch", 400);
@@ -315,7 +334,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         const result = await readCards(id, controller.signal);
         if (result && current.current.activeSessionId === id) dispatch({ type: "PATCH", patch: { researchCards: result.cards.filter(card => card.sessionId === id), researchCardsLoading: false } });
       } catch (error) { showReadError(error, message => ({ type: "PATCH", patch: { researchCardsLoading: false, researchCardsError: message } })); }
-    }).catch(error => showReadError(error, message => ({ type: "PATCH", patch: { sessionLoading: false, researchCardsLoading: false, sessionError: message } })));
+    }).catch(error => showReadError(error, message => ({ type: "PATCH", patch: { sessionLoading: false, researchCardsLoading: false, sessionError: message, sessionFailure: contentFailure(error) } })));
     return () => controller.abort();
   }, [state.activeSessionId, props.available, params.projectId, agentApi, request, readCards, dispatch, showReadError]);
   useEffect(() => {
@@ -346,7 +365,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         page.items.forEach(job => rows.set(job.id, job)); offset += page.items.length;
         if (signal.aborted) throw abortError(); if (offset >= page.total || !page.items.length || before === rows.size) return [...rows.values()]; }
     }, controller.signal).then(projectJobs => dispatch({ type: "READER", patch: { projectJobs } }))
-      .catch(error => showReadError(error, message => ({ type: "READER", patch: { error: message } })));
+      .catch(error => showReadError(error, () => ({ type: "READER", patch: { error: contentFailure(error) } })));
     return () => controller.abort();
   }, [state.activeProjectId, renderedContext, props.available, agentApi, api, request, dispatch, showReadError, revision]);
   useEffect(() => {
@@ -356,11 +375,11 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
     dispatch({ type: "READER", patch: { loading: true, error: undefined } });
     void request(signal => params.legacyStudyId ? api.job(params.legacyStudyId, id, signal) : api.ownerReport(id, signal), controller.signal)
       .then(job => { if (current.current.reader.jobId === id) dispatch({ type: "READER", patch: { job, loading: false } }); })
-      .catch(error => showReadError(error, message => ({ type: "READER", patch: { job: undefined, loading: false, error: message } })));
+      .catch(error => showReadError(error, () => ({ type: "READER", patch: { job: undefined, loading: false, error: contentFailure(error) } })));
     return () => controller.abort();
   }, [state.reader.jobId, renderedContext, props.available, params.legacyStudyId, props.deletedReports, revision, api, request, dispatch, showReadError]);
 
-  function pathForReader(patch: { jobId?: string; tab?: string; sectionId?: string }, close = false) {
+  const pathForReader = useCallback((patch: { jobId?: string; tab?: string; sectionId?: string }, close = false) => {
     const selected = current.current, route = parseAgentResearchParams(propsRef.current.researchSearch), query = new URLSearchParams();
     if (route.legacyConversationId && !selected.activeSessionId) query.set("conversation", route.legacyConversationId);
     else if (route.legacyStudyId && !selected.activeSessionId) query.set("study", route.legacyStudyId);
@@ -374,7 +393,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
       if (section) query.set("section", section);
     }
     return researchPath(query.toString());
-  }
+  }, []);
   function navigateContext(projectId: string | null, sessionId?: string) {
     const query = new URLSearchParams(); if (projectId) query.set("project", projectId); if (sessionId) query.set("session", sessionId);
     propsRef.current.onNavigate(researchPath(query.toString()));
@@ -385,7 +404,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
   function selectSession(item: AgentSession) {
     contextChange(); dispatch({ type: "SELECT_SESSION", projectId: item.studyId, sessionId: item.sessionId }); navigateContext(item.studyId, item.sessionId);
   }
-  function openReport(id: string, sectionId?: string) {
+  const openReport = useCallback((id: string, sectionId?: string) => {
     if (!validId(id) || (sectionId && !validSectionParam(sectionId)) || cleared.current) return;
     const selected = current.current;
     const jobId = selected.reader.projectJobs.find(job => job.id === id || job.reportId === id)?.id || id;
@@ -393,13 +412,15 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
     dispatch({ type: "READER", patch: { jobId, open: true, mobilePane: "reader", tab, sectionId: sectionId || undefined,
       ...(changed ? { job: undefined, error: undefined, loading: true, knownSections: [] } : {}) } });
     propsRef.current.onNavigate(pathForReader({ jobId, tab, sectionId: sectionId ?? "" }));
-  }
+  }, [dispatch, pathForReader]);
   function closeReader() {
+    setDefaultReaderOpen(false);
     dispatch({ type: "READER", patch: { open: false, fullscreen: false, mobilePane: "chat" } });
     propsRef.current.onNavigate(pathForReader({}, true));
     textareaRef.current?.focus();
   }
   function focusComposer() {
+    if (viewportWidth < 1280) { setDefaultReaderOpen(false); dispatch({ type: "READER", patch: { open: false } }); }
     dispatch({ type: "READER", patch: { fullscreen: false, mobilePane: "chat" } });
     setFocusRequest(value => value + 1);
   }
@@ -602,25 +623,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
             }
           }
           if (event.event === "tool.called" && event.payload.tool === "research_query" && event.payload.status === "pending_confirmation") void refreshResearch(event.payload.callId);
-          if (event.event === "memory.proposed" || (event.event === "memory.updated" && event.payload.operation !== "retracted"
-            && (event.payload.operation === "created" || !current.current.activeTurn?.memoryProposals.find(item => item.memoryId === event.payload.memoryId)?.body))) {
-            // Proposals omit the optimistic concurrency version. Read it from
-            // the server before offering edit+confirm; never invent a version.
-            const proposalId = event.event === "memory.proposed" ? event.payload.proposalId : event.payload.memoryId;
-            const hydrationEpoch = memoryHydrationEpochRef.current.get(proposalId) || 0;
-            const hydrateCurrent = () => valid() && !deadMemoryIdsRef.current.has(proposalId)
-              && hydrationEpoch === (memoryHydrationEpochRef.current.get(proposalId) || 0);
-            void (async () => {
-              for (let offset = 0; hydrateCurrent();) {
-                const page = await memoryApi.listMemories({ studyId: current.current.activeProjectId || undefined, limit: 100, offset });
-                if (!hydrateCurrent()) return;
-                const memory = page.items.find(item => item.memoryId === proposalId && item.sessionId === turn.sessionId);
-                if (memory) { memoryChanged(memory); return; }
-                if (!page.hasMore || !page.items.length) return;
-                offset += page.items.length;
-              }
-            })().catch(() => { /* The knowledge drawer can retry the version read. */ });
-          }
+          if (event.event === "memory.updated" && current.current.memoryDrawerOpen) setMemoryRefresh(value => value + 1);
           if (event.event === "turn.completed") { void loadUsage(); void loadIndex(); }
         },
         onStateChange: streamState => { if (valid()) dispatch({ type: "STREAM_STATE", turnId: turn.turnId, streamState }); }, onError,
@@ -723,6 +726,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
   async function prepareResearch(draft: LocalResearchDraft, previous?: ResearchCard) {
     if (researchLocked(previous?.callId) || !validResearchQuery(draft.query) || !current.current.projects.some(project => project.id === draft.projectId)) return;
     const callId = crypto.randomUUID();
+    let created: ResearchCard | undefined;
     await perform(async signal => {
       readVersions.current.cards++;
       const sessionId = await ensureSession(signal);
@@ -731,7 +735,18 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
       dispatch({ type: "PATCH", patch: { localDraftResearchCard: null, researchCardsLoading: false } });
       dispatch({ type: "UPSERT_RESEARCH_CARD", card });
       if (previous?.status === "pending_confirmation") await supersedeResearch(previous.callId, signal);
+      const previousStarted = previous && current.current.researchCards.some(item => item.callId === previous.callId && (item.jobId || ["confirmed", "confirming"].includes(item.status)));
+      if (!previousStarted && !Object.values(current.current.pendingFailures).some(failure => failure.operationKind === "research_supersede")) created = card;
     }, error => researchFailure(error, "research_draft", callId));
+    return created;
+  }
+  async function startResearch(draft: LocalResearchDraft, previous?: ResearchCard) {
+    if (writeLock.current || !canWrite() || researchLocked(previous?.callId) || Object.values(current.current.pendingFailures).some(failure => failure.operationKind === "research_supersede")) return;
+    const context = contextEpoch.current;
+    const reusable = previous && previous.projectId === draft.projectId && previous.query === normalizeResearchQuery(draft.query) && previous.days === draft.days
+      && previous.confirmationExpiresAt * (previous.confirmationExpiresAt < 1e12 ? 1000 : 1) > Date.now();
+    const card = reusable ? previous : await prepareResearch(draft, previous);
+    if (card && context === contextEpoch.current && !cleared.current) await confirmResearch(card, draft);
   }
   function finishSupersede(callId: string) {
     supersededCards.current.add(callId); readVersions.current.cards++;
@@ -838,10 +853,20 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
       onEditAndConfirm: scrubbed ? undefined : (id, body, version) => mutate(id, () => memoryApi.editMemory(id, { body, version, confirm: true }), writable, version),
       onReject: scrubbed ? undefined : id => mutate(id, () => memoryApi.rejectMemory(id), accessible),
       onUndo: scrubbed ? undefined : id => mutate(id, () => memoryApi.undoMemory(id), accessible),
-      onOpenMemoryPanel: () => { if (contextCurrent()) dispatch({ type: "PATCH", patch: { memoryDrawerOpen: true } }); },
+      onOpenMemoryPanel: openMemoryDrawer,
     };
   }
+  function openMemoryDrawer() {
+    if (!contextCurrent()) return;
+    // Native inert blurs the opener during React's commit, before drawer effects run.
+    memoryReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dispatch({ type: "PATCH", patch: { memoryDrawerOpen: true, drawerOpen: false } });
+  }
+  const [memoryRefresh, setMemoryRefresh] = useState(0);
   const memoryPanelProps: WorkbenchMemoryPanelProps = {
+    refreshKey: memoryRefresh,
+    hideWriteMode: true, backdropRef: memoryBackdropRef,
+    projects: state.projects, sourceTitles: Object.fromEntries(state.sessions.map(item => [item.sessionId, item.title])),
     open: state.memoryDrawerOpen, disabled: !props.available, onClose: () => { if (contextCurrent()) dispatch({ type: "PATCH", patch: { memoryDrawerOpen: false } }); },
     memoryApi, sessionId: state.activeSessionId, studyId: state.activeProjectId, memoryMode: state.sessionDetail?.memoryMode ?? "confirm_first",
     consentVersion: state.sessionDetail?.consentVersion, memberRole: session.member.role,
@@ -852,6 +877,13 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         sessions: current.current.sessions.map(item => item.sessionId === result.sessionId ? { ...item, ...result } : item) } });
     },
     onMemoryChanged: memoryChanged, onAuthLost: error => { if (renderedGeneration === generation.current && alive.current) authLostRef.current(error); },
+    onOpenEvidence: source => {
+      if (!contextCurrent() || !validId(source.studyId) || !validId(source.reportId) || !validSectionParam(source.nodeId)) return;
+      contextChange();
+      dispatch({ type: "SELECT_PROJECT", projectId: source.studyId });
+      dispatch({ type: "PATCH", patch: { memoryDrawerOpen: false } });
+      propsRef.current.onNavigate(researchPath(new URLSearchParams({ project: source.studyId, job: source.reportId, tab: "outline", section: source.nodeId }).toString()));
+    },
   };
   const reportJobId = state.reader.jobId;
   const reportContextCurrent = () => contextCurrent() && reportJobId === current.current.reader.jobId;
@@ -875,6 +907,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
   }
 
   const reportAgent: WorkbenchReportPanelAgentProps = {
+    defaultStructured: true,
     enabled: true, projectId: state.activeProjectId ?? undefined, memberRole: session.member.role, notesApi,
     activeTab: state.reader.tab, activeSectionId: state.reader.sectionId,
     onTabChange: tab => { if (!reportContextCurrent()) return; dispatch({ type: "READER", patch: { tab } }); propsRef.current.onNavigate(pathForReader({ tab })); },
@@ -890,6 +923,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         dispatch({ type: "ADD_REFERENCE", reference: { ...payload.reference, studyId: projectId || undefined } });
         const text = current.current.composer.text;
         dispatch({ type: "COMPOSER", patch: { text: text.trim() ? `${text.trimEnd()}\n${payload.promptDraft}` : payload.promptDraft } });
+        setComposerNotice("已加入输入框");
       });
     },
     onDeriveSubResearch: payload => {
@@ -899,15 +933,17 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         dispatch({ type: "PATCH", patch: { localDraftResearchCard: { projectId: projectId || "", query: payload.queryDraft, days: payload.days ?? 30 } } });
         dispatch({ type: "COMPOSER", patch: { selectedSkill: "research_query" } });
         if (payload.sourceReference) dispatch({ type: "ADD_REFERENCE", reference: { ...payload.sourceReference, studyId: projectId || undefined } });
+        setComposerNotice("已加入输入框");
       });
     },
     onNotesChanged: () => { /* The Notes client is authoritative; the next turn retrieves fresh notes. */ },
     onAuthLost: error => { if (renderedGeneration === generation.current && alive.current) authLostRef.current(error); },
   };
   const slotProps: WorkbenchAgentReportSlotProps = {
+    onFullscreen: () => dispatch({ type: "READER", patch: { fullscreen: !state.reader.fullscreen, open: true } }), readerFullscreen: state.reader.fullscreen,
     api: readerApi, available: props.available, job: state.reader.job, jobId: state.reader.jobId,
     jobs: state.reader.projectJobs.filter(job => !props.deletedReports.has(job.reportId || job.id)), error: state.reader.error,
-    context: [state.projects.find(project => project.id === state.activeProjectId)?.name || "独立会话", legacyContext || state.sessionDetail?.title].filter(Boolean).join(" · "),
+    context: [state.projects.find(project => project.id === state.activeProjectId)?.name || "未归入项目的对话", legacyContext || state.sessionDetail?.title].filter(Boolean).join(" · "),
     deleted: !!state.reader.jobId && props.deletedReports.has(state.reader.job?.reportId || state.reader.jobId), onClose: () => { if (reportContextCurrent()) closeReader(); },
     onSelect: id => { if (reportContextCurrent()) openReport(id); }, onRetry: () => { if (reportContextCurrent()) setRevision(value => value + 1); },
     onCopy: () => { if (reportContextCurrent()) void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}#${pathForReader({})}`).catch(() => undefined); }, agent: reportAgent,
@@ -920,16 +956,22 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
       : state.reader.knownSections.find(reference => reference.reportId === reportId && reference.reportVersion?.trim())?.reportVersion;
     return { id: `report:${reportId}${reportVersion ? `:${reportVersion}` : ""}`, kind: "report", label: job.query || `报告 #${job.number}`, reportId, reportVersion, studyId: state.activeProjectId || undefined };
   });
+  const readerOpen = state.reader.open || defaultReaderOpen;
+  const readerDrawer = readerOpen && viewportWidth < 1280;
   useEffect(() => {
-    if (!state.memoryDrawerOpen && !state.drawerOpen) return;
-    const element = state.memoryDrawerOpen ? memoryDrawerRef.current : sidebarRef.current;
+    if (!state.memoryDrawerOpen && !state.drawerOpen && !readerDrawer) return;
+    const element = state.memoryDrawerOpen ? memoryDrawerRef.current : state.drawerOpen ? sidebarRef.current : readerRef.current;
     if (!element) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const targets = () => [...element.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')]
-      .filter(item => !item.closest("[hidden]") && getComputedStyle(item).display !== "none");
+      .filter(item => !item.closest("[hidden], [inert]") && getComputedStyle(item).display !== "none"
+        && (item.checkVisibility?.({ visibilityProperty: true }) ?? true));
     (targets()[0] || element).focus();
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); dispatch({ type: "PATCH", patch: { memoryDrawerOpen: false, drawerOpen: false } }); }
+      if (event.key === "Escape") { event.preventDefault();
+        if (state.memoryDrawerOpen || state.drawerOpen) dispatch({ type: "PATCH", patch: { memoryDrawerOpen: false, drawerOpen: false } });
+        else closeReader();
+      }
       if (event.key !== "Tab") return;
       const items = targets(), first = items[0], last = items[items.length - 1];
       if (!first) { event.preventDefault(); element.focus(); }
@@ -937,22 +979,33 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
       else if (!event.shiftKey && (document.activeElement === last || !element.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
     };
     element.addEventListener("keydown", keydown);
-    return () => { element.removeEventListener("keydown", keydown); if (previous?.isConnected && !cleared.current) previous.focus(); };
-  }, [state.memoryDrawerOpen, state.drawerOpen, dispatch]);
+    return () => {
+      element.removeEventListener("keydown", keydown);
+      const returnTarget = state.memoryDrawerOpen
+        ? [memoryReturnFocusRef.current, readerDrawer ? readerRef.current : textareaRef.current]
+          .find(item => item?.isConnected && !item.closest("[inert], [hidden]"))
+        : previous;
+      if (returnTarget?.isConnected && !cleared.current) returnTarget.focus();
+    };
+  }, [state.memoryDrawerOpen, state.drawerOpen, readerDrawer, dispatch]);
   if (state.authClearedNotice) return <section className="wb-agent-workspace"><p role="status">{state.authClearedNotice}</p></section>;
   const mobileTabs = <div className="wb-agent-mobile-tabs" aria-label="工作区面板">
-    <button aria-pressed={state.reader.mobilePane === "chat"} onClick={() => dispatch({ type: "READER", patch: { mobilePane: "chat", fullscreen: false } })}>对话</button>
-    <button aria-pressed={state.reader.mobilePane === "reader"} onClick={() => dispatch({ type: "READER", patch: { mobilePane: "reader", open: true } })}>阅读</button>
+    <button aria-pressed={!readerOpen} onClick={closeReader}>对话</button>
+    <button aria-pressed={readerOpen} onClick={() => dispatch({ type: "READER", patch: { mobilePane: "reader", open: true } })}>阅读</button>
     <button className="wb-agent-drawer-toggle" onClick={() => dispatch({ type: "PATCH", patch: { drawerOpen: true } })}>项目</button>
   </div>;
   const uncertain = turnUncertain() || state.activeTurn?.failure?.category === "status_unknown" || reconciling;
+  const projectSettings = state.activeProjectId ? state.projectSettingsById[state.activeProjectId] ?? DEFAULT_PROJECT_SETTINGS : DEFAULT_PROJECT_SETTINGS;
+  const renameSession = (id: string, title: string) => perform(async signal => { const item = await request(next => agentApi.renameSession(id, title, next), signal); const detail = current.current.sessionDetail;
+    dispatch({ type: "PATCH", patch: { sessions: current.current.sessions.map(old => old.sessionId === id ? item : old), ...(detail?.sessionId === id ? { sessionDetail: { ...detail, ...item } } : {}) } }); void loadIndex(); });
+  const returnToReportList = () => { setDefaultReaderOpen(true); dispatch({ type: "READER", patch: { jobId: undefined, job: undefined, error: undefined, open: true, fullscreen: false } }); props.onNavigate(pathForReader({}, true)); };
   const sessionReady = !state.activeSessionId || (state.sessionDetail?.sessionId === state.activeSessionId && state.sessionDetail.studyId === state.activeProjectId);
   return <section className={`wb-agent-workspace${state.drawerOpen ? " wb-agent-drawer-open" : ""}`} aria-label="个人 Agent 研究工作区"
-    style={{ ...sidebarWidth.style, ...readerWidth.style }} data-reader-open={state.reader.open} data-reader-fullscreen={state.reader.fullscreen}
+    style={{ ...sidebarWidth.style, ...readerWidth.style }} data-reader-open={readerOpen} data-reader-fullscreen={state.reader.fullscreen} data-sidebar-collapsed={sidebarCollapsed && !state.drawerOpen}
     data-mobile-pane={state.reader.mobilePane} data-memory-open={state.memoryDrawerOpen}>
     <button className="wb-agent-drawer-backdrop" hidden={!state.drawerOpen} tabIndex={-1} aria-label="关闭项目抽屉" onClick={() => dispatch({ type: "PATCH", patch: { drawerOpen: false } })} />
-    <aside id="wb-agent-sidebar" ref={sidebarRef} className="wb-agent-sidebar" aria-label="项目与对话" role={state.drawerOpen ? "dialog" : undefined} aria-modal={state.drawerOpen || undefined} tabIndex={-1} inert={state.memoryDrawerOpen}>
-      <WorkbenchAgentSessionList state={state} memberRole={session.member.role} disabled={!props.available} busy={busy}
+    <aside id="wb-agent-sidebar" ref={sidebarRef} className="wb-agent-sidebar" aria-label="项目与对话" role={state.drawerOpen ? "dialog" : undefined} aria-modal={state.drawerOpen || undefined} tabIndex={-1} inert={state.memoryDrawerOpen || (readerDrawer && !state.drawerOpen) || (viewportWidth < 1024 && !state.drawerOpen)}>
+      <WorkbenchAgentSessionList state={state} memberRole={session.member.role} disabled={!props.available} busy={busy} collapsed={sidebarCollapsed && !state.drawerOpen} onToggleSidebar={() => setSidebarCollapsed(value => !value)}
         onSearch={searchQuery => dispatch({ type: "PATCH", patch: { searchQuery } })} onToggleProject={projectId => dispatch({ type: "TOGGLE_PROJECT", projectId })}
         onSelectProject={selectProject} onSelectSession={selectSession} onNewSession={id => void startNewSession(id)}
         onCreateProject={name => perform(async signal => {
@@ -961,16 +1014,14 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         }, error => dispatch({ type: "PATCH", patch: { projectsError: errorMessage(error) } }))}
         onRenameProject={(id, name) => perform(async signal => { const project = await request(() => api.renameStudy(id, name), signal); dispatch({ type: "PATCH", patch: { projects: current.current.projects.map(item => item.id === id ? project : item) } }); void loadIndex(); }, error => dispatch({ type: "PATCH", patch: { projectsError: errorMessage(error) } }))}
         onDeleteProject={id => perform(async signal => { await request(() => api.deleteStudy(id), signal); if (current.current.activeProjectId === id) selectProject(null); dispatch({ type: "PATCH", patch: { projects: current.current.projects.filter(item => item.id !== id), sessions: current.current.sessions.filter(item => item.studyId !== id) } }); void loadIndex(); }, error => dispatch({ type: "PATCH", patch: { projectsError: errorMessage(error) } }))}
-        onRenameSession={(id, title) => perform(async signal => { const item = await request(next => agentApi.renameSession(id, title, next), signal); const detail = current.current.sessionDetail;
-          dispatch({ type: "PATCH", patch: { sessions: current.current.sessions.map(old => old.sessionId === id ? item : old), ...(detail?.sessionId === id ? { sessionDetail: { ...detail, ...item } } : {}) } }); void loadIndex(); })}
+        onRenameSession={renameSession}
         onDeleteSession={id => perform(async signal => { await request(next => agentApi.deleteSession(id, next), signal); if (current.current.activeSessionId === id) selectProject(current.current.activeProjectId); dispatch({ type: "PATCH", patch: { sessions: current.current.sessions.filter(item => item.sessionId !== id) } }); void loadIndex(); })}
-        onSettingsChange={patch => void updateSettings(patch)} onRefreshUsage={() => void loadUsage()} onOpenReport={openReport}
-        onOverview={() => { setOverviewDismissed(false); dispatch({ type: "PATCH", patch: { drawerOpen: false } }); props.onNavigate("/research?view=reports"); }}
-        onArchives={props.onArchives} onMemory={() => dispatch({ type: "PATCH", patch: { memoryDrawerOpen: true, drawerOpen: false } })} onCloseDrawer={() => dispatch({ type: "PATCH", patch: { drawerOpen: false } })} />
+        onProjectSettings={id => { if (id !== state.activeProjectId) selectProject(id); setSourcesOpen(true); }}
+        onMemory={openMemoryDrawer} onCloseDrawer={() => dispatch({ type: "PATCH", patch: { drawerOpen: false } })} />
     </aside>
     <WorkbenchWorkspaceResize width={sidebarWidth.width} onChange={sidebarWidth.change} label="调整左侧栏宽度" min={184} max={360} edge="left" unit="px" ariaControls="wb-agent-sidebar" />
     <div className="wb-agent-split" ref={splitRef} inert={state.drawerOpen || state.memoryDrawerOpen}>
-      <main className="wb-agent-main">{mobileTabs}
+      <main className="wb-agent-main" inert={readerDrawer}>{mobileTabs}
         {Object.entries(confirmedSupersedes).filter(([, sessionId]) => sessionId === state.activeSessionId).map(([callId]) =>
           <p role="alert" key={callId}>原研究草案已确认执行，已保留原任务进度卡；请勿重复确认新草案以免二次扣费。草案：{callId}</p>)}
         {params.invalid && <p role="alert">链接包含无效参数，已忽略不安全的坐标。</p>}
@@ -978,36 +1029,40 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
           <WorkbenchReportOverview api={readerApi} available={props.available} revision={revision} deletedReports={props.deletedReports}
             onOpen={(_conversation, jobId) => openReport(jobId)} onClose={closeReader} onSource={(conversation, job) => props.onNavigate(researchPath(new URLSearchParams({ conversation, ...(job ? { job } : {}) }).toString()))} onArchives={props.onArchives} /></>}
         <WorkbenchAgentConversation state={state} hidden={params.overview && !overviewDismissed} memberRole={session.member.role} disabled={!props.available || uncertain || !sessionReady} busy={busy} legacyContext={legacyContext}
-          onOpenReport={openReport} onToggleReader={() => {
-            if (state.reader.open) closeReader();
+          knowledgeCount={[projectSettings.use_reports, projectSettings.use_notes, projectSettings.use_public_daily, projectSettings.use_global_memory].filter(Boolean).length} onAvailableSources={() => setSourcesOpen(true)} onRenameTitle={title => state.activeSessionId ? renameSession(state.activeSessionId, title) : Promise.resolve()}
+          onOpenReport={openReport} readerOpen={readerOpen} onExample={text => { const deep = text.startsWith("@深度研究 "); dispatch({ type: "COMPOSER", patch: { text: deep ? text.replace(/^@深度研究\s+/, "") : text, selectedSkill: deep ? "research_query" : null } }); focusComposer(); }} onToggleReader={() => {
+            if (readerOpen) closeReader();
             else if (state.reader.jobId) openReport(state.reader.jobId, state.reader.sectionId);
             else dispatch({ type: "READER", patch: { open: true, mobilePane: "reader" } });
           }}
-          onToggleDrawer={() => dispatch({ type: "PATCH", patch: { drawerOpen: !state.drawerOpen } })} onMemory={() => dispatch({ type: "PATCH", patch: { memoryDrawerOpen: true } })}
-          onCancelTurn={() => void cancelTurn()} onRefresh={() => void refreshStatus()} onResend={() => void sendTurn()}
+          onToggleDrawer={() => dispatch({ type: "PATCH", patch: { drawerOpen: !state.drawerOpen } })}
+          onRefresh={() => void refreshStatus()} onResend={() => void sendTurn()}
           onRefreshFailure={failure => void refreshStatus(failure.key)}
           onRetryUncertainTurn={sessionId => void retryUncertainTurn(sessionId)}
           onDismissFailure={failure => { if (failure.inspected && !reconciling && !writeLock.current && (failure.operationKind !== "turn" || !isTurnStreaming(current.current.activeTurn))) resolveFailure(failure); }}
           onRetrySupersede={failure => void retrySupersede(failure)} recoveryBusy={busy || reconciling}
           onPrepareResearch={(draft, card) => void prepareResearch(draft, card)} onConfirmResearch={(card, draft) => void confirmResearch(card, draft)} onRejectResearch={card => void rejectResearch(card)} onRefreshResearch={id => void refreshResearch(id)}
+          onStartResearch={(draft, card) => void startResearch(draft, card)}
           memoryProposalProps={proposalProps} renderMemoryProposal={props.renderMemoryProposal} />
-        <div hidden={params.overview && !overviewDismissed} className="wb-agent-composer-slot"><WorkbenchAgentComposer composer={state.composer} memberRole={session.member.role} disabled={!props.available || busy || state.sessionLoading || uncertain || !sessionReady}
+        <div hidden={params.overview && !overviewDismissed} className="wb-agent-composer-slot">{composerNotice && <p role="status" className="wb-agent-composer-notice">{composerNotice}</p>}<WorkbenchAgentComposer composer={state.composer} memberRole={session.member.role} disabled={!props.available || busy || state.sessionLoading || uncertain || !sessionReady}
+          settings={projectSettings}
           streaming={isTurnStreaming(state.activeTurn)} textareaRef={textareaRef} reports={reports} sections={state.reader.knownSections}
-          onChange={patch => dispatch({ type: "COMPOSER", patch })} onSelectSkill={skill => {
+          onChange={patch => { setComposerNotice(""); dispatch({ type: "COMPOSER", patch }); }} onSelectSkill={skill => {
             dispatch({ type: "COMPOSER", patch: { selectedSkill: skill } });
-            if (skill === "research_query") dispatch({ type: "PATCH", patch: { localDraftResearchCard: { projectId: current.current.activeProjectId || "", query: current.current.composer.text, days: 30 } } });
           }} onAddReference={reference => dispatch({ type: "ADD_REFERENCE", reference })} onSend={() => void sendTurn()} onCancelTurn={() => void cancelTurn()} /></div>
       </main>
       <WorkbenchWorkspaceResize width={readerWidth.width} onChange={readerWidth.change} label="调整右侧报告栏宽度" min={30} max={62} step={2} shiftStep={5} edge="right" unit="%" containerWidth={() => splitRef.current?.getBoundingClientRect().width || window.innerWidth || 1280} className="wb-agent-reader-resizer" ariaControls="wb-agent-reader" />
-      <section className="wb-agent-reader" id="wb-agent-reader" aria-label="报告阅读面板">{mobileTabs}<header className="wb-agent-reader-heading"><h2>报告阅读</h2><div className="wb-agent-actions">
-        <button className="wb-agent-drawer-toggle" onClick={() => dispatch({ type: "PATCH", patch: { drawerOpen: true } })}>项目与对话</button>
-        <button onClick={() => dispatch({ type: "READER", patch: { fullscreen: !state.reader.fullscreen, open: true } })}>{state.reader.fullscreen ? "退出全屏" : "全屏阅读"}</button></div></header>
-        {props.renderReportPanel ? props.renderReportPanel(slotProps) : <WorkbenchReportPanel {...slotProps} />}
+      <section ref={readerRef} className="wb-agent-reader" id="wb-agent-reader" role={readerDrawer ? "dialog" : undefined} aria-modal={readerDrawer || undefined} aria-label="报告阅读面板" tabIndex={-1}>{mobileTabs}<header className="wb-agent-reader-heading" hidden={!!state.reader.jobId}><h2><FileText size={17} aria-hidden="true" />项目报告</h2><div className="wb-agent-actions">
+        <button className="wb-agent-icon-button" aria-label={state.reader.fullscreen ? "退出全屏" : "全屏阅读"} title={state.reader.fullscreen ? "退出全屏" : "全屏阅读"} onClick={() => dispatch({ type: "READER", patch: { fullscreen: !state.reader.fullscreen, open: true } })}>{state.reader.fullscreen ? <Minimize2 size={17} aria-hidden="true" /> : <Maximize2 size={17} aria-hidden="true" />}</button>
+        <button className="wb-agent-icon-button" aria-label="关闭报告栏" title="关闭报告栏" onClick={closeReader}><X size={18} aria-hidden="true" /></button></div></header>
+        {props.renderReportPanel ? props.renderReportPanel(slotProps) : state.reader.jobId ? <WorkbenchReportPanel {...slotProps} onBack={returnToReportList} /> : <WorkbenchProjectReports key={state.activeProjectId || "all"} api={readerApi} projectId={state.activeProjectId} jobs={slotProps.jobs} available={props.available} onOpen={openReport} onDeleted={props.onReportDeleted} />}
       </section>
     </div>
-    <button className="wb-agent-memory-backdrop" hidden={!state.memoryDrawerOpen} tabIndex={-1} aria-label="关闭记忆抽屉" onClick={memoryPanelProps.onClose} />
-    <div className="wb-agent-memory-drawer" ref={memoryDrawerRef} hidden={!state.memoryDrawerOpen} role="dialog" aria-modal="true" aria-label="个人知识库与记忆" tabIndex={-1}>
+    <button className="wb-agent-reader-backdrop" hidden={!readerDrawer} tabIndex={-1} aria-label="关闭报告抽屉" onClick={closeReader} />
+    <button ref={memoryBackdropRef} className="wb-agent-memory-backdrop" hidden={!state.memoryDrawerOpen} tabIndex={-1} aria-label="关闭记忆抽屉" onClick={memoryPanelProps.onClose} />
+    <div className="wb-agent-memory-drawer" ref={memoryDrawerRef} hidden={!state.memoryDrawerOpen} tabIndex={-1}>
       {state.memoryDrawerOpen && (props.renderMemoryPanel ? props.renderMemoryPanel(memoryPanelProps) : <WorkbenchMemoryPanel {...memoryPanelProps} />)}
     </div>
+    {sourcesOpen && <WorkbenchAgentDialog title="可用资料" onClose={() => setSourcesOpen(false)}><p className="wb-agent-meta">{state.activeProjectId ? `对 ${state.projects.find(project => project.id === state.activeProjectId)?.name || "当前"} 项目中的所有对话生效` : "未归入项目的对话使用默认资料范围；想调整请把对话移入项目。"}</p><WorkbenchAgentProjectSettings settings={projectSettings} memberRole={session.member.role} loading={state.settingsLoading} saving={state.settingsSaving} error={state.settingsError} disabled={!state.activeProjectId || !props.available} onChange={patch => void updateSettings(patch)} /></WorkbenchAgentDialog>}
   </section>;
 }

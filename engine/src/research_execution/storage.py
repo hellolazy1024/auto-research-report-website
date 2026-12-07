@@ -8,6 +8,7 @@ import stat
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
+from threading import local
 from time import time
 from uuid import UUID
 
@@ -92,6 +93,7 @@ class EngineStore:
         self.generation_config = generation_config
         self.max_active = max_active
         self.clock = clock
+        self.execution_context = local()
         with self.connection(write=True) as conn:
             tables = {
                 r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -229,6 +231,8 @@ class EngineStore:
                              started_at=?,updated=?,revision=revision+1 WHERE id=?""",
                     (now, now, row["id"]),
                 )
+                # The pinned worker calls query on the same thread as claim_next.
+                self.execution_context.identity = row["id"]
                 return {
                     "id": row["id"],
                     "query": payload["query"],
@@ -242,6 +246,9 @@ class EngineStore:
             row = self._row(conn, identity)
             if row["cancel_requested"] or row["status"] != "running":
                 raise ExecutionCancelled()
+            if stage == "site_budget_exhausted":
+                self._finish(conn, row, "failed", "site_budget_exhausted")
+                return
             conn.execute(
                 "UPDATE executions SET stage=?,updated=?,revision=revision+1 WHERE id=?",
                 (stage if stage in STAGES else "processing", self.clock(), identity),

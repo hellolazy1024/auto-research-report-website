@@ -19,7 +19,7 @@ import struct
 import threading
 import weakref
 from collections.abc import Callable, Mapping
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -122,7 +122,7 @@ CREATE TABLE wb_project_settings (
  study_id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL,
  use_reports INTEGER NOT NULL DEFAULT 1 CHECK(use_reports IN (0,1)),
  use_notes INTEGER NOT NULL DEFAULT 1 CHECK(use_notes IN (0,1)),
- use_global_memory INTEGER NOT NULL DEFAULT 0 CHECK(use_global_memory IN (0,1)),
+ use_global_memory INTEGER NOT NULL DEFAULT 1 CHECK(use_global_memory IN (0,1)),
  use_public_daily INTEGER NOT NULL DEFAULT 1 CHECK(use_public_daily IN (0,1)), updated_at REAL NOT NULL,
  FOREIGN KEY(study_id,owner_user_id) REFERENCES wb_research_studies(id,owner_user_id) ON DELETE CASCADE
 );
@@ -346,6 +346,13 @@ def _verify_definitions(db, auth_version, *, v4, workspace=False):
     contract = _schema_contract(auth_version, v4, workspace)
     for table, (columns, checks, indexes, fks) in contract.items():
         actual = _column_definitions(db, table)
+        if table == "wb_project_settings" and "use_global_memory" in actual:
+            # The only accepted legacy difference is the old default. The
+            # versioned runtime migration rebuilds it before accepting writes.
+            old = actual["use_global_memory"]
+            expected = columns["use_global_memory"]
+            if old[3] == "0" and old[:3] + old[4:] == expected[:3] + expected[4:]:
+                actual["use_global_memory"] = expected
         required = columns
         if table not in CONTROL_PLANE_V4_TABLES | WORKSPACE_TABLES:
             required = {
@@ -530,6 +537,18 @@ def _safe_file(info):
         raise ControlSchemaError("unsafe Control-Plane file type, links, or permissions")
 
 
+def _proc_fd_available():
+    try:
+        info = os.stat("/proc/self/fd")
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return False
+        raise
+    if not stat.S_ISDIR(info.st_mode):
+        raise ControlSchemaError("/proc/self/fd must be a directory")
+    return True
+
+
 def _check_sidecars(directory, basename):
     for suffix in ("-wal", "-shm", "-journal"):
         for attempt in range(3):
@@ -618,7 +637,13 @@ class _ControlPathWatch:
             self._entry_names.clear()
             self._entries.clear()
 
-    def add(self, directory, *, entries=False, entry_name=None):
+    def close(self):
+        self._finalize()
+        self._watches.clear()
+        self._entry_names.clear()
+        self._entries.clear()
+
+    def add(self, directory, *, entries=False, entry_name=None, verified_path=None):
         # IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR. Watch the pinned directory
         # inode, so moving any ancestor leaves evidence even after restoration.
         mask = 0x400 | 0x800 | 0x01000000
@@ -627,10 +652,16 @@ class _ControlPathWatch:
             # names when reading: concurrent WAL/SHM/journal churn is harmless.
             # IN_MASK_ADD preserves any existing inode and entry watches.
             mask |= 0x20000000 | 0x40 | 0x80 | 0x100 | 0x200
-        watch = self._add(self.fd, os.fsencode(f"/proc/self/fd/{directory}"), mask)
+        target = f"/proc/self/fd/{directory}"
+        if verified_path is not None:
+            mask |= 0x02000000  # IN_DONT_FOLLOW: never watch a substituted symlink.
+            target = str(verified_path)
+        watch = self._add(self.fd, os.fsencode(target), mask)
         if watch < 0:
             raise OSError(ctypes.get_errno(), "cannot watch Control-Plane directory")
         self._watches.add(watch)
+        if verified_path is not None:
+            _verify_directory_chain(((directory, verified_path),))
         if entry_name is not None:
             self._entry_names.setdefault(watch, set()).add(os.fsencode(entry_name))
         elif entries:
@@ -671,17 +702,117 @@ def _is_unwritable_dir(info):
     return _is_root_immutable_dir(info) or not (info.st_mode & 0o222)
 
 
-def _check_sqlite_inode(path, directory, identity, *, connection):
+def _verify_directory_chain(chain):
+    for descriptor, verified_path in chain:
+        pinned = os.fstat(descriptor)
+        current = os.stat(verified_path, follow_symlinks=False)
+        if (
+            not stat.S_ISDIR(pinned.st_mode)
+            or not stat.S_ISDIR(current.st_mode)
+            or (pinned.st_dev, pinned.st_ino) != (current.st_dev, current.st_ino)
+        ):
+            raise ControlSchemaError("Control-Plane database path changed during open")
+
+
+class _ControlPathGuard:
+    """Own a no-/proc watch queue and pinned descriptors for the full path."""
+
+    def __init__(self, verified_dir, *, entries=False):
+        self.verified_dir = Path(verified_dir)
+        if not self.verified_dir.is_absolute() or ".." in self.verified_dir.parts:
+            raise ControlSchemaError("explicit absolute directory path required")
+        self.chain = []
+        self.watch = _ControlPathWatch()
+        try:
+            ancestor_flags = (
+                getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+            leaf_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            verified_path = Path(self.verified_dir.anchor)
+            anchor_is_leaf = self.verified_dir == verified_path
+            directory = os.open(verified_path, leaf_flags if anchor_is_leaf else ancestor_flags)
+            self.chain.append((directory, verified_path))
+            parent_wd = self.watch.add(
+                directory, entries=anchor_is_leaf and entries, verified_path=verified_path
+            )
+            for index, component in enumerate(self.verified_dir.parts[1:]):
+                parent_info = os.fstat(directory)
+                if parent_info.st_mode & 0o022 and not (
+                    parent_info.st_mode & stat.S_ISVTX and parent_info.st_uid == 0
+                ):
+                    raise ControlSchemaError("unsafe writable ancestor directory")
+                leaf = index == len(self.verified_dir.parts) - 2
+                child = os.open(component, leaf_flags if leaf else ancestor_flags, dir_fd=directory)
+                child_path = verified_path / component
+                self.chain.append((child, child_path))
+                try:
+                    child_wd = self.watch.add(
+                        child, entries=leaf and entries, verified_path=child_path
+                    )
+                except OSError as exc:
+                    if leaf or exc.errno != errno.EACCES or not _is_unwritable_dir(os.fstat(child)):
+                        raise
+                    if parent_wd is not None:
+                        self.watch.add(
+                            directory,
+                            entries=True,
+                            entry_name=component,
+                            verified_path=verified_path,
+                        )
+                    elif not _is_root_immutable_dir(parent_info):
+                        raise
+                    child_wd = None
+                directory, verified_path, parent_wd = child, child_path, child_wd
+            if os.fstat(directory).st_mode & 0o022:
+                raise ControlSchemaError("unsafe writable database parent")
+            self.directory = directory
+            self.verify()
+        except BaseException:
+            self.close()
+            raise
+
+    def enable_entries(self):
+        self.watch.add(self.directory, entries=True, verified_path=self.verified_dir)
+
+    def verify(self):
+        _verify_directory_chain(self.chain)
+
+    def check(self, basename):
+        self.watch.check(basename)
+
+    def close(self):
+        try:
+            self.watch.close()
+        finally:
+            while self.chain:
+                descriptor, _ = self.chain.pop()
+                os.close(descriptor)
+
+
+def _check_sqlite_inode(path, directory, identity, *, connection, verified_dir=None, chain=None):
     current = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
     _safe_file(current)
     if (current.st_dev, current.st_ino) != identity:
         raise ControlSchemaError("Control-Plane database replaced during open")
-    canonical = os.readlink(f"/proc/self/fd/{directory}") + "/" + path.name
+    canonical = (
+        os.readlink(f"/proc/self/fd/{directory}") + "/" + path.name
+        if verified_dir is None
+        else str(Path(verified_dir) / path.name)
+    )
     main = next(
         (row[2] for row in connection.execute("PRAGMA database_list") if row[1] == "main"), None
     )
-    if not main or os.path.realpath(main) != canonical:
+    if (
+        not main
+        or os.path.realpath(main) != canonical
+        or (verified_dir is not None and os.path.normpath(main) != canonical)
+    ):
         raise ControlSchemaError("SQLite opened a different database path")
+    if verified_dir is not None:
+        if not chain:
+            raise ControlSchemaError("verified database directory chain required")
+        _verify_directory_chain(chain)
+        return
     # The caller watches every ancestor and the DB entry from BEFORE stat/open
     # through AFTER this check. That proves this filename stayed bound to the
     # pinned inode while SQLite resolved/opened it, including pUnused fd reuse.
@@ -703,7 +834,37 @@ def _check_sqlite_inode(path, directory, identity, *, connection):
 def _open_control(database_path, *, readonly=False):
     path = _path(database_path)
     directory = db = None
+    guard = None
     try:
+        proc_fd = _proc_fd_available()
+        if not proc_fd:
+            with _CONTROL_DESCRIPTOR_LOCK:
+                guard = _ControlPathGuard(path.parent, entries=True)
+                directory = guard.directory
+                info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+                _safe_file(info)
+                identity = info.st_dev, info.st_ino
+                _check_sidecars(directory, path.name)
+                guard.verify()
+                guard.check(path.name)
+                uri = (guard.verified_dir / path.name).as_uri() + (
+                    "?mode=ro" if readonly else "?mode=rw"
+                )
+                db = sqlite3.connect(uri, uri=True, timeout=30, isolation_level=None)
+                guard.check(path.name)
+                db.execute("PRAGMA schema_version").fetchone()
+                _check_sqlite_inode(
+                    path,
+                    directory,
+                    identity,
+                    connection=db,
+                    verified_dir=guard.verified_dir,
+                    chain=guard.chain,
+                )
+                _check_sidecars(directory, path.name)
+                guard.check(path.name)
+            yield db
+            return
         # Bound the number of inotify instances even during a request burst.
         # This mutex is held only through opening/verification, never user SQL.
         with _CONTROL_DESCRIPTOR_LOCK, _control_path_watch(os.getpid()) as watch:
@@ -761,9 +922,19 @@ def _open_control(database_path, *, readonly=False):
     finally:
         try:
             if db is not None:
-                db.close()
+                # Release SQL locks before waiting on the descriptor mutex;
+                # close would otherwise roll back this transaction implicitly.
+                if db.in_transaction:
+                    db.rollback()
+                # Last-connection close can unlink WAL/SHM. Serialize it with
+                # path verification so another opener cannot inspect a sidecar
+                # halfway through our own unlink; all inode checks stay intact.
+                with _CONTROL_DESCRIPTOR_LOCK:
+                    db.close()
         finally:
-            if directory is not None:
+            if guard is not None:
+                guard.close()
+            elif directory is not None:
                 os.close(directory)
 
 
@@ -1019,6 +1190,7 @@ SAFE_ERROR_CODES = frozenset(
         "authz_stale",
         "source_deleted",
         "source_archived",
+        "site_budget_exhausted",
         "quota_exceeded",
     }
 )
@@ -1033,6 +1205,47 @@ class ControlPlaneStore:
         verify_control_plane_v4(database_path)
         self.database_path, self.clock = _path(database_path), clock
         self.revocation_dir = revocation_dir
+        self.migrate_memory_defaults()
+
+    def migrate_memory_defaults(self):
+        """Owner-approved one-time reset; later explicit choices are never reset."""
+        with _open_control(self.database_path) as existing:
+            if existing.execute(
+                "SELECT 1 FROM wb_runtime_meta WHERE key='memory_defaults:v2'"
+            ).fetchone():
+                return
+        with _open_control(self.database_path) as db, writer_transaction(db):
+            if not db.execute(
+                "SELECT 1 FROM wb_runtime_meta WHERE key='memory_defaults:v2'"
+            ).fetchone():
+                db.execute("UPDATE wb_project_settings SET use_global_memory=1")
+                sql = db.execute(
+                    "SELECT sql FROM sqlite_master WHERE name='wb_project_settings'"
+                ).fetchone()[0]
+                default = next(
+                    row[4]
+                    for row in db.execute("PRAGMA table_info(wb_project_settings)")
+                    if row[1] == "use_global_memory"
+                )
+                if default == "0":
+                    db.execute(
+                        "ALTER TABLE wb_project_settings RENAME TO wb_project_settings_memory_v1"
+                    )
+                    db.execute(
+                        re.sub(
+                            r"(use_global_memory\s+INTEGER\s+NOT\s+NULL\s+DEFAULT\s+)0",
+                            r"\g<1>1",
+                            sql,
+                            flags=re.IGNORECASE,
+                        )
+                    )
+                    db.execute(
+                        "INSERT INTO wb_project_settings(study_id,owner_user_id,use_reports,use_notes,use_global_memory,use_public_daily,updated_at) SELECT study_id,owner_user_id,use_reports,use_notes,use_global_memory,use_public_daily,updated_at FROM wb_project_settings_memory_v1"
+                    )
+                    db.execute("DROP TABLE wb_project_settings_memory_v1")
+                db.execute(
+                    "INSERT INTO wb_runtime_meta(key,value) VALUES('memory_defaults:v2','1')"
+                )
 
     @contextmanager
     def connection(self):
@@ -1044,7 +1257,10 @@ class ControlPlaneStore:
             ensure_control_revocations_replayed(
                 self.database_path.parent, connection=db, revocation_dir=self.revocation_dir
             )
-            yield db
+            from .optional_work import bounded_sql
+
+            with bounded_sql(db):
+                yield db
 
     @contextmanager
     def transaction(self):
@@ -1285,6 +1501,14 @@ class ControlPlaneStore:
                     raise IdempotencyConflictError()
                 return dict(old)
             day = utc_day_for_timestamp(now)
+            wallet = getattr(self, "site_budget", None)
+            if wallet is not None:
+                from ..site_budget import SiteBudgetError
+
+                try:
+                    wallet.ensure_available(db)
+                except SiteBudgetError as exc:
+                    raise ControlStoreError(exc.code, 429) from None
             usage = self._usage(db, owner_user_id, day)
             active = db.execute(
                 "SELECT count(*) FROM wb_agent_usage_ledger WHERE owner_user_id=? AND state IN ('reserved','running')",
@@ -1319,10 +1543,12 @@ class ControlPlaneStore:
                 ).fetchone()
             )
 
-    def extend_turn_reservation(self, turn_id, *, additional_tokens=0, additional_cost_nusd=0):
+    def extend_turn_reservation(
+        self, turn_id, *, additional_tokens=0, additional_cost_nusd=0, db=None
+    ):
         _integer(additional_tokens)
         _integer(additional_cost_nusd)
-        with self.transaction() as db:
+        with self.transaction() if db is None else nullcontext(db) as db:
             turn = db.execute(
                 "SELECT * FROM wb_agent_usage_ledger WHERE turn_id=?", (turn_id,)
             ).fetchone()
@@ -1350,8 +1576,8 @@ class ControlPlaneStore:
                 ).fetchone()
             )
 
-    def mark_turn_running(self, turn_id):
-        with self.transaction() as db:
+    def mark_turn_running(self, turn_id, *, db=None):
+        with self.transaction() if db is None else nullcontext(db) as db:
             row = db.execute(
                 "SELECT * FROM wb_agent_usage_ledger WHERE turn_id=?", (turn_id,)
             ).fetchone()
@@ -1378,6 +1604,7 @@ class ControlPlaneStore:
         cached_tokens=0,
         cost_nusd=0,
         price_version: str | None = None,
+        db=None,
     ):
         for value in (input_tokens, output_tokens, cached_tokens, cost_nusd):
             _integer(value)
@@ -1385,7 +1612,7 @@ class ControlPlaneStore:
             raise ValueError("invalid call state")
         if state != "completed" and any((input_tokens, output_tokens, cached_tokens, cost_nusd)):
             raise ValueError("only completed calls carry definitive usage")
-        with self.transaction() as db:
+        with self.transaction() if db is None else nullcontext(db) as db:
             turn = db.execute(
                 "SELECT * FROM wb_agent_usage_ledger WHERE turn_id=?", (turn_id,)
             ).fetchone()
@@ -1547,23 +1774,40 @@ class ControlPlaneStore:
         *,
         use_reports=True,
         use_notes=True,
-        use_global_memory=False,
+        use_global_memory=None,
         use_public_daily=True,
     ):
-        flags = (use_reports, use_notes, use_global_memory, use_public_daily)
+        explicit = use_global_memory is not None
+        flags = (
+            use_reports,
+            use_notes,
+            True if use_global_memory is None else use_global_memory,
+            use_public_daily,
+        )
         if any(type(v) not in (bool, int) or v not in (0, 1) for v in flags):
             raise ValueError("boolean settings required")
         with self.transaction() as db:
             self._member(db, owner_user_id, write=True)
+            if not explicit:
+                old = db.execute(
+                    "SELECT use_global_memory FROM wb_project_settings WHERE study_id=? AND owner_user_id=?",
+                    (study_id, owner_user_id),
+                ).fetchone()
+                flags = (use_reports, use_notes, bool(old[0]) if old else True, use_public_daily)
             if not db.execute(
                 "SELECT 1 FROM wb_research_studies WHERE id=? AND owner_user_id=?",
                 (study_id, owner_user_id),
             ).fetchone():
                 raise ControlStoreError("not_found", 404)
             db.execute(
-                "INSERT INTO wb_project_settings VALUES(?,?,?,?,?,?,?) ON CONFLICT(study_id) DO UPDATE SET use_reports=excluded.use_reports,use_notes=excluded.use_notes,use_global_memory=excluded.use_global_memory,use_public_daily=excluded.use_public_daily,updated_at=excluded.updated_at",
+                "INSERT INTO wb_project_settings(study_id,owner_user_id,use_reports,use_notes,use_global_memory,use_public_daily,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(study_id) DO UPDATE SET use_reports=excluded.use_reports,use_notes=excluded.use_notes,use_global_memory=excluded.use_global_memory,use_public_daily=excluded.use_public_daily,updated_at=excluded.updated_at",
                 (study_id, owner_user_id, *map(int, flags), self.clock()),
             )
+            if explicit:
+                db.execute(
+                    "INSERT INTO wb_runtime_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    ("memory_choice:v2:" + study_id, str(int(use_global_memory))),
+                )
 
     def get_project_settings(self, owner_user_id, study_id):
         with self.connection() as db:

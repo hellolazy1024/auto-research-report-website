@@ -6,12 +6,12 @@ import { THINKING_PHASE_LABELS, RESEARCH_DAYS, normalizeResearchQuery, validRese
 
 export function ThinkingPhaseCard({ phase, status }: { phase: AgentThinkingPhase; status?: AgentThinkingStatus }) {
   if (!Object.hasOwn(THINKING_PHASE_LABELS, phase)) return null;
-  return <div className="wb-agent-thinking-card" role="status">{THINKING_PHASE_LABELS[phase]}{status === "completed" ? " · 已完成" : "…"}</div>;
+  return <details className="wb-agent-thinking-card"><summary role="status">{THINKING_PHASE_LABELS[phase]}{status === "completed" ? " · 已完成" : "…"}</summary></details>;
 }
 export function RetrievalTraceCard({ hits, sourceArchived, summary, onOpenReport }: {
   hits: RetrievalTraceHit[]; sourceArchived?: boolean; summary?: string; onOpenReport?: (id: string, sectionId?: string) => void;
 }) {
-  return <section className="wb-agent-retrieval-card" aria-label="检索来源"><h3>检索来源</h3>
+  return <details className="wb-agent-retrieval-card" aria-label="检索来源"><summary>已检索 {hits.length} 条资料</summary>
     <p className="wb-agent-meta">检索相关性表示资料与查询的匹配程度，不代表事实准确性。</p>
     {summary && <p>{summary}</p>}
     {sourceArchived && <span className="wb-agent-archived-badge">原文已归档</span>}
@@ -23,14 +23,15 @@ export function RetrievalTraceCard({ hits, sourceArchived, summary, onOpenReport
       <p>{hit.text}</p>
       {hit.reportId && onOpenReport && <button onClick={() => onOpenReport(hit.reportId!, hit.sectionId)}>查看来源章节</button>}
     </li>)}</ul>
-  </section>;
+  </details>;
 }
 export interface ResearchConfirmCardProps {
   card: ResearchCard | LocalResearchDraft; projects: Study[]; standalone: boolean; memberRole?: MemberRole;
   usage?: AgentUsageSummary | null; busy?: boolean; disabled?: boolean;
   onConfirm: (input: LocalResearchDraft) => void; onPrepare?: (input: LocalResearchDraft) => void; onCancel: () => void;
+  onStart?: (input: LocalResearchDraft) => void;
 }
-export function ResearchConfirmCard({ card, projects, standalone, memberRole, usage, busy, disabled, onConfirm, onPrepare, onCancel }: ResearchConfirmCardProps) {
+export function ResearchConfirmCard({ card, projects, standalone, memberRole, usage, busy, disabled, onConfirm, onPrepare, onCancel, onStart }: ResearchConfirmCardProps) {
   const serverCard = "callId" in card ? card : undefined;
   const needsExplicitProject = standalone || !card.projectId;
   const [projectId, setProjectId] = useState(needsExplicitProject ? "" : card.projectId);
@@ -43,8 +44,8 @@ export function ResearchConfirmCard({ card, projects, standalone, memberRole, us
   const expired = serverCard && serverCard.confirmationExpiresAt * (serverCard.confirmationExpiresAt < 1e12 ? 1000 : 1) <= Date.now();
   const blocked = disabled || busy || readonly || !chosen || !projectValid || !queryValid;
   const changed = !!serverCard && (projectId !== serverCard.projectId || input.query !== serverCard.query || days !== serverCard.days);
-  return <section className="wb-agent-research-confirmation" aria-label="研究查询确认"><h3>@研究查询 · {serverCard ? "等待确认" : "本地草稿"}</h3>
-    {needsExplicitProject && <p>独立会话须先显式选择目标项目，绝不静默归属</p>}
+  return <section className="wb-agent-research-confirmation" aria-label="深度研究确认"><h3>深度研究</h3>
+    {needsExplicitProject && <p>请选择报告归属的目标项目。</p>}
     <label>目标项目<select aria-label="目标项目" value={projectId} disabled={busy || readonly} onChange={event => { setProjectId(event.target.value); setChosen(true); }}>
       <option value="">请选择目标项目</option>{projects.map(project => <option value={project.id} key={project.id}>{project.name}</option>)}
     </select></label>
@@ -52,18 +53,16 @@ export function ResearchConfirmCard({ card, projects, standalone, memberRole, us
     {!queryValid && <p role="status">请输入 2–120 个字符，且包含文字或数字。</p>}
     <label>时间范围<select aria-label="研究时间范围" value={days} disabled={busy || readonly} onChange={event => setDays(Number(event.target.value) as ResearchDays)}>
       {RESEARCH_DAYS.map(value => <option key={value} value={value}>{value} 天</option>)}</select></label>
-    <div className="wb-agent-confirm-quota"><p>Track 1 剩余每日额度：{remaining ?? "待确认"}</p>
-      <p>活跃任务 {quota?.active ?? track1?.active ?? "—"} / {quota?.activeJobLimit ?? track1?.activeJobLimit ?? "—"}</p>
-      <p>北京时间日界 (Asia/Shanghai) · 重置时间 {quota?.resetsAt ?? track1?.resetsAt ?? "待确认"}</p></div>
-    <p className="wb-agent-confirm-eta">预计耗时依据：{card.estimatedDurationBasis || "尚无可靠估计"}</p>
-    {readonly && <p className="wb-agent-readonly-banner">Viewer 角色为只读权限，不可发起研究。</p>}
-    {expired && <p role="status">确认凭证已过期，请重新准备确认卡。</p>}
-    {serverCard?.lastErrorCode && <p role="status">上次确认已回退：{serverCard.lastErrorCode}。核对后可再次明确确认。</p>}
-    {changed && <p role="status">研究参数已修改，请重新准备确认卡后确认。</p>}
-    {!serverCard && <p>本地草稿尚未提交。准备确认卡不会消耗研究额度。</p>}
+    <p className="wb-agent-confirm-eta">预计需要十几分钟。点击开始研究后会消耗 1 次研究次数。</p>
+    {(remaining === 0 || (quota && quota.remainingActive <= 0)) && <p role="status">当前请求次数较多，请稍后再试。</p>}
+    {readonly && <p className="wb-agent-readonly-banner">当前账号为只读权限，不能发起研究。</p>}
+    {expired && <p role="status">确认已过期，开始研究时将重新核对。</p>}
+    {serverCard?.lastErrorCode && <p role="status">上次请求未能执行，请核对后重试。</p>}
+    {changed && <p role="status">将按修改后的问题与范围开始研究。</p>}
     <div className="wb-agent-confirm-actions">
-      {onPrepare && (!serverCard || changed || expired) && <button disabled={blocked} onClick={() => onPrepare(input)}>准备确认卡</button>}
-      <button className="wb-agent-primary" disabled={blocked || !serverCard || changed || expired || remaining === 0 || (quota && quota.remainingActive <= 0)} onClick={() => onConfirm(input)}>确认并消耗 1 次研究额度</button>
+      {onStart ? <button className="wb-agent-primary" disabled={blocked || remaining === 0 || (quota && quota.remainingActive <= 0)} onClick={() => onStart(input)}>开始研究</button> : <>
+        {onPrepare && (!serverCard || changed || expired) && <button disabled={blocked} onClick={() => onPrepare(input)}>准备确认卡</button>}
+        <button className="wb-agent-primary" disabled={blocked || !serverCard || changed || expired || remaining === 0 || (quota && quota.remainingActive <= 0)} onClick={() => onConfirm(input)}>开始研究</button></>}
       <button className="wb-agent-cancel" disabled={busy} onClick={onCancel}>取消</button>
     </div>
   </section>;
@@ -79,25 +78,26 @@ export function ResearchProgressCard({ card, onOpenReport, onRefresh }: { card: 
       aria-current={phase === stage ? "step" : undefined} data-state={card.stageHistory?.includes(stage) && phase !== stage ? "complete" : "pending"}>{progressLabels[stage]}</li>)}</ol>
     <div className="wb-agent-progress-badges">{(phase === "supplementing" || phase === "revising") && <span className="wb-agent-revision-badge">{progressLabels[phase]}</span>}
       {(card.reportArchived || phase === "archived") && <span className="wb-agent-archived-badge">原文已归档</span>}</div>
-    {(card.errorCode || card.lastErrorCode) && <p role="alert">{card.errorCode || card.lastErrorCode} · {card.retryable ? "可在核实状态后显式重试" : "请刷新查看任务状态"}</p>}
-    {card.reason && <p>{card.reason}</p>}
+    {(card.errorCode || card.lastErrorCode) && <><p role="alert">报告生成暂时失败，请刷新查看任务状态。</p><details><summary>诊断详情</summary>{card.errorCode || card.lastErrorCode}</details></>}
+    {card.reason && <p>{/[\u3400-\u9fff]/.test(card.reason) ? card.reason : "任务未能完成，请稍后重试。"}</p>}
     {reportId && (card.reportReady || phase === "ready" || card.jobStatus === "complete") && <button className="wb-agent-open-report" onClick={() => onOpenReport(reportId)}>打开报告</button>}
     {onRefresh && <button onClick={onRefresh}>刷新研究状态</button>}
   </section>;
 }
 export function AgentFailureCard({ failure, onResend, onRefresh, onDismiss, onRetrySupersede, onRetryUncertainTurn, disabled }: { failure: AgentFailureRecord; onResend?: () => void; onRefresh?: () => void; onDismiss?: () => void; onRetrySupersede?: () => void; onRetryUncertainTurn?: () => void; disabled?: boolean }) {
-  const titles = { not_sent: "未发送", status_unknown: "状态未知", execution_failed: "执行失败", quota_exceeded: "额度不足" };
-  return <section role="alert" className="wb-agent-failure-card" data-category={failure.category}><h3>{titles[failure.category]}</h3><p>{failure.message}</p>
+  const titles = { not_sent: "未提交，可重试", status_unknown: "已提交，正在确认", execution_failed: "失败", quota_exceeded: "达到使用上限" };
+  const message = failure.category === "status_unknown" ? "已提交，正在确认状态。请先刷新查看结果，避免重复提交。" : failure.category === "quota_exceeded" ? "当前请求次数较多，请稍后再试。" : /[\u3400-\u9fff]/.test(failure.message) ? failure.message : "请求未能完成，请稍后重试。";
+  return <section role="alert" className="wb-agent-failure-card" data-category={failure.category}><h3>{titles[failure.category]}</h3><p>{message}</p>
     {failure.category === "status_unknown" && <p>请求可能已被执行。请勿盲目重新发送，以免重复执行或重复计费；请先刷新查看状态。</p>}
     {failure.category === "not_sent" && <p>请求尚未进入执行，可明确重新发送。</p>}
-    {failure.category === "quota_exceeded" && <p>请等待额度重置或联系管理员调整限额。Track 1 按北京时间 (Asia/Shanghai) 日界重置；Track 2 按 UTC 日界重置。</p>}
-    {failure.traceId && <p className="wb-agent-meta">追踪编号：{failure.traceId}</p>}
+    {failure.code === "site_budget_exhausted" ? <p>全站试用额度暂不可用，请稍后重试或联系管理员</p> : failure.category === "quota_exceeded" && <p>请稍后再试，或联系管理员。</p>}
+    {failure.traceId && <details className="wb-agent-meta"><summary>诊断详情</summary><p>追踪编号：{failure.traceId}</p><p>{failure.code}</p></details>}
     {failure.retryAfterSeconds !== undefined && <p>建议等待 {failure.retryAfterSeconds} 秒后再操作。</p>}
     {failure.category !== "status_unknown" && failure.canResendDraft && onResend && <button disabled={disabled} onClick={onResend}>{failure.category === "not_sent" ? "重新发送" : "明确重试"}</button>}
     {onRefresh && <button disabled={disabled} onClick={onRefresh}>{failure.category === "status_unknown" ? "刷新状态" : "刷新查看状态"}</button>}
     {onDismiss && <button disabled={disabled} onClick={onDismiss}>{failure.operationKind === "turn" ? "我已核对会话记录，解除锁定" : "我已核对并关闭提示"}</button>}
-    {onRetrySupersede && <button disabled={disabled} onClick={onRetrySupersede}>重试作废旧草案</button>}
-    {onRetryUncertainTurn && <button disabled={disabled} onClick={onRetryUncertainTurn}>用原幂等键重试原请求</button>}
+    {onRetrySupersede && <button disabled={disabled} onClick={onRetrySupersede}>重新核对研究请求</button>}
+    {onRetryUncertainTurn && <button disabled={disabled} onClick={onRetryUncertainTurn}>核实原请求</button>}
   </section>;
 }
 export function AgentMemoryProposalCard({ renderMemoryProposal, ...props }: WorkbenchMemoryProposalProps & { renderMemoryProposal?: (props: WorkbenchMemoryProposalProps) => ReactNode }) {

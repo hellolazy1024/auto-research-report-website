@@ -29,7 +29,8 @@
       "src/pages/aclgraph-data/problems-5-6.json",
       "src/pages/pipeline-reordering-data.json",
       "src/pages/inference-diagnosis-data/problems.json",
-      "topics/slo-inference-execution/problems.json"
+      "topics/slo-inference-execution/problems.json",
+      "src/pages/distributed-parallel-data/problems.json"
     ],
     "globs": [
       {
@@ -43,6 +44,14 @@
     ]
   },
   "topicSources": [
+    {
+      "id": "distributed-parallel-analysis",
+      "path": "src/pages/distributed-parallel-data/problems.json",
+      "adapter": "aclgraph_analysis",
+      "topicId": "distributed-parallel-optimization",
+      "include": ["problems[*].prs with problem/gap context", "PR problem/optimization/effectsAndLimits/evidenceRefs"],
+      "boundary": "Only assembled runtime problems are indexed. Authored questions/papers/prs fragments are maintenance sources, not additional observations. Paper and documentation links never become PR identities."
+    },
     {
       "id": "inference-diagnosis-analysis",
       "path": "src/pages/inference-diagnosis-data/problems.json",

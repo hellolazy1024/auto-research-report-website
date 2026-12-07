@@ -36,6 +36,12 @@ def test_every_kind_has_canonical_bounded_private_frames(tmp_path, kind):
     )
     if kind == "note":
         options["identity_aliases"] = (note_revocation_identity("app", "raw-external-note-secret"),)
+    if kind == "memory_suppression":
+        target = "memory_suppression:" + "a" * 64
+        options.update(
+            min_version=30 * 86400,
+            identity_aliases=("memory_scope:" + "b" * 64, "memory_condition:" + "c" * 64),
+        )
     receipt = record_revocation(
         tmp_path, kind=kind, owner_user_id=OWNER, target_id=target, now_ns=10, **options
     )

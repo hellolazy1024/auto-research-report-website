@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全周期观测 · Workload Observatory</title>
+<link rel="stylesheet" href="./observatory.css">
+<aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><div>Workload<small>OBSERVATORY</small></div></div><a class="workbench-return" href="../#/">← 返回 Workbench</a><div class="nav-label">观测与分析</div><nav aria-label="页面导航"><a class="active" href="#data-import">当前结果</a><a href="#anomaly-decisions">诊断总览</a><a href="#batch">关系与证据</a><a href="#within-analysis">类内分析</a><a href="#supplementary-stage">分布与对照</a><a href="#review-stage">AI 分析</a></nav><div class="sidebar-foot">C · 负载条件　B · 实际行为<br>P · 系统压力　Z · 运行配置</div></aside>
+<header class="page-header" id="overview"><a class="workbench-mobile" href="../#/">返回 Workbench</a><h1>负载异常诊断</h1><p id="load-status" role="status">正在读取分析结果…</p></header>
+<section class="panel" id="data-import">
+<div class="source-heading">
+<div><h2>当前分析结果</h2><p id="website-status"></p><div class="source-meta" id="active-run"></div></div>
+<div class="source-actions"><button id="data-audit-button">数据详情</button></div>
+</div>
+<p id="selection-notice" role="status" hidden></p>
+<details id="source-controls"><summary>切换负载或运行</summary>
+<div class="toolbar" id="data-selectors"><label>来源<select id="source-kind"><option value="offline">开源 · 负载刻画</option><option value="production">线上 · 问题诊断</option><option value="unclassified">待标注来源</option></select></label><label>负载类别<select id="workload-choice"></select></label><label>数据集<select id="dataset-choice"></select></label><label>分析记录<select id="run-choice"></select></label><button class="primary" id="apply-selection">应用选择</button></div>
+<p id="selection-state" role="status"></p><div id="workload-coverage" hidden></div></details>
+<dialog id="behavior-dialog" aria-labelledby="behavior-title">
+<div class="toolbar"><h2 id="behavior-title">行为判据参考</h2><button id="close-behavior-library">关闭</button></div>
+<label>搜索名称、机制或编号 <input id="behavior-search" type="search" placeholder="例如 抢占、前缀、H09"></label>
+<p id="behavior-review-method"></p><p id="behavior-library-count" role="status"></p><div id="behavior-library"></div></dialog>
+
+</section>
+
+
+<aside id="node-card" hidden aria-label="指标完整信息"></aside>
+<section class="diagnostic-panel" id="anomaly-decisions" aria-label="诊断总览"></section>
+<section class="panel" id="behavior-investigation" hidden></section>
+<section class="panel dataset-findings" id="dataset-findings" hidden></section>
+<section class="panel" id="batch" hidden>
+<h2 id="candidate-stage-title">关系与证据</h2><p id="candidate-stage-guide"></p>
+<details id="scope-drilldown"><summary>深入排查：时段、执行分片与资源</summary><div class="toolbar"><label>查看范围<select id="batch-unit"></select></label><span id="scope-caption"></span></div></details><div class="toolbar" id="production-period-controls" hidden><label>生产时间段<select id="production-period"></select></label></div><div class="toolbar">
+<div id="execution-details"></div>
+<button id="metric-query-button">指标与关系查询</button>
+<button id="expand-stages">全部展开</button><button id="collapse-stages">全部收起</button>
+<button id="clear-node-selection">清除指标聚焦</button></div>
+<div class="toolbar"><label>图显示范围<select id="graph-node-scope"><option value="focus">相关证据路径</option><option value="observed">本批全部观测</option><option value="all">完整基础图</option></select></label><span id="graph-node-scope-caption"></span></div>
+<details class="graph-legend"><summary>图例与覆盖口径</summary>
+<div class="legend"><span><i style="background:var(--C)"></i>C 负载条件</span><span><i style="background:var(--B)"></i>B 实际执行</span><span><i style="background:var(--P)"></i>P 时间与资源</span><span><i style="background:var(--Z)"></i>Z 运行配置</span></div>
+<div class="legend" aria-label="关系线颜色"><span><i class="line" style="background:#427fc3"></i>蓝 · 计量关系</span><span><i class="line" style="background:#2b8c7c"></i>绿 · 执行归属</span><span><i class="line" style="background:#8b70af"></i>紫 · 运行条件</span><span><i class="line" style="background:#ae8051"></i>棕 · 待查联系</span><span>颜色表示关系类别，不表示本次已验证。</span></div>
+<div class="legend" aria-label="关系线粗细"><span>同范围覆盖比例</span><span><i class="line" style="background:#587b9a;height:1px"></i>≤20%</span><span><i class="line" style="background:#587b9a;height:1.35px"></i>20–50%</span><span><i class="line" style="background:#587b9a;height:1.7px"></i>50–80%</span><span><i class="line" style="background:#587b9a;height:2.1px"></i>80–100%</span><span>实线。双端有读数才连线。缺配对覆盖时保留细线。</span></div>
+<p id="edge-coverage-summary"></p></details>
+
+<p id="batch-summary"></p>
+<p id="focused-empty" hidden>当前范围没有可组成路径的指标配对。可切换到完整基础图，或返回诊断总览查看原始判定证据。</p>
+<div id="stage-networks"><h3>按推理阶段</h3><div class="svg-scroll"><svg id="whole" aria-label="推理阶段指标关系"></svg></div><h3>按系统层</h3><div class="svg-scroll"><svg id="whole-cross" aria-label="系统层指标关系"></svg></div></div>
+<details class="graph-legend"><summary id="subgraph-summary">候选证据子图</summary><div id="subgraph-gallery"></div></details>
+<section class="panel" id="profile-window-joint" hidden></section><section class="panel" id="within-analysis"></section>
+<details id="diagnostic-reference"><summary>行为判据参考</summary><p>目录用于查找判据。下方覆盖与判定取自所选结果。</p><button id="open-behavior-library">打开参考目录</button><div id="behavior-coverage"></div><section class="panel" id="behavior-detections"></section></details>
+<section class="panel" id="supplementary-stage"><h2 id="supplementary-title">图表证据：分布、历史对照与独立指标</h2><p>这些也是分析证据，并纳入AI研判；可在这里继续查看变化趋势和分布。</p><div id="auxiliary-charts"></div><div id="historical-results"><details id="analysis-history"><summary>查看以往分析</summary><p>用于回看同一数据集不同时间、方法或参数下的结果。默认查看最新分析。</p><div class="toolbar"><label>选择记录<select id="capture-select"></select></label><button id="refresh-captures">更新记录列表</button><button id="save-analysis">保存当前分析（JSON）</button></div></details></div></section>
+<section class="panel" id="review-stage"><h2>3. AI 分析：提示词与结果</h2>
+<p>先查看上方图表及逐图解释，再审阅 AI 如何结合这些证据分析负载形成因素。验证建议留在结果详情中。</p><div id="ai-analysis-result"></div>
+<button class="primary" id="export-evidence">复制分析提示词</button><span id="prompt-status" role="status"></span><details><summary>查看AI分析提示词</summary><textarea id="prompt-preview" readonly style="width:100%;height:380px;padding:16px;font:12px/1.7 monospace"></textarea></details>
+
+</section>
+<section class="panel" id="verification-stage" hidden><h2>4. 改变 C/Z 验证</h2><div id="verification-comparison"></div></section>
+
+</section>
+<dialog id="analysis-tools" aria-labelledby="analysis-tools-title"><div class="management-heading"><h2 id="analysis-tools-title">分析工具</h2><button id="close-analysis-tools">× 返回分析</button></div><div class="tools-body"><section id="lookup-tools" hidden><details class="panel relation-guide"><summary>阅读图谱：连线、颜色与证据</summary>
+<p><b>能按公式算：</b>例如单位 token 耗时＝阶段经过时间÷实际处理 token。口径满足时才能计算。</p>
+<p><b>属于同一次执行：</b>例如请求确实参与某个 batch。这条线帮助回查，不表示 batch 导致了变慢。</p>
+<p><b>用来区分运行条件：</b>例如启用缓存的设置与该次运行相连，用于分组比较。</p>
+<p><b>可能一起变化，待验证：</b>例如通信变忙时 decode 也变慢。它是一条待查解释，需要证据和条件对照。</p>
+<p>两张全量图默认显示有原件证据的边。点节点后显示它的所有直接关系，颜色区分证据状态。</p></details><details class="graph-help"><summary>如何阅读节点与连线</summary><p>点击阶段标题展开指标，点击节点或连线查看依据。线宽按各自覆盖比例分档。只按设备、步骤或窗口核验的关系使用对应范围的证据。共测和缺证据的边分别用蓝色和灰色标出。候选排序和统计分析在下面分别查看。</p></details><section id="metric-browser"><h2>指标与连接依据</h2><div class="toolbar"><label>搜索指标<input id="query" placeholder="名称、含义或来源组"></label>
+<label>来源分组<select id="group"></select></label><button id="reset">回到 decode_ns</button></div>
+<p id="lookup-count" role="status"></p><div class="lookup-scroll"><table class="inspect-table" aria-label="指标与当前读数"><thead><tr><th>指标</th><th>观测口径</th><th>当前范围读数</th></tr></thead><tbody id="lanes"></tbody></table></div>
+<section class="panel">
+<h2 id="focus"></h2><p id="meaning"></p>
+<label>查看一条关系 <select id="rule"></select></label>
+<p>选一条关系，看连边依据、计算或对齐方式，以及这批数据能核对到哪一步。</p>
+<div class="svg-scroll"><svg id="view" role="img" aria-label="当前指标及所选关系"></svg></div>
+<div id="detail"></div>
+</section>
+<details class="panel"><summary>按采集分组逐项对账</summary><div id="audit"></div></details>
+</section>
+</section><section id="audit-tools" hidden><div id="plot-availability"></div><details class="definition-counts"><summary>指标覆盖与图定义</summary><p id="counts"></p></details><details><summary>技术详情：数据覆盖与原件回查</summary><p class="import-status" id="import-status" role="status" aria-live="polite"></p><details id="capture-readout" hidden><summary>数据读取清单</summary><div id="capture-readout-content"></div></details></details>
+<details><summary>当前视图的计量范围</summary><div id="batch-boundaries"></div></details></section></div></dialog>
+
+<script type="module" src="./main.js"></script></html>

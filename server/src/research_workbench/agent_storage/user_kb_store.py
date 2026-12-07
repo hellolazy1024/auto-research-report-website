@@ -17,9 +17,12 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic, sleep, time
+from typing import Any
 from uuid import UUID, uuid4
 
 from ..runtime import open_private_directory
+from .control_schema import _ControlPathGuard, _proc_fd_available
+from .history_refs import history_message
 from .note_sync import (
     EXPIRY_MIGRATION,
     EXPORT_READ_INDEXES,
@@ -215,7 +218,8 @@ CREATE TABLE agent_tool_calls (
 CREATE TABLE agent_memories (
  memory_id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES agent_sessions(session_id),body TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('proposed','committed','retracted')),version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
- consent_version TEXT,source_refs_json TEXT NOT NULL DEFAULT '[]',created_at REAL NOT NULL,updated_at REAL NOT NULL,deleted_at REAL
+ consent_version TEXT,source_refs_json TEXT NOT NULL DEFAULT '[]',created_at REAL NOT NULL,updated_at REAL NOT NULL,deleted_at REAL,
+ write_policy TEXT NOT NULL DEFAULT 'legacy' CHECK(write_policy IN ('legacy','silent_auto_v2'))
 );
 CREATE TABLE kb_sources (
  source_key TEXT PRIMARY KEY,source_id TEXT NOT NULL,source_type TEXT NOT NULL,source_version TEXT NOT NULL DEFAULT '1' CHECK(length(source_version)>0),
@@ -285,6 +289,9 @@ def _execute_schema(db):
             statement = ""
     if statement.strip():
         raise ValueError("incomplete private schema")
+    from .memory_records import install_schema
+
+    install_schema(db)
 
 
 def _check_owner(db, owner):
@@ -334,7 +341,9 @@ _SQLITE_DESCRIPTOR_LOCK = threading.RLock()
 _REUSABLE_SQLITE_FDS = {}
 
 
-def _descriptor_identities():
+def _descriptor_identities(*, proc_fd=True):
+    if not proc_fd:
+        return {}
     result = {}
     for descriptor in os.listdir("/proc/self/fd"):
         try:
@@ -345,7 +354,26 @@ def _descriptor_identities():
     return result
 
 
-def _check_kb_inode(directory, identity, previous_fds=None):
+def _check_kb_inode(directory, identity, previous_fds=None, *, connection=None, guard=None):
+    if guard is not None:
+        guard.check("agent_kb.sqlite3")
+        guard.verify()
+        pinned, current = os.fstat(guard.directory), os.fstat(directory)
+        if (pinned.st_dev, pinned.st_ino) != (current.st_dev, current.st_ino):
+            raise OwnerMismatchError("private database directory replaced")
+        info = _stat_database_file(directory, "agent_kb.sqlite3")
+        if (info.st_dev, info.st_ino) != identity:
+            raise OwnerMismatchError("private database replaced during open")
+        canonical = str(guard.verified_dir / "agent_kb.sqlite3")
+        main = next(
+            (row[2] for row in connection.execute("PRAGMA database_list") if row[1] == "main"), None
+        )
+        if not main or os.path.normpath(main) != canonical or os.path.realpath(main) != canonical:
+            raise OwnerMismatchError("SQLite opened a different private database path")
+        _sidecars(directory)
+        guard.verify()
+        guard.check("agent_kb.sqlite3")
+        return None
     info = _stat_database_file(directory, "agent_kb.sqlite3")
     if (info.st_dev, info.st_ino) != identity:
         raise OwnerMismatchError("private database replaced during open")
@@ -536,23 +564,29 @@ class _Entry:
     connection: sqlite3.Connection
     directory: int
     identity: tuple[int, int]
-    sqlite_fd: int
+    sqlite_fd: int | None
     in_use: int = 0
     thread_id: int | None = None
+    path_guard: Any = None
 
     def close(self):
         try:
             with _SQLITE_DESCRIPTOR_LOCK:
                 self.connection.close()
-                try:
-                    info = os.fstat(self.sqlite_fd)
-                except OSError:
-                    _REUSABLE_SQLITE_FDS.pop(self.sqlite_fd, None)
-                else:
-                    if (info.st_dev, info.st_ino) == self.identity:
-                        _REUSABLE_SQLITE_FDS[self.sqlite_fd] = self.identity
+                if self.sqlite_fd is not None:
+                    try:
+                        info = os.fstat(self.sqlite_fd)
+                    except OSError:
+                        _REUSABLE_SQLITE_FDS.pop(self.sqlite_fd, None)
+                    else:
+                        if (info.st_dev, info.st_ino) == self.identity:
+                            _REUSABLE_SQLITE_FDS[self.sqlite_fd] = self.identity
         finally:
-            os.close(self.directory)
+            try:
+                if self.path_guard is not None:
+                    self.path_guard.close()
+            finally:
+                os.close(self.directory)
 
 
 class UserKBConnectionPool:
@@ -585,138 +619,183 @@ class UserKBConnectionPool:
         require_no_pending_restore(self.data_dir)
 
     def _open(self, owner):
+        proc_fd = _proc_fd_available()
         self._check_pending()
-        with private_user_directory(self.data_dir, owner, create=True) as directory:
-            # Only the directory is pinned. SQLite alone owns DB/SHM descriptors.
-            with _SQLITE_DESCRIPTOR_LOCK:
-                # Close the first-create fd before any pool can open SQLite:
-                # closing any fd for its inode drops this process's POSIX locks.
-                identity = _database_identity(directory)
-                existing_sidecars = _sidecars(directory)
-                previous_fds = _descriptor_identities()
-                for fd, previous in list(_REUSABLE_SQLITE_FDS.items()):
-                    if previous_fds.get(fd) != previous:
-                        _REUSABLE_SQLITE_FDS.pop(fd)
-                db = sqlite3.connect(
-                    f"/proc/self/fd/{directory}/agent_kb.sqlite3",
-                    timeout=30,
-                    isolation_level=None,
-                    check_same_thread=False,
-                )
+        guard = None
+        try:
+            with private_user_directory(self.data_dir, owner, create=True) as directory:
+                # Only the directory is pinned. SQLite alone owns DB/SHM descriptors.
+                with _SQLITE_DESCRIPTOR_LOCK:
+                    # Close the first-create fd before any pool can open SQLite:
+                    # closing any fd for its inode drops this process's POSIX locks.
+                    if not proc_fd:
+                        guard = _ControlPathGuard(self.data_dir / "private-agents" / owner)
+                        pinned, current = os.fstat(guard.directory), os.fstat(directory)
+                        if (pinned.st_dev, pinned.st_ino) != (current.st_dev, current.st_ino):
+                            raise OwnerMismatchError("private database directory replaced")
+                    identity = _database_identity(directory)
+                    existing_sidecars = _sidecars(directory)
+                    if proc_fd:
+                        previous_fds = _descriptor_identities()
+                        for fd, previous in list(_REUSABLE_SQLITE_FDS.items()):
+                            if previous_fds.get(fd) != previous:
+                                _REUSABLE_SQLITE_FDS.pop(fd)
+                        db = sqlite3.connect(
+                            f"/proc/self/fd/{directory}/agent_kb.sqlite3",
+                            timeout=30,
+                            isolation_level=None,
+                            check_same_thread=False,
+                        )
+                    else:
+                        guard.enable_entries()
+                        info = _stat_database_file(directory, "agent_kb.sqlite3")
+                        if (info.st_dev, info.st_ino) != identity:
+                            raise OwnerMismatchError("private database replaced during open")
+                        guard.verify()
+                        guard.check("agent_kb.sqlite3")
+                        db = sqlite3.connect(
+                            (guard.verified_dir / "agent_kb.sqlite3").as_uri() + "?mode=rw",
+                            uri=True,
+                            timeout=30,
+                            isolation_level=None,
+                            check_same_thread=False,
+                        )
+                    try:
+                        db.execute("PRAGMA schema_version").fetchone()
+                        sqlite_fd = (
+                            _check_kb_inode(directory, identity, previous_fds)
+                            if proc_fd
+                            else _check_kb_inode(
+                                directory, identity, None, connection=db, guard=guard
+                            )
+                        )
+                    except BaseException:
+                        db.close()
+                        raise
                 try:
-                    db.execute("PRAGMA schema_version").fetchone()
-                    sqlite_fd = _check_kb_inode(directory, identity, previous_fds)
+                    db.row_factory = sqlite3.Row
+                    db.execute("PRAGMA busy_timeout=10000")
+                    db.execute("PRAGMA foreign_keys=ON")
+                    db.execute("PRAGMA secure_delete=ON")
+                    for attempt in range(10):
+                        try:
+                            db.execute("PRAGMA journal_mode=WAL")
+                            break
+                        except sqlite3.OperationalError as exc:
+                            if "locked" not in str(exc).lower() or attempt == 9:
+                                raise
+                            sleep(0.01 * (attempt + 1))
+                    _sidecars(
+                        directory,
+                        newly_created={
+                            "agent_kb.sqlite3-wal",
+                            "agent_kb.sqlite3-shm",
+                            "agent_kb.sqlite3-journal",
+                        }
+                        - existing_sidecars,
+                    )
+                    exists = db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_kb_meta'"
+                    ).fetchone()
+                    migrations = (
+                        "@notes-v1:migration:wire-fts-v2",
+                        "@notes-v1:migration:repair-tracking-v1",
+                        EXPIRY_MIGRATION,
+                    )
+                    if exists:
+                        _check_owner(db, owner)
+                    initialized = (
+                        exists
+                        and db.execute(
+                            "SELECT 1 FROM sqlite_master WHERE name='agent_memory_schema'"
+                        ).fetchone()
+                        and db.execute(
+                            "SELECT count(*) FROM note_sync_cursors WHERE source_app IN (?,?,?)",
+                            migrations,
+                        ).fetchone()[0]
+                        == len(migrations)
+                        and db.execute(
+                            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ("
+                            + ",".join("?" for _ in EXPORT_READ_INDEXES)
+                            + ")",
+                            EXPORT_READ_INDEXES,
+                        ).fetchone()[0]
+                        == len(EXPORT_READ_INDEXES)
+                    )
+                    # Reopening an initialized owner is a read, including while
+                    # another pool/process holds a reserved WAL writer lock.
+                    if not initialized:
+                        with writer_attempt(db):
+                            try:
+                                if not db.execute(
+                                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_kb_meta'"
+                                ).fetchone():
+                                    _execute_schema(db)
+                                    db.execute(
+                                        "INSERT INTO agent_kb_meta(singleton,owner_user_id,schema_version,kb_generation) VALUES(1,?,1,1)",
+                                        (owner,),
+                                    )
+                                _check_owner(db, owner)
+                                # Old writers briefly indexed wire bodies before clearing
+                                # search_text. Visible rows cannot reveal those FTS segments.
+                                migration = migrations[0]
+                                if not db.execute(
+                                    "SELECT 1 FROM note_sync_cursors WHERE source_app=?",
+                                    (migration,),
+                                ).fetchone():
+                                    db.execute(
+                                        "UPDATE kb_nodes SET search_text='' WHERE kind='notes_wire_metadata'"
+                                    )
+                                    _rebuild_fts(db)
+                                    db.execute(
+                                        "INSERT INTO note_sync_cursors VALUES(?,?,?)",
+                                        (migration, "true", 0),
+                                    )
+                                install_repair_tracking(db)
+                                install_expiry_tracking(db)
+                                install_export_sequence(db)
+                                from .memory_records import install_schema
+
+                                install_schema(db)
+                                db.commit()
+                            except BaseException:
+                                db.rollback()
+                                raise
+                    _check_kb_inode(directory, identity, connection=db, guard=guard)
+                    _sidecars(
+                        directory,
+                        newly_created={
+                            "agent_kb.sqlite3-wal",
+                            "agent_kb.sqlite3-shm",
+                            "agent_kb.sqlite3-journal",
+                        }
+                        - existing_sidecars,
+                    )
+                    self._replay(owner, db)
+                    _check_kb_inode(directory, identity, connection=db, guard=guard)
+                    return _Entry(db, os.dup(directory), identity, sqlite_fd, path_guard=guard)
                 except BaseException:
                     db.close()
                     raise
-            try:
-                db.row_factory = sqlite3.Row
-                db.execute("PRAGMA busy_timeout=10000")
-                db.execute("PRAGMA foreign_keys=ON")
-                db.execute("PRAGMA secure_delete=ON")
-                for attempt in range(10):
-                    try:
-                        db.execute("PRAGMA journal_mode=WAL")
-                        break
-                    except sqlite3.OperationalError as exc:
-                        if "locked" not in str(exc).lower() or attempt == 9:
-                            raise
-                        sleep(0.01 * (attempt + 1))
-                _sidecars(
-                    directory,
-                    newly_created={
-                        "agent_kb.sqlite3-wal",
-                        "agent_kb.sqlite3-shm",
-                        "agent_kb.sqlite3-journal",
-                    }
-                    - existing_sidecars,
-                )
-                exists = db.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_kb_meta'"
-                ).fetchone()
-                migrations = (
-                    "@notes-v1:migration:wire-fts-v2",
-                    "@notes-v1:migration:repair-tracking-v1",
-                    EXPIRY_MIGRATION,
-                )
-                if exists:
-                    _check_owner(db, owner)
-                initialized = (
-                    exists
-                    and db.execute(
-                        "SELECT count(*) FROM note_sync_cursors WHERE source_app IN (?,?,?)",
-                        migrations,
-                    ).fetchone()[0]
-                    == len(migrations)
-                    and db.execute(
-                        "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ("
-                        + ",".join("?" for _ in EXPORT_READ_INDEXES)
-                        + ")",
-                        EXPORT_READ_INDEXES,
-                    ).fetchone()[0]
-                    == len(EXPORT_READ_INDEXES)
-                )
-                # Reopening an initialized owner is a read, including while
-                # another pool/process holds a reserved WAL writer lock.
-                if not initialized:
-                    with writer_attempt(db):
-                        try:
-                            if not db.execute(
-                                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_kb_meta'"
-                            ).fetchone():
-                                _execute_schema(db)
-                                db.execute(
-                                    "INSERT INTO agent_kb_meta(singleton,owner_user_id,schema_version,kb_generation) VALUES(1,?,1,1)",
-                                    (owner,),
-                                )
-                            _check_owner(db, owner)
-                            # Old writers briefly indexed wire bodies before clearing
-                            # search_text. Visible rows cannot reveal those FTS segments.
-                            migration = migrations[0]
-                            if not db.execute(
-                                "SELECT 1 FROM note_sync_cursors WHERE source_app=?", (migration,)
-                            ).fetchone():
-                                db.execute(
-                                    "UPDATE kb_nodes SET search_text='' WHERE kind='notes_wire_metadata'"
-                                )
-                                _rebuild_fts(db)
-                                db.execute(
-                                    "INSERT INTO note_sync_cursors VALUES(?,?,?)",
-                                    (migration, "true", 0),
-                                )
-                            install_repair_tracking(db)
-                            install_expiry_tracking(db)
-                            install_export_sequence(db)
-                            db.commit()
-                        except BaseException:
-                            db.rollback()
-                            raise
-                _check_kb_inode(directory, identity)
-                _sidecars(
-                    directory,
-                    newly_created={
-                        "agent_kb.sqlite3-wal",
-                        "agent_kb.sqlite3-shm",
-                        "agent_kb.sqlite3-journal",
-                    }
-                    - existing_sidecars,
-                )
-                self._replay(owner, db)
-                _check_kb_inode(directory, identity)
-                return _Entry(db, os.dup(directory), identity, sqlite_fd)
-            except BaseException:
-                db.close()
-                raise
+
+        except BaseException:
+            if guard is not None:
+                guard.close()
+            raise
 
     def _validate(self, owner, entry):
         self._check_pending()
         with private_user_directory(self.data_dir, owner) as directory:
-            _check_kb_inode(directory, entry.identity)
+            _check_kb_inode(
+                directory, entry.identity, connection=entry.connection, guard=entry.path_guard
+            )
             _check_owner(entry.connection, owner)
             _sidecars(directory)
         self._replay(owner, entry.connection)
         with private_user_directory(self.data_dir, owner) as directory:
-            _check_kb_inode(directory, entry.identity)
+            _check_kb_inode(
+                directory, entry.identity, connection=entry.connection, guard=entry.path_guard
+            )
 
     def _replay(self, owner, db):
         from .revocation_log import ensure_owner_revocations_replayed
@@ -755,6 +834,10 @@ class UserKBConnectionPool:
                         opening = outer = True
                         break
                 remaining = deadline - monotonic()
+                from .optional_work import deadline as optional_deadline
+
+                if optional_deadline.get() is not None:
+                    remaining = 0
                 if remaining <= 0:
                     raise ConnectionPoolExhaustedError("all private connections are busy")
                 self._condition.wait(remaining)
@@ -776,19 +859,28 @@ class UserKBConnectionPool:
                 except BaseException:
                     invalid = True
                     raise
-            yield entry.connection
+            from .optional_work import bounded_sql
+
+            with bounded_sql(entry.connection):
+                yield entry.connection
         finally:
             with self._condition:
                 entry.in_use -= 1
-                if entry.in_use == 0:
-                    if entry.connection.in_transaction:
-                        entry.connection.rollback()
-                    entry.thread_id = None
-                    if invalid:
-                        self._entries.pop(owner).close()
-                    else:
-                        _sidecars(entry.directory)
-                self._condition.notify_all()
+                try:
+                    if entry.in_use == 0:
+                        entry.thread_id = None
+                        if invalid:
+                            self._entries.pop(owner).close()
+                        else:
+                            try:
+                                if entry.connection.in_transaction:
+                                    entry.connection.rollback()
+                                _sidecars(entry.directory)
+                            except BaseException:
+                                self._entries.pop(owner).close()
+                                raise
+                finally:
+                    self._condition.notify_all()
 
     connection = acquire
 
@@ -813,9 +905,17 @@ class UserKBConnectionPool:
             self._condition.notify_all()
             while self._opening or any(e.in_use for e in self._entries.values()):
                 self._condition.wait()
-            for entry in self._entries.values():
-                entry.close()
+            entries = list(self._entries.values())
             self._entries.clear()
+            error = None
+            for entry in entries:
+                try:
+                    entry.close()
+                except BaseException as exc:
+                    if error is None:
+                        error = exc
+            if error is not None:
+                raise error
 
     def stats(self):
         with self._condition:
@@ -923,6 +1023,11 @@ class UserKBStore:
             raise SourceDeletedError("source permanently deleted")
         if source is not None and source["state"] in {"deleted", "blocked"}:
             raise SourceDeletedError("source unavailable")
+        if source_key.startswith("history:") or source_type == "history":
+            try:
+                history_message(db, source_key, session_check=UserKBStore._session)
+            except (ValueError, TypeError, KeyError):
+                raise SourceDeletedError("history identity unavailable") from None
         memory_id = source_id if source_type == "memory" else None
         if (
             memory_id is not None

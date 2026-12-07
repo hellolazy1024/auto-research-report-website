@@ -721,7 +721,7 @@
   border-color: var(--border-accent);
 }
 
-@media (max-width: 1560px) {
+@media (max-width: 1800px) {
   .site-search-placeholder,
   .site-search-trigger kbd {
     display: none;

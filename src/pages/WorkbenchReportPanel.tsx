@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PanelRightClose } from "lucide-react";
+import { ArrowLeft, Maximize2, Minimize2, PanelRightClose } from "lucide-react";
 import { WorkbenchError, isAbort, type Job, type WorkbenchApi } from "./workbench-api";
 import { Notice } from "./workbench-ui";
 import WorkbenchReport from "./WorkbenchReport";
@@ -13,6 +13,7 @@ import WorkbenchReportOutline from "./WorkbenchReportOutline";
 import WorkbenchNotesPanel, { WORKBENCH_NOTES_SOURCE_APP, type WorkbenchNotesPanelProps } from "./WorkbenchNotesPanel";
 import { archivedReportNotice, deadlineReached, useReportDeadline } from "./workbench-retention";
 import "./workbench-reader.css";
+import WorkbenchContentState, { contentFailure, type ContentFailure } from "./WorkbenchContentState";
 
 const objectIds = new WeakMap<object, number>();
 let nextObjectId = 0;
@@ -40,19 +41,21 @@ export async function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Pr
     });
   } finally { signal.removeEventListener("abort", abort); }
 }
-export default function WorkbenchReportPanel({ api, available, job, jobId, jobs = [], error, context, onClose, onSelect, onSource, onRetry, onCopy, deleted, returnLabel = "返回对话", agent }: {
-  api: WorkbenchApi; available: boolean; job?: Job; jobId?: string; jobs?: Job[]; error?: string; context: string; onClose: () => void;
+export default function WorkbenchReportPanel({ api, available, job, jobId, jobs = [], error, context, onClose, onSelect, onSource, onRetry, onCopy, onBack, onFullscreen, readerFullscreen, deleted, returnLabel = "返回对话", agent }: {
+  api: WorkbenchApi; available: boolean; job?: Job; jobId?: string; jobs?: Job[]; error?: string | ContentFailure; context: string; onClose: () => void;
   onSelect?: (id: string) => void; onSource?: () => void; onRetry?: () => void; onCopy?: () => void; deleted?: boolean; returnLabel?: string; agent?: WorkbenchReportPanelAgentProps;
+  onBack?: () => void;
+  onFullscreen?: () => void; readerFullscreen?: boolean;
 }) {
   const options = [...jobs.filter(item => item.status === "complete"), ...(job && job.status === "complete" && !jobs.some(item => item.id === job.id) ? [job] : [])].sort((a,b) => b.number - a.number);
   return <aside className="wb-report-panel" aria-label="报告阅读">
-    <header className="wb-report-panel-heading"><div><h2>报告阅读</h2><p className="wb-meta">{context}</p></div><button className="wb-icon-button" aria-label="收起报告" title="收起报告" onClick={onClose}><PanelRightClose size={19} aria-hidden="true" /></button></header>
-    {onSelect && options.length > 0 && <div className="wb-report-selector"><label className="wb-sr-only" htmlFor="wb-report-select">当前对话的报告</label><select id="wb-report-select" value={options.some(item => item.id === jobId) ? jobId : ""} onChange={event => onSelect(event.target.value)}>{!options.some(item => item.id === jobId) && <option value="" disabled>选择一份报告</option>}{options.map(item => <option key={item.id} value={item.id}>报告 #{item.number} · {item.query}</option>)}</select></div>}
+    <header className="wb-report-panel-heading">{onBack && <button className="wb-icon-button" aria-label="返回项目报告" title="返回项目报告" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /></button>}<div><h2>{job?.query || "报告"}</h2><p className="wb-meta">{context}</p></div>{onFullscreen && <button className="wb-icon-button" aria-label={readerFullscreen ? "退出全屏" : "全屏阅读"} title={readerFullscreen ? "退出全屏" : "全屏阅读"} onClick={onFullscreen}>{readerFullscreen ? <Minimize2 size={17} aria-hidden="true" /> : <Maximize2 size={17} aria-hidden="true" />}</button>}<button className="wb-icon-button" aria-label="收起报告" title="收起报告" onClick={onClose}><PanelRightClose size={19} aria-hidden="true" /></button></header>
+    {onSelect && options.length > 0 && <div className="wb-report-selector"><label className="wb-sr-only" htmlFor="wb-report-select">{agent?.enabled ? "项目报告" : "当前对话的报告"}</label><select id="wb-report-select" value={options.some(item => item.id === jobId) ? jobId : ""} onChange={event => onSelect(event.target.value)}>{!options.some(item => item.id === jobId) && <option value="" disabled>选择一份报告</option>}{options.map(item => <option key={item.id} value={item.id}>报告 #{item.number} · {item.query}</option>)}</select></div>}
     <div className="wb-report-panel-body">
       {onSource && <button className="wb-source-conversation" onClick={onSource}>来源对话</button>}
       {agent?.enabled && job && !error ? <AgentReportReader key={JSON.stringify([job.id, job.reportId, job.studyId, deleted, agent.projectId, agent.memberRole, readerAuthKey(api, agent.notesApi)])}
         api={api} available={available} job={job} deleted={deleted} agent={agent}
-        actions={<><button onClick={onClose}>{returnLabel}</button>{onCopy && <button onClick={onCopy}>复制报告链接</button>}</>} /> : deleted ? <Notice>报告删除已确认，内容不可再读。</Notice> : error ? <Notice error>{error}<button onClick={onRetry}>重新读取记录</button></Notice> : job ? <WorkbenchReport key={job.id} api={api} job={job} available={available} actions={<><button onClick={onClose}>{returnLabel}</button>{onCopy && <button onClick={onCopy}>复制报告链接</button>}</>} />
+        actions={<><button onClick={onClose}>{returnLabel}</button>{onCopy && <button onClick={onCopy}>复制报告链接</button>}</>} /> : deleted ? <Notice>报告删除已确认，内容不可再读。</Notice> : error ? <WorkbenchContentState failure={typeof error === "string" ? contentFailure(undefined) : error} onRetry={onRetry} /> : job ? <WorkbenchReport key={job.id} api={api} job={job} available={available} actions={<><button onClick={onClose}>{returnLabel}</button>{onCopy && <button onClick={onCopy}>复制报告链接</button>}</>} />
         : jobId ? <Notice>正在读取这份生成记录…</Notice> : <div className="wb-conversation-empty"><h3>尚未生成报告</h3><p>当前对话生成的报告会保留在这里。</p></div>}
     </div>
   </aside>;
@@ -60,7 +63,7 @@ export default function WorkbenchReportPanel({ api, available, job, jobId, jobs 
 
 type UpsertNote = Extract<PrivateNoteItem, { operation: "upsert" }> & { target: ReportNoteTarget };
 const TABS: readonly { id: ReportPanelTab; label: string }[] = [
-  { id: "original", label: "原文" }, { id: "outline", label: "大纲与 Claims" }, { id: "notes", label: "划词笔记" },
+  { id: "original", label: "正文" }, { id: "outline", label: "要点" }, { id: "notes", label: "笔记" },
 ];
 function identity(prefix: string) {
   return `${prefix}-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`;
@@ -87,12 +90,13 @@ function AgentReportReader({ api, available, job, deleted, agent, actions }: {
   const [initialAuthKey] = useState(() => readerAuthKey(api, agent.notesApi));
   const authChanged = () => readerAuthKey(api, agent.notesApi) !== initialAuthKey;
   const [tab, setTab] = useState<ReportPanelTab>("original");
-  const [jsonAuthorized, setJsonAuthorized] = useState(false);
+  const [jsonAuthorized, setJsonAuthorized] = useState(!!agent.defaultStructured);
   const [initialTabOverride, setInitialTabOverride] = useState<"original" | null>(() => agent.activeTab === "outline" ? "original" : null);
   const currentTab = initialTabOverride ?? agent.activeTab ?? tab;
   const previousControlledTab = useRef(agent.activeTab);
   const initialTabNotified = useRef(false);
-  const [viewMode, setViewMode] = useState<"sandbox" | "structured">("sandbox");
+  const [viewMode, setViewMode] = useState<"sandbox" | "structured">(agent.defaultStructured && job.report?.json ? "structured" : "sandbox");
+  const [fallbackNotice, setFallbackNotice] = useState(!!agent.defaultStructured && !job.report?.json);
   const [structuredReport, setStructuredReport] = useState<StructuredReportDocument | null>(null);
   const [structuredLoading, setStructuredLoading] = useState(false), [structuredError, setStructuredError] = useState("");
   const [serverArchived, setServerArchived] = useState(false), [serverDeleted, setServerDeleted] = useState(false);
@@ -280,13 +284,16 @@ function AgentReportReader({ api, available, job, deleted, agent, actions }: {
         if (!parsed.ok) throw new Error(parsed.error);
         setStructuredReport(parsed.report);
       } catch (cause) {
-        if (!blocked() && !controller.signal.aborted && !fail(cause)) setStructuredError("结构化报告加载失败或内容格式无效，请重试。");
+        if (!blocked() && !controller.signal.aborted && !fail(cause)) {
+          setStructuredError("报告阅读内容暂时无法加载，请重试。");
+          if (agent.defaultStructured && currentTab === "original") { setFallbackNotice(true); setViewMode("sandbox"); }
+        }
       } finally { if (jsonRequest.current === controller) { jsonRequest.current = null; setStructuredLoading(false); } }
     })();
     return () => { controller.abort(); if (jsonRequest.current === controller) jsonRequest.current = null; };
   }, [needsJson, available, job.report?.json, effectiveArchived, effectiveDeleted, authStopped, structuredReport, structuredError, readReport, reportId, job.query, fail]);
 
-  const needsNotes = needsJson || currentTab === "notes";
+  const needsNotes = (needsJson && !fallbackNotice) || currentTab === "notes";
   useEffect(() => {
     if (!needsNotes || !notesApi || effectiveDeleted || authStopped || notesLoadedForReportId === reportId || notesError) return;
     const controller = new AbortController(); notesRequest.current = controller;
@@ -382,7 +389,7 @@ function AgentReportReader({ api, available, job, deleted, agent, actions }: {
       agent.onNotesChanged?.({ action: "upsert", reportId, projectId: agent.projectId, noteId: updated.noteId, externalNoteId: updated.externalNoteId });
     } catch (cause) {
       if (!blocked() && !fail(cause)) {
-        setQuickNoteError(cause instanceof AgentApiError && cause.status === 409 ? "笔记版本冲突，请打开划词笔记并刷新最新笔记。" : "高亮保存失败，请重试。");
+        setQuickNoteError(cause instanceof AgentApiError && cause.status === 409 ? "笔记版本冲突，请打开笔记并刷新最新笔记。" : "高亮保存失败，请重试。");
       }
     } finally {
       noteRequests.current.delete(controller);
@@ -403,7 +410,7 @@ function AgentReportReader({ api, available, job, deleted, agent, actions }: {
     : structuredLoading ? <Notice>正在按需加载结构化报告正文…</Notice>
     : structuredError ? <Notice error>{structuredError}<button type="button" onClick={retryStructured}>重试加载结构化报告</button></Notice>
     : <Notice>尚无可用的结构化报告内容。</Notice>;
-  if (authStopped) return <Notice error>登录或访问权限已失效，请重新登录后读取报告。</Notice>;
+  if (authStopped) return <WorkbenchContentState failure={contentFailure({ status: 401 })} />;
   return <>
     <div className="wb-reader-tabs" role="tablist" aria-label="报告面板标签页">{TABS.map((item, index) => <button type="button" className="wb-reader-tab"
       key={item.id} id={`${id}-tab-${item.id}`} role="tab" aria-selected={currentTab === item.id} aria-controls={`${id}-panel-${item.id}`}
@@ -413,6 +420,7 @@ function AgentReportReader({ api, available, job, deleted, agent, actions }: {
         event.preventDefault(); explicitTab(TABS[next].id); document.getElementById(`${id}-tab-${TABS[next].id}`)?.focus();
       }}>{item.label}{item.id === "notes" && <span className="wb-retention-badge">{visibleNotes.length}</span>}</button>)}</div>
     {quickNoteError && <Notice error>{quickNoteError}</Notice>}
+    {fallbackNotice && currentTab === "original" && <p className="wb-agent-meta" role="status">本报告暂不支持划词，已自动显示原版。</p>}
     {notesError && <Notice error>{notesError}<button type="button" onClick={() => setNotesError("")}>重试加载笔记</button></Notice>}
     {TABS.map(item => <div key={item.id} role="tabpanel" id={`${id}-panel-${item.id}`} aria-labelledby={`${id}-tab-${item.id}`} hidden={currentTab !== item.id} tabIndex={0}>
       {currentTab === item.id && (item.id === "original" ? <WorkbenchReport api={api} job={job} available={available} readReport={readReport} actions={actions}

@@ -34,7 +34,7 @@ owner-only 派生索引，不是将内容自动写入长期个人记忆的同意
 L0 路由、L1 concise summary、L2 内容单元、L3 细节均必须保留来源与 retention_class。
 源对象的删除、截止日期、授权变化同步约束所有层级，不允许以索引副本延长访问。
 
-`agent_memories` 默认 `confirm_first`：`memory.proposed` → owner 明确确认 →
+`agent_memories` 的旧兼容提议接口默认 `confirm_first`：`memory.proposed` → owner 明确确认 →
 原子提交 → `memory.updated`。proposed body 不进入 KB/FTS5；取消 turn 不自动确认。
 用户可 opt-in `auto_commit_with_undo`；会话必须快照非空 `consent_version`，
 每次自动提交核验当前模式与同意版本，记录该版本并提供原子 one-click undo。
@@ -136,7 +136,7 @@ Control-Plane v4 的当前精确集合为 **36 表**。
 | Workspace（4） | `wb_workspace_meta`, `wb_research_independent_roots`, `wb_research_conversations`, `wb_research_conversation_jobs` |
 | Agent / integration（12） | `wb_agent_meta`, `wb_project_settings`, `wb_agent_usage_ledger`, `wb_agent_calls`, `wb_agent_stream_leases`, `wb_agent_stream_attempts`, `wb_agent_outbox`, `wb_external_integrations`, `wb_integration_bindings`, `wb_notes_tokens`, `wb_integration_nonces`, `wb_integration_receipts` |
 
-每个 owner 的 Private KB 为 **15 个业务表 + 1 个 FTS5 虚拟表 + 4 个 FTS5 shadow 表**，
+每个 owner 的 Private KB 为 **19 个业务表 + 1 个 FTS5 虚拟表 + 4 个 FTS5 shadow 表**（原 15 个业务表加静默记忆 v2 的 4 个辅助表），
 共 20 个 SQLite table entries；不计入 36 个 Control-Plane 表：
 
 ```text
@@ -147,6 +147,10 @@ agent_messages
 agent_turn_events
 agent_tool_calls
 agent_memories
+agent_memory_schema
+agent_memory_meta
+agent_memory_runs
+agent_memory_suppressions
 kb_sources
 kb_nodes
 highlight_notes
@@ -332,3 +336,7 @@ byte-identical no-op；并发 epoch/reserve/connection pool；SQLite FTS5 双语
 memory consent/undo；notes version/tombstones；30d cutoff 与主动删除全链路；
 180d archive、hash tampering、gzip bomb、有界读取及 backup+journal replay。
 原 20 表与旧服务实现文件不在本交付修改范围，HTTP/调度接入必须作为后续独立交付验收。
+
+## 静默记忆 v2 补充
+
+当前自动提炼使用独立的 `silent_auto_v2` 验证提交入口；上述 `memory_mode` / consent 接口保留兼容，不再控制自动提炼。新增表通过 `agent_memory_schema` 独立版本化，`agent_memories.write_policy` 区分旧记录；缺少 v2 元数据时拒绝读取 v2 记忆。控制库与 private KB 原有版本号不改。迁移、来源门禁、默认开启与回滚边界见 [静默记忆 v2 说明](../silent-auto-memory-v2.md)。

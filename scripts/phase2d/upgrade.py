@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import stat
 import time
 from pathlib import Path
 
@@ -75,6 +76,13 @@ def run(args):
                 else None
             )
             artifacts = c.artifact_path(args, config)
+            binding = data / "recovery-layout.json"
+            if binding.exists():
+                layout = c.read_json(binding)
+                revocations = revocations or c.path(
+                    layout["revocation_dir"], exists=True
+                )
+                artifacts = artifacts or c.path(layout["artifact_root"])
             c.separate_runtime_roots(
                 data, revocations, artifacts, backup, config, args.receipt
             )
@@ -108,6 +116,33 @@ def run(args):
                 )
                 backup = stage / "backup"
                 receipt["staging_directory"] = str(stage)
+            data_info = data.stat(follow_symlinks=False)
+            c.require(stat.S_ISDIR(data_info.st_mode), "directory_required")
+            runtime_roots = []
+            for root in dict.fromkeys(
+                (
+                    data,
+                    revocations or data / "revocations",
+                    artifacts or data / "report-artifacts",
+                    data / "revocations",
+                    data / "report-artifacts",
+                )
+            ):
+                root = c.path(root)
+                try:
+                    info = (
+                        data_info if root == data else root.stat(follow_symlinks=False)
+                    )
+                except FileNotFoundError:
+                    c.require(root.parent == data, "runtime_root_missing")
+                    runtime_roots.append(
+                        (root, data_info.st_uid, data_info.st_gid, None)
+                    )
+                else:
+                    c.require(stat.S_ISDIR(info.st_mode), "directory_required")
+                    runtime_roots.append(
+                        (root, info.st_uid, info.st_gid, (info.st_dev, info.st_ino))
+                    )
             baseline = c.inventory(data / "workbench.sqlite3")
             details.update(baseline)
         with c.step(receipt, "quiesce_writes") as details:
@@ -204,6 +239,10 @@ def run(args):
             c.require(verified["ok"], "candidate_verification_failed")
             details.update(verified["summary"])
         with c.step(receipt, "release_quiesce") as details:
+            # Verification replays recovery and may create new root-owned files.
+            # Repair under the block, before any service can acquire the trees.
+            c.inherit_runtime_ownership(runtime_roots)
+            details["runtime_ownership"] = "inherited"
             # Start under the block. A failed service start leaves it in place.
             details.update(c.service(args, "start"))
         receipt["ok"] = True

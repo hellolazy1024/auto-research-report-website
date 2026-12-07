@@ -122,7 +122,9 @@ export default function WorkbenchWorkspace({ api, available, researchSearch, onN
     finally { if (mounted.current) setProjectBusy(false); }
   }
   const isNew = !selected && !overview && !invalid;
-  const visible = current && current.id === selected ? [current, ...items.filter(item => item.id !== selected)] : items;
+  // A late detail refresh may enrich a search hit, but cannot add a filtered-out row.
+  const showCurrent = current && current.id === selected && (!search || items.some(item => item.id === selected));
+  const visible = showCurrent ? [current, ...items.filter(item => item.id !== selected)] : items;
   function row(item: Conversation) { return <WorkbenchStudyCard key={item.id} compact conversation legacy={item.legacy} api={conversationApi} study={item} latestJob={item.latestJob} operation={operations[item.id]}
     available={available} selected={!overview && selected === item.id} onChoose={() => choose(item.id)} onChanged={change} onDeleted={conversationDeleted} />; }
   const draftRow = <li className="wb-new-conversation"><button aria-current="page" onClick={() => setMobileList(false)}><span>新对话</span><WorkbenchConversationStatus /></button></li>;
@@ -147,7 +149,7 @@ export default function WorkbenchWorkspace({ api, available, researchSearch, onN
     </div>
     <WorkbenchWorkspaceResize width={sidebarWidth.width} onChange={sidebarWidth.change} />
     <main className="wb-content" aria-label="研究工作区">{deletionMessage && <Notice>{deletionMessage}</Notice>}
-      {invalid ? <Notice error>链接无效或当前账号无法访问。<button onClick={fresh}>返回工作区</button></Notice> : overview ? <WorkbenchReportOverview api={api} available={available} conversationId={selected} jobId={selectedJob} revision={revision} deletedReports={deletedReports}
+      {invalid ? <Notice error>链接无效，请返回工作区重新打开。<button onClick={fresh}>返回工作区</button></Notice> : overview ? <WorkbenchReportOverview api={api} available={available} conversationId={selected} jobId={selectedJob} revision={revision} deletedReports={deletedReports}
         onArchives={onArchives} onSource={choose} onOpen={(conversation, job) => navigate({ view: "reports", ...(conversation ? { conversation } : {}), job })} onClose={() => navigate({ view: "reports" })} />
         : isNew ? <CreateConversation api={api} available={available} draft={newDraft} onDraft={setNewDraft} project={newProject} onProject={setNewProject} projects={projects} onAddProject={addProject} projectCreationUnknown={projectCreationUnknown}
           operation={createOp} onOperation={setCreateOp} onCreated={(conversation, draft) => { setItems(old => [conversation, ...old.filter(item => item.id !== conversation.id)]); setDrafts(old => ({ ...old, [conversation.id]: draft })); setCurrent(conversation); choose(conversation.id); void generate(conversation.id, draft); }} />

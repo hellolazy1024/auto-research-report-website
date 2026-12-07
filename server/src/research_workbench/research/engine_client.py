@@ -34,6 +34,7 @@ HEX = re.compile(r"[0-9a-f]{64}")
 TERMINAL = {"complete", "failed", "cancelled", "cleared"}
 SAFE_REJECTIONS = {"configuration_changed", "execution_expired"}
 SAFE_FAILURES = {
+    "site_budget_exhausted",
     "generation_failed",
     "interrupted",
     "configuration_changed",

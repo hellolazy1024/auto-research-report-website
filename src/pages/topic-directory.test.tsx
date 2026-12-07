@@ -17,22 +17,28 @@ function renderDirectory(topics: Topic[], schemaVersion: TopicIndex["schemaVersi
 }
 
 describe("technical topic directory", () => {
-  it("renders the published topics in index order", () => {
+  it("appends PD disaggregation after existing published topics without reordering them", () => {
     const cards = renderDirectory(index.topics);
     const ids = index.topics.map(topic => topic.id);
-    expect(ids).toEqual(["aclgraph", "speculative-decoding", "distributed-inference-control-plane", "inference-diagnosis", "slo-inference-execution", "kv-quantization", "operator-optimization"]);
+    expect(ids).toEqual(["aclgraph", "speculative-decoding", "distributed-inference-control-plane", "inference-diagnosis", "slo-inference-execution", "kv-quantization", "distributed-parallel-optimization", "pd-disaggregation", "operator-optimization"]);
     const indexedCards = cards.filter(card => !card.includes('href="/topics/pipeline-reordering"'));
     ids.forEach((id, position) => expect(indexedCards[position]).toContain(`href="/topics/${id}"`));
+    const parallelCard = cards.find(card => card.includes('href="/topics/distributed-parallel-optimization"'));
+    expect(parallelCard).toContain("SGLang <strong>1</strong>");
+    expect(parallelCard).toContain("vLLM <strong>1</strong>");
+    expect(parallelCard).toContain("vLLM Ascend <strong>2</strong>");
   });
   it("renders every published topic with the same evidence and section slots", () => {
     const cards = renderDirectory(index.topics);
     const paths = [
       "/topics/aclgraph?view=analysis",
       "/topics/inference-diagnosis?view=analysis",
+      "/topics/distributed-parallel-optimization?view=analysis",
       "/topics/slo-inference-execution?view=analysis",
       "/topics/speculative-decoding?view=analysis",
       "/topics/distributed-inference-control-plane?view=instances",
       "/topics/kv-quantization?view=analysis",
+      "/topics/pd-disaggregation?view=analysis",
       "/topics/operator-optimization?view=analysis",
       "/topics/pipeline-reordering?view=analysis",
     ];

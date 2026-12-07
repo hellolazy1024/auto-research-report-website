@@ -141,6 +141,7 @@ export function formatPrStateBadge(state: AclGraphPrState, mergedAt?: string): A
 export function formatRepositoryLabel(repository: string): string {
   if (repository === "vllm-project/vllm-ascend") return "vLLM-Ascend";
   if (repository === "vllm-project/vllm") return "vLLM 上游";
+  if (repository === "sgl-project/sglang") return "SGLang";
   return repository;
 }
 
@@ -326,6 +327,12 @@ export function getAdjacentAclGraphCards(cardId: string, problems: readonly AclG
       next: current && next?.problem.id === current.problem.id ? next : undefined,
     },
   };
+}
+
+export function getAclGraphRepositoryCounts(problems: readonly AclGraphProblem[]) {
+  const counts: Record<string, number> = {};
+  for (const problem of problems) for (const card of problem.prs) counts[card.repository] = (counts[card.repository] ?? 0) + 1;
+  return counts;
 }
 
 export function getAclGraphAnalysisStats(problems: readonly AclGraphProblem[] = ACLGRAPH_PROBLEMS) {

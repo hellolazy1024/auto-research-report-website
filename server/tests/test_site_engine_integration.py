@@ -115,7 +115,7 @@ def wait_job(client, study, identity, status="complete"):
 
 
 class Engine:
-    def __init__(self, root, *, original_query=False):
+    def __init__(self, root, *, original_query=False, budget_origin=None):
         interpreter = os.getenv("RESEARCH_ENGINE_PYTHON")
         if not interpreter or not Path(interpreter).is_file():
             pytest.fail("RESEARCH_ENGINE_PYTHON must name the separately installed engine Python")
@@ -124,6 +124,7 @@ class Engine:
         self.script = self.repo / "engine/tests/serve_internal_engine_acceptance.py"
         assert self.script.is_file()
         self.original_query = original_query
+        self.budget_origin = budget_origin
         self.root = root
         self.state = root / "execution-state"
         self.token = secrets.token_urlsafe(48)
@@ -153,6 +154,8 @@ class Engine:
             command.append("--resume-isolated")
         if self.original_query:
             command.append("--original-query")
+        if self.budget_origin:
+            command.extend(["--budget-origin", self.budget_origin])
         self.proc = subprocess.Popen(
             command,
             cwd=self.repo,
@@ -375,9 +378,9 @@ class WireFaults:
 @pytest.fixture
 def pair(tmp_path, request):
     assert importlib.util.find_spec("sage_vllm_daily") is None
-    engine = Engine(tmp_path, **getattr(request, "param", {}))
     website_port = free_port()
     origin = "http://127.0.0.1:" + str(website_port)
+    engine = Engine(tmp_path, budget_origin=origin, **getattr(request, "param", {}))
     wire = WireFaults(engine)
     provider = Provider()
     offset = [0]
@@ -717,6 +720,11 @@ def test_installed_runner_uses_unmodified_query_html_pdf_and_website_archive(pai
     assert {event["provider"] for event in events} == {"arxiv", "github", "model"}
     assert all(event["testOnly"] for event in events)
     assert len([event for event in events if event["provider"] == "arxiv"]) == 1
+    paid_calls = len([event for event in events if event["provider"] == "model"])
+    budget = m.get("/api/admin/site-budget").json()
+    assert budget["used"] == {"tokens": paid_calls * 30, "cost_nusd": paid_calls * 10000}
+    assert budget["reserved"] == {"tokens": 0, "cost_nusd": 0}
+    assert a.get("/api/admin/site-budget").status_code == 403
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and pair["engine"].get(identity)["status"] != "cleared":
         time.sleep(0.05)

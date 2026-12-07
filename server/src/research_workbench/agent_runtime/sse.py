@@ -21,6 +21,8 @@ from uuid import uuid4
 from fastapi import HTTPException
 from starlette.responses import Response
 
+from ..agent_storage.history_refs import history_message, history_ref
+
 SAFE_ERROR_MESSAGES = {
     "invalid_request": "The request is invalid.",
     "state_conflict": "The requested state transition is unavailable.",
@@ -32,6 +34,7 @@ SAFE_ERROR_MESSAGES = {
     "idempotency_conflict": "The request conflicts with an earlier operation.",
     "stream_conflict": "The stream limit has been reached.",
     "stream_resume_unavailable": "This stream cannot be resumed.",
+    "site_budget_exhausted": "全站试用额度暂不可用，请稍后重试或联系管理员",
     "quota_exceeded": "The configured quota has been reached.",
     "rate_limited": "Please wait before trying again.",
     "provider_unavailable": "The model provider is unavailable.",
@@ -50,6 +53,7 @@ ERROR_STATUS = dict(
     idempotency_conflict=409,
     stream_conflict=409,
     stream_resume_unavailable=409,
+    site_budget_exhausted=429,
     quota_exceeded=429,
     rate_limited=429,
     provider_unavailable=502,
@@ -98,7 +102,7 @@ MAX_FRAME_BYTES = 65_536
 REPLAY_SECONDS = 600.0
 REPLAY_EVENTS = 1000
 DEFAULT_SETTINGS = dict(
-    use_reports=True, use_notes=True, use_global_memory=False, use_public_daily=True
+    use_reports=True, use_notes=True, use_global_memory=True, use_public_daily=True
 )
 
 
@@ -243,7 +247,36 @@ class EventJournal:
             )
             return meta
 
-    def source_closure(self, db, source_ids):
+    history_ref = staticmethod(history_ref)
+
+    def history_message(self, db, key):
+        try:
+            return history_message(db, key, session_check=self.kb_store._session)
+        except (ValueError, TypeError, KeyError):
+            raise fail("stream_resume_unavailable") from None
+
+    def materialize_history_sources(self, owner, db, refs):
+        # Storage consumers (including memory confirmation/listing) use FK source
+        # provenance. The entire verified closure is attached to each derivative;
+        # these rows represent identities, not ungraded copies of retained excerpts.
+        for key in refs:
+            if (
+                not key.startswith("history:")
+                or db.execute("SELECT 1 FROM kb_sources WHERE source_key=?", (key,)).fetchone()
+            ):
+                continue
+            self.history_message(db, key)
+            # Identity revocation must not add a study restriction to global
+            # memories. Their evidence parents retain the existing source scopes.
+            self.kb_store.upsert_kb_source(
+                owner,
+                key.partition(":")[2],
+                source_key=key,
+                source_type="history",
+                now=self.clock(),
+            )
+
+    def source_closure(self, db, source_ids, *, excerpt=False):
         """Include identity-only provenance even before it has a kb_sources row."""
         pending, found = list(source_ids), set()
         while pending:
@@ -266,7 +299,36 @@ class EventJournal:
                 )
             )
             kind, _, identity = key.partition(":")
-            if kind == "memory":
+            if kind == "history":
+                message = self.history_message(db, key)
+                parents = set(json.loads(message["source_refs_json"]))
+                if excerpt:
+                    parents.difference_update(
+                        self.metadata(db, message["turn_id"])
+                        .get("retainedMessages", {})
+                        .get(message["message_id"], [])
+                    )
+                pending.extend(parents)
+            elif source is not None and source["source_type"] == "session":
+                version = db.execute(
+                    "SELECT source_version FROM kb_sources WHERE source_key=?", (key,)
+                ).fetchone()[0]
+                if version.startswith("history-"):
+                    manifest = db.execute(
+                        "SELECT output_json FROM agent_tool_calls WHERE call_id=?",
+                        (f"{source['source_id']}:history-index",),
+                    ).fetchone()
+                    if manifest is None:
+                        raise fail("stream_resume_unavailable")
+                    manifest = json.loads(manifest[0])
+                    if (
+                        not isinstance(manifest, dict)
+                        or manifest.get("version") != version
+                        or not isinstance(manifest.get("sources"), list)
+                    ):
+                        raise fail("stream_resume_unavailable")
+                    pending.extend(manifest["sources"])
+            elif kind == "memory":
                 row = db.execute(
                     "SELECT * FROM agent_memories WHERE memory_id=?", (identity,)
                 ).fetchone()
@@ -340,7 +402,7 @@ class EventJournal:
                     )
             refs = self.source_closure(db, source_ids)
             excerpts = (
-                self.source_closure(db, set(source_ids) - set(retained_source_ids))
+                self.source_closure(db, set(source_ids) - set(retained_source_ids), excerpt=True)
                 if excerpt
                 else set()
             )
@@ -359,7 +421,7 @@ class EventJournal:
             for key in refs:
                 source = self.kb_store._live_source(db, key)
                 kind, _, identity = key.partition(":")
-                if kind not in {"memory", "note"}:
+                if kind not in {"memory", "note", "history"}:
                     if source is None:
                         raise ValueError("missing source")
                     kind, identity = source["source_type"], source["source_id"]
@@ -382,6 +444,11 @@ class EventJournal:
                         raise ValueError("disabled source")
                     if kind == "memory" and not settings["use_global_memory"]:
                         raise ValueError("disabled memory")
+                    if kind == "memory":
+                        from ..agent_storage.memory_records import meta_readable
+
+                        if not meta_readable(db, identity, session["study_id"]):
+                            raise ValueError("unavailable memory scope")
                     if (
                         source is not None
                         and kind != "memory"
@@ -468,7 +535,17 @@ class EventJournal:
             db=db,
         )
 
-    def append(self, owner, turn_id, event_type, payload, *, source_ids=(), retained_source_ids=()):
+    def append(
+        self,
+        owner,
+        turn_id,
+        event_type,
+        payload,
+        *,
+        source_ids=(),
+        retained_source_ids=(),
+        _memory_completion=False,
+    ):
         validate_event(event_type, payload)
         with self.kb_store.transaction(owner) as db:
             row = db.execute(
@@ -482,6 +559,10 @@ class EventJournal:
                 event_type == "turn.completed"
                 and meta.get("completionPending") is True
                 and row[0] == payload["status"]
+                or _memory_completion
+                and row[0] == "completed"
+                and event_type == "memory.updated"
+                and meta.get("answerPersisted") is True
             ):
                 raise fail("idempotency_conflict")
             if db.execute(

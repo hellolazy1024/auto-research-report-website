@@ -65,6 +65,7 @@ class AuthStore:
         *,
         clock=time,
         touch_interval_seconds=120,
+        agent_quota_defaults=None,
         revocation_dir: Pathish | None = None,
     ):
         if type(touch_interval_seconds) is not int or touch_interval_seconds < 0:
@@ -72,6 +73,7 @@ class AuthStore:
         self.touch_interval_seconds = touch_interval_seconds
         self.database_path = Path(database_path)
         self.clock = clock
+        self.agent_quota_defaults = agent_quota_defaults
         self.revocation_dir = revocation_dir
 
     @contextmanager
@@ -339,6 +341,7 @@ class AuthStore:
                         self.clock(),
                     ),
                 )
+                self._seed_agent(connection, user_id)
                 self._audit(connection, None, "administrator.bootstrap", user_id)
                 if v4:
                     connection.execute(
@@ -508,6 +511,17 @@ class AuthStore:
             (self.clock(), reason, fingerprint(token)),
         )
 
+    def _seed_agent(self, connection, user_id):
+        if _has_member_authz(connection):
+            from ..agent_storage.control_schema import DEFAULT_AGENT_QUOTAS
+
+            defaults = self.agent_quota_defaults or DEFAULT_AGENT_QUOTAS
+            values = tuple(getattr(defaults, key) for key in defaults.__dataclass_fields__)
+            connection.execute(
+                "INSERT INTO wb_agent_meta(owner_user_id,daily_turn_limit,daily_token_limit,daily_cost_nusd_limit,execution_limit,stream_limit,burst_60s_limit,state,updated_at) VALUES(?,?,?,?,?,?,?,'ready',?) ON CONFLICT(owner_user_id) DO NOTHING",
+                (user_id, *values, self.clock()),
+            )
+
     def register_local(self, username, password_hash, display_name, config, *, previous_token=None):
         try:
             with self.transaction() as connection:
@@ -543,6 +557,7 @@ class AuthStore:
                 token = self._insert_session(
                     connection, user_id, config.session_absolute_seconds, previous_token
                 )
+                self._seed_agent(connection, user_id)
                 self._audit(connection, user_id, "auth.local.register", user_id)
         except sqlite3.IntegrityError as error:
             if "wb_auth_local_credentials.username_norm" not in str(error):
@@ -772,6 +787,7 @@ class AuthStore:
                     self.clock(),
                 ),
             )
+            self._seed_agent(connection, user_id)
             self._audit(connection, actor, "member.admit", user_id)
             return self.require_active_member(user_id, connection=connection)
 

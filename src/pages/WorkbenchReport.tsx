@@ -39,7 +39,8 @@ export default function WorkbenchReport({ api, job, available, readReport, enfor
   const readableUntilMs = readableUntil ? Date.parse(readableUntil) : NaN;
   const remainingHours = Number.isFinite(readableUntilMs) ? Math.max(0, Math.ceil((readableUntilMs - Date.now()) / 3600000)) : null;
   const structured = dualView && <>
-    {actions && <div className="wb-actions wb-report-toolbar" role="group" aria-label="报告操作">{actions}</div>}
+    {effectiveArchived || effectiveDeleted ? actions && <div className="wb-actions wb-report-toolbar" role="group" aria-label="报告操作">{actions}</div>
+      : <WorkbenchReportFiles id={job.reportId ?? job.id} formats={fileFormats} readFile={readFile} readableUntil={readableUntil} enforceDeadline={enforceDeadline} readAllowed={readAllowed} available={available} actions={actions} previewEnabled={false} />}
     {effectiveDeleted ? <Notice>报告已删除，内容不可再读。</Notice>
       : effectiveArchived ? <Notice>{archivedReportNotice}</Notice>
       : dualView.structuredLoading ? <Notice>正在按需加载结构化报告正文…</Notice>
@@ -66,10 +67,10 @@ export default function WorkbenchReport({ api, job, available, readReport, enfor
   return <div className="wb-reader">
     {dualView && <div className="wb-outline-actions">
       <span className="wb-retention-countdown" data-expiring={remainingHours !== null && remainingHours <= 24}>{effectiveArchived ? "原文已满 30 天归档" : remainingHours === null ? "在线期限未提供" : `距 30 天在线截止剩余 ${Math.floor(remainingHours / 24)} 天 ${remainingHours % 24} 小时`}</span>
-      <div className="wb-view-switch" role="group" aria-label="原文阅读视图">
-        <button type="button" className="wb-view-switch-btn" aria-pressed={dualView.viewMode === "sandbox"} onClick={() => dualView.onViewModeChange("sandbox")}>原貌沙箱预览</button>
-        <button type="button" className="wb-view-switch-btn" aria-pressed={dualView.viewMode === "structured"} disabled={!dualView.canStructured || effectiveArchived || effectiveDeleted} onClick={() => dualView.onViewModeChange("structured")}>结构化可划词阅读</button>
-      </div>
+      <details className="wb-report-tools"><summary>阅读选项</summary><div className="wb-view-switch" role="group" aria-label="原文阅读视图">
+        <button type="button" className="wb-view-switch-btn" aria-pressed={dualView.viewMode === "sandbox"} onClick={() => dualView.onViewModeChange("sandbox")}>查看原版</button>
+        <button type="button" className="wb-view-switch-btn" aria-pressed={dualView.viewMode === "structured"} disabled={!dualView.canStructured || effectiveArchived || effectiveDeleted} onClick={() => dualView.onViewModeChange("structured")}>阅读与笔记</button>
+      </div></details>
     </div>}
     {dualView && (dualView.viewMode === "structured" || effectiveArchived || effectiveDeleted) ? structured : <>
     {!hasFiles && actions && <div className="wb-actions wb-report-toolbar" role="group" aria-label="报告操作">{actions}</div>}
@@ -78,7 +79,7 @@ export default function WorkbenchReport({ api, job, available, readReport, enfor
       : fileFormats.length ? <WorkbenchReportFiles id={job.reportId ?? job.id} formats={fileFormats} readFile={readFile} readableUntil={job.userReadableUntil ?? job.reportExpiresAt} enforceDeadline={enforceDeadline} readAllowed={readAllowed} available={available} actions={actions} />
       : <Notice>{pending(job) ? generationWait : job.status === "failed" ? "本次生成失败，请返回本研究查看重试操作。" : "尚无可用报告文件，请刷新记录或联系管理员。"}</Notice>}
     </>}
-    <section className="wb-report-details" aria-label="报告信息"><h3>{job.query}</h3><dl className="wb-metadata"><div><dt>资料检索范围</dt><dd>本次选择：最近 {job.days} 天
+    <details className="wb-report-tools"><summary>报告信息</summary><section className="wb-report-details" aria-label="报告信息"><p>{job.query}</p><dl className="wb-metadata"><div><dt>资料检索范围</dt><dd>本次选择：最近 {job.days} 天
       {coverage && (coverage.startDate || coverage.endDate) ? <span className="wb-report-range">报告记录：{coverage.startDate ? <time dateTime={coverage.startDate}>{coverage.startDate}</time> : "开始日期未提供"} 至 {coverage.endDate ? <time dateTime={coverage.endDate}>{coverage.endDate}</time> : "结束日期未提供"}（北京时间）</span>
         : <span className="wb-report-range">目录未提供实际起止日期。</span>}</dd></div>
     {job.createdAt && <div><dt>提交时刻</dt><dd>{dateText(job.createdAt)}</dd></div>}<div><dt>{job.status === "complete" ? "生成时刻" : "结束时刻"}</dt><dd>{dateText(job.completedAt)}</dd></div>
@@ -91,6 +92,6 @@ export default function WorkbenchReport({ api, job, available, readReport, enfor
       {info?.issuesTruncated && <p className="wb-meta">部分质量说明已省略。</p>}
     </section>}
     {job.status !== "complete" ? <ResearchProgress job={job} /> : !!job.stageHistory?.length && <details className="wb-report-stages"><summary>执行阶段记录</summary><ol>{job.stageHistory.map((stage, index) => <li key={index}>{workbenchStageLabels[stage] ?? "阶段未提供"}</li>)}</ol></details>}
-    </section>
+    </section></details>
   </div>;
 }

@@ -278,6 +278,7 @@ class DeliveryStoreMixin:
             raise ValueError("A failure needs confirmed start information")
         codes = {
             "generation_failed",
+            "site_budget_exhausted",
             "interrupted",
             "configuration_changed",
             "execution_expired",

@@ -10,7 +10,7 @@
  .muted { fill: #b7d2c5; } .warn { fill: #f5ca88; }
  .zoom { stroke-dasharray: 6 5; }
 </style><rect width="1200" height="520" rx="18" fill="#103e34"/>
-<text x="36" y="38" font-size="17" font-weight="400" text-anchor="start" class="muted">流水线重排 · 执行总览</text>
+<text x="36" y="38" font-size="17" font-weight="400" text-anchor="start" class="muted">流水线优化 · 执行总览</text>
 <text x="1164" y="38" font-size="18" font-weight="500" text-anchor="end" class="">目标：减少执行衔接中的等待</text>
 <text x="36" y="82" font-size="32" font-weight="500" text-anchor="start" class="">一次前向中的流水协同</text>
 <text x="36" y="114" font-size="18" font-weight="400" text-anchor="start" class="muted">A/B 是两个已选、独立的微批；沿数据去向看执行如何交叠。</text>

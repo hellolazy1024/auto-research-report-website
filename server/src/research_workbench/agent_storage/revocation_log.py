@@ -25,17 +25,40 @@ from .cold_retention import PrivateJournalError
 from .replay_scan import FIELD_KINDS, JSON_FIELDS, bounded_rows, references, replay_projection
 from .writer_metrics import writer_transaction
 
+
+def _flock(fd, operation):
+    from .optional_work import checkpoint, deadline
+
+    if operation != fcntl.LOCK_UN and deadline.get() is not None:
+        checkpoint()
+        operation |= fcntl.LOCK_NB
+    return fcntl.flock(fd, operation)
+
+
 Pathish = str | os.PathLike[str]
-RevocationKind = Literal["report", "note", "memory", "session", "kb_node", "pat", "role_epoch"]
+RevocationKind = Literal[
+    "report", "note", "memory", "session", "kb_node", "pat", "role_epoch", "memory_suppression"
+]
 MemberRole = Literal["viewer", "researcher", "maintainer", "admin"]
 MemberStatus = Literal["active", "disabled"]
-KINDS = {"report", "note", "memory", "session", "kb_node", "pat", "role_epoch"}
+KINDS = {
+    "report",
+    "note",
+    "memory",
+    "session",
+    "kb_node",
+    "pat",
+    "role_epoch",
+    "memory_suppression",
+}
 CONTROL_KINDS = {"report", "pat", "role_epoch"}
 PREFIX = "@revocation-v1:"
 ZERO = "0" * 64
 MAX_FRAME = 16 * 1024
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
-_SELECTOR = re.compile(r"(?:report|note|memory|session|kb_node|pat|role_epoch):[0-9a-f]{64}\Z")
+_SELECTOR = re.compile(
+    r"(?:report|note|memory|session|kb_node|pat|role_epoch|memory_suppression|memory_scope|memory_condition):[0-9a-f]{64}\Z"
+)
 _EVENT_KEYS = {
     "event_id",
     "kind",
@@ -67,6 +90,7 @@ class RevocationCursor(TypedDict):
 
 class RevocationReceipt(TypedDict):
     schema_version: Literal[1]
+    deployment_id: str
     event_id: str
     cursor: RevocationCursor
     appended: bool
@@ -606,7 +630,7 @@ def _exists(path):
 
 
 @contextmanager
-def _authority_lock(root, *, shared=False):
+def _authority_lock(root, *, shared=False, create=True):
     root = _path(root)
     # Existing authorities always lock the root inode, even with an execute-only
     # parent. Only first-time creation takes parent -> root, in that order.
@@ -616,8 +640,10 @@ def _authority_lock(root, *, shared=False):
         except FileNotFoundError:
             if shared:
                 raise
+            if not create:
+                raise RecoveryRequiredError() from None
             with _directory(root.parent, create=True, private=False) as parent:
-                fcntl.flock(parent, fcntl.LOCK_EX)
+                _flock(parent, fcntl.LOCK_EX)
                 try:
                     try:
                         os.mkdir(root.name, 0o700, dir_fd=parent)
@@ -626,15 +652,15 @@ def _authority_lock(root, *, shared=False):
                     else:
                         os.fsync(parent)
                     directory = stack.enter_context(_directory(root))
-                    fcntl.flock(directory, fcntl.LOCK_EX)
+                    _flock(directory, fcntl.LOCK_EX)
                 finally:
-                    fcntl.flock(parent, fcntl.LOCK_UN)
+                    _flock(parent, fcntl.LOCK_UN)
         else:
-            fcntl.flock(directory, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            _flock(directory, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         try:
-            yield
+            yield directory
         finally:
-            fcntl.flock(directory, fcntl.LOCK_UN)
+            _flock(directory, fcntl.LOCK_UN)
 
 
 def resolve_recovery_layout(
@@ -667,28 +693,27 @@ def resolve_recovery_layout(
     )
     deployment = None
     if _exists(root):
-        try:
-            with _authority_lock(root, shared=True), _directory(root) as directory:
+        with _authority_lock(root, shared=True) as directory:
+            try:
                 deployment = _read_json(directory, "deployment.json")
-        except FileNotFoundError:
-            if binding:
-                raise RecoveryRequiredError() from None
-            with _directory(root) as directory:
+            except FileNotFoundError:
+                if binding:
+                    raise RecoveryRequiredError() from None
                 if set(os.listdir(directory)) - {
                     "initialize.lock",
                     "research-deletions.jsonl",
                     "research-deletions.jsonl.lock",
                 }:
                     raise RecoveryRequiredError() from None
-            # The pre-v4 runtime creates this directory before its first journal.
-            # It is a validated legacy layout, not a damaged enrolled authority.
-            return dict(
-                schema_version=1,
-                deployment_id=None,
-                revocation_dir=root,
-                artifact_root=artifacts,
-                enrolled=False,
-            )
+                # The pre-v4 runtime creates this directory before its first journal.
+                # It is a validated legacy layout, not a damaged enrolled authority.
+                return dict(
+                    schema_version=1,
+                    deployment_id=None,
+                    revocation_dir=root,
+                    artifact_root=artifacts,
+                    enrolled=False,
+                )
         if (
             not isinstance(deployment, dict)
             or set(deployment) != {"schema_version", "deployment_id"}
@@ -726,7 +751,7 @@ def _locked_stream(path, *, create=False):
     with _directory(path, create=create) as directory:
         lock = _file(directory, "append.lock", os.O_RDWR | (os.O_CREAT if create else 0))
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            _flock(lock, fcntl.LOCK_EX)
             yield directory
         finally:
             os.close(lock)
@@ -756,7 +781,7 @@ def initialize_revocation_root(revocation_dir: Pathish, *, deployment_id: str | 
     with _authority_lock(root), _directory(root, create=True) as directory:
         lock = _file(directory, "initialize.lock", os.O_RDWR | os.O_CREAT)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            _flock(lock, fcntl.LOCK_EX)
             created_metadata = False
             try:
                 metadata = _read_json(directory, "deployment.json")
@@ -861,6 +886,12 @@ def _event(kind, owner, target, event_id, min_epoch, role, status, min_version, 
         min_version=min_version,
         identity_aliases=sorted(set(aliases)),
     )
+    if kind == "memory_suppression" and (
+        not target.startswith("memory_suppression:")
+        or len(aliases) != 2
+        or {a.split(":")[0] for a in aliases} != {"memory_scope", "memory_condition"}
+    ):
+        raise ValueError("invalid suppression")
     if event_id is None:
         event_id = hashlib.sha256(_json(result)).hexdigest()
     elif not isinstance(event_id, str) or not (_uuid(event_id) or _DIGEST.fullmatch(event_id)):
@@ -1045,6 +1076,7 @@ def record_revocation(
     identity_aliases: tuple[str, ...] = (),
     revocation_dir: Pathish | None = None,
     now_ns: int | None = None,
+    expected_deployment_id: str | None = None,
 ) -> RevocationReceipt:
     event = _event(
         kind,
@@ -1061,10 +1093,24 @@ def record_revocation(
     try:
         layout = resolve_recovery_layout(data_dir, revocation_dir=revocation_dir)
         root = layout["revocation_dir"]
-        if layout["deployment_id"] is None:
+        if expected_deployment_id is not None and layout["deployment_id"] != expected_deployment_id:
+            raise RecoveryRequiredError()
+        if expected_deployment_id is None and layout["deployment_id"] is None:
             metadata = initialize_revocation_root(root)
             layout["deployment_id"] = metadata["deployment_id"]
-        with _authority_lock(root):
+        with _authority_lock(
+            root, shared=False, create=expected_deployment_id is None
+        ) as directory:
+            if expected_deployment_id is not None:
+                try:
+                    deployment = _read_json(directory, "deployment.json")
+                except FileNotFoundError:
+                    raise RecoveryRequiredError() from None
+                if (
+                    not isinstance(deployment, dict)
+                    or deployment.get("deployment_id") != expected_deployment_id
+                ):
+                    raise RecoveryRequiredError()
             name = "control" if kind in CONTROL_KINDS else "owners/" + owner_user_id
             registry = _registry_streams(
                 root,
@@ -1085,7 +1131,11 @@ def record_revocation(
                 )
                 if found is not None:
                     return RevocationReceipt(
-                        schema_version=1, event_id=event["event_id"], cursor=found, appended=False
+                        schema_version=1,
+                        deployment_id=layout["deployment_id"],
+                        event_id=event["event_id"],
+                        cursor=found,
+                        appended=False,
                     )
                 event["at_ns"] = max(previous_at, event["at_ns"])
                 frame = dict(
@@ -1123,7 +1173,11 @@ def record_revocation(
                     ),
                 )
                 return RevocationReceipt(
-                    schema_version=1, event_id=event["event_id"], cursor=cursor, appended=True
+                    schema_version=1,
+                    deployment_id=layout["deployment_id"],
+                    event_id=event["event_id"],
+                    cursor=cursor,
+                    appended=True,
                 )
     except RevocationError:
         raise
@@ -1165,14 +1219,27 @@ def _cursor(frame):
     return RevocationCursor(stream_id=frame["stream_id"], seq=frame["seq"], sha256=frame["sha256"])
 
 
+@contextmanager
+def _read_snapshot(db):
+    owned = not db.in_transaction
+    if owned:
+        db.execute("BEGIN DEFERRED")
+    try:
+        yield
+    finally:
+        if owned and db.in_transaction:
+            db.execute("ROLLBACK")
+
+
 def _meta_get(db, key, *, private=False):
-    table, field, value = (
-        ("note_sync_cursors", "source_app", "cursor")
-        if private
-        else ("wb_runtime_meta", "key", "value")
-    )
-    row = next(bounded_rows(db, table, (value,), where=f"{field}=?", params=(key,)), None)
-    return _decode(row[value]) if row else None
+    with _read_snapshot(db):
+        table, field, value = (
+            ("note_sync_cursors", "source_app", "cursor")
+            if private
+            else ("wb_runtime_meta", "key", "value")
+        )
+        row = next(bounded_rows(db, table, (value,), where=f"{field}=?", params=(key,)), None)
+        return _decode(row[value]) if row else None
 
 
 def _meta_put(db, key, value, *, private=False):
@@ -1191,6 +1258,15 @@ def _meta_put(db, key, value, *, private=False):
 
 def _private_effect_present(db, event):
     kind, target = event["kind"], event["target_id"]
+    if kind == "memory_suppression":
+        if event["min_version"] <= time():
+            return True
+        return bool(
+            db.execute(
+                "SELECT 1 FROM agent_memory_suppressions WHERE slot_hmac=? AND expires_at>=?",
+                (target, event["min_version"]),
+            ).fetchone()
+        )
     if not private_identity_denied(db, kind, target):
         return False
     for identity in _private_targets(db, event):
@@ -1225,97 +1301,105 @@ def _private_effect_present(db, event):
 
 
 def _applied(db, cursors, spool, *, private=False):
-    result = {}
-    table, column = ("note_sync_cursors", "source_app") if private else ("wb_runtime_meta", "key")
-    for row in bounded_rows(
-        db, table, (column,), where=f"{column} GLOB ?", params=(PREFIX + "cursor:*",)
-    ):
-        stream_id = row[column].removeprefix(PREFIX + "cursor:")
-        if stream_id not in cursors:
-            raise RecoveryRequiredError("revocation_missing")
-    for stream_id, head in cursors.items():
-        saved = _meta_get(db, PREFIX + "cursor:" + stream_id, private=private)
-        if saved is None:
-            saved = _empty_cursor(stream_id)
-        if (
-            not isinstance(saved, dict)
-            or set(saved) != {"stream_id", "seq", "sha256"}
-            or saved["stream_id"] != stream_id
-            or type(saved["seq"]) is not int
-            or not 0 <= saved["seq"] <= head["seq"]
+    with _read_snapshot(db):
+        result = {}
+        table, column = (
+            ("note_sync_cursors", "source_app") if private else ("wb_runtime_meta", "key")
+        )
+        for row in bounded_rows(
+            db, table, (column,), where=f"{column} GLOB ?", params=(PREFIX + "cursor:*",)
         ):
-            raise RevocationIntegrityError("checkpoint_mismatch")
-        if saved["seq"] == 0 and saved != _empty_cursor(stream_id):
-            raise RevocationIntegrityError("checkpoint_mismatch")
-        result[stream_id] = saved
-    incomplete = set()
-    roles = {}
-    for frame in _frames(spool):
-        saved = result[frame["stream_id"]]
-        if saved["seq"] == frame["seq"] and saved != _cursor(frame):
-            raise RevocationIntegrityError("checkpoint_mismatch")
-        event = frame["event"]
-        if event["kind"] == "enrollment":
-            continue
-        if not private and event["kind"] == "role_epoch":
-            old = roles.get(event["owner_user_id"])
-            if old is None or old["event"]["min_epoch"] < event["min_epoch"]:
-                roles[event["owner_user_id"]] = frame
-        if frame["seq"] <= saved["seq"]:
-            if private:
-                owner = db.execute(
-                    "SELECT owner_user_id FROM agent_kb_meta WHERE singleton=1"
-                ).fetchone()[0]
-                if (
-                    event["owner_user_id"] == owner
-                    and event["kind"] not in {"pat", "role_epoch", "enrollment"}
-                    and not _private_effect_present(db, event)
-                ):
-                    incomplete.add(frame["stream_id"])
-            elif event["kind"] in CONTROL_KINDS:
-                denial = _meta_get(db, control_denial_key(event["kind"], event["target_id"]))
-                if (
-                    not denial
-                    or event["kind"] == "role_epoch"
-                    and denial["min_epoch"] < event["min_epoch"]
-                ):
-                    incomplete.add(frame["stream_id"])
-                if event["kind"] == "pat":
-                    for token in _targets(
-                        db, "wb_notes_tokens", "token_id", "pat", event["target_id"]
+            stream_id = row[column].removeprefix(PREFIX + "cursor:")
+            if stream_id not in cursors:
+                raise RecoveryRequiredError("revocation_missing")
+        for stream_id, head in cursors.items():
+            saved = _meta_get(db, PREFIX + "cursor:" + stream_id, private=private)
+            if saved is None:
+                saved = _empty_cursor(stream_id)
+            if (
+                not isinstance(saved, dict)
+                or set(saved) != {"stream_id", "seq", "sha256"}
+                or saved["stream_id"] != stream_id
+                or type(saved["seq"]) is not int
+                or not 0 <= saved["seq"] <= head["seq"]
+            ):
+                raise RevocationIntegrityError("checkpoint_mismatch")
+            if saved["seq"] == 0 and saved != _empty_cursor(stream_id):
+                raise RevocationIntegrityError("checkpoint_mismatch")
+            result[stream_id] = saved
+        incomplete = set()
+        roles = {}
+        for frame in _frames(spool):
+            saved = result[frame["stream_id"]]
+            if saved["seq"] == frame["seq"] and saved != _cursor(frame):
+                raise RevocationIntegrityError("checkpoint_mismatch")
+            event = frame["event"]
+            if event["kind"] == "enrollment":
+                continue
+            if not private and event["kind"] == "role_epoch":
+                old = roles.get(event["owner_user_id"])
+                if old is None or old["event"]["min_epoch"] < event["min_epoch"]:
+                    roles[event["owner_user_id"]] = frame
+            if frame["seq"] <= saved["seq"]:
+                if private:
+                    owner = db.execute(
+                        "SELECT owner_user_id FROM agent_kb_meta WHERE singleton=1"
+                    ).fetchone()[0]
+                    if (
+                        event["owner_user_id"] == owner
+                        and event["kind"] not in {"pat", "role_epoch", "enrollment"}
+                        and not _private_effect_present(db, event)
                     ):
-                        if db.execute(
-                            "SELECT 1 FROM wb_notes_tokens WHERE token_id=? AND revoked_at IS NULL",
-                            (token,),
-                        ).fetchone():
-                            incomplete.add(frame["stream_id"])
-                elif event["kind"] == "report":
-                    for report in _targets(
-                        db, "wb_research_reports", "report_id", "report", event["target_id"]
+                        incomplete.add(frame["stream_id"])
+                elif event["kind"] in CONTROL_KINDS:
+                    denial = _meta_get(db, control_denial_key(event["kind"], event["target_id"]))
+                    if (
+                        not denial
+                        or event["kind"] == "role_epoch"
+                        and denial["min_epoch"] < event["min_epoch"]
                     ):
-                        if db.execute(
-                            "SELECT 1 FROM wb_research_reports WHERE report_id=? AND delete_requested_at IS NULL",
-                            (report,),
-                        ).fetchone():
-                            incomplete.add(frame["stream_id"])
-    for owner, frame in roles.items():
-        event = frame["event"]
-        row = db.execute(
-            "SELECT authz_version,role,status,is_admin FROM wb_auth_members WHERE user_id=?",
-            (owner,),
-        ).fetchone()
-        if row and row[0] > event["min_epoch"]:
-            raise RecoveryRequiredError("checkpoint_mismatch")
-        if (
-            row
-            and result[frame["stream_id"]]["seq"] >= frame["seq"]
-            and tuple(row)
-            != (event["min_epoch"], event["role"], event["status"], int(event["role"] == "admin"))
-        ):
-            incomplete.add(frame["stream_id"])
-    for stream_id in incomplete:
-        result[stream_id] = _empty_cursor(stream_id)
-    return result
+                        incomplete.add(frame["stream_id"])
+                    if event["kind"] == "pat":
+                        for token in _targets(
+                            db, "wb_notes_tokens", "token_id", "pat", event["target_id"]
+                        ):
+                            if db.execute(
+                                "SELECT 1 FROM wb_notes_tokens WHERE token_id=? AND revoked_at IS NULL",
+                                (token,),
+                            ).fetchone():
+                                incomplete.add(frame["stream_id"])
+                    elif event["kind"] == "report":
+                        for report in _targets(
+                            db, "wb_research_reports", "report_id", "report", event["target_id"]
+                        ):
+                            if db.execute(
+                                "SELECT 1 FROM wb_research_reports WHERE report_id=? AND delete_requested_at IS NULL",
+                                (report,),
+                            ).fetchone():
+                                incomplete.add(frame["stream_id"])
+        for owner, frame in roles.items():
+            event = frame["event"]
+            row = db.execute(
+                "SELECT authz_version,role,status,is_admin FROM wb_auth_members WHERE user_id=?",
+                (owner,),
+            ).fetchone()
+            if row and row[0] > event["min_epoch"]:
+                raise RecoveryRequiredError("checkpoint_mismatch")
+            if (
+                row
+                and result[frame["stream_id"]]["seq"] >= frame["seq"]
+                and tuple(row)
+                != (
+                    event["min_epoch"],
+                    event["role"],
+                    event["status"],
+                    int(event["role"] == "admin"),
+                )
+            ):
+                incomplete.add(frame["stream_id"])
+        for stream_id in incomplete:
+            result[stream_id] = _empty_cursor(stream_id)
+        return result
 
 
 def _tables(db):
@@ -1853,8 +1937,14 @@ def _apply_private(db, event, data):
     kind, owner, target = event["kind"], event["owner_user_id"], event["target_id"]
     now, version = event["at_ns"] / 1_000_000_000, event["min_version"]
     store = _bound_kb(data, db)
-    targets = _private_targets(db, event)
-    with store.transaction(owner):
+    if kind == "memory_suppression":
+        from .memory_records import replay_suppression
+
+        with store.transaction(owner):
+            replay_suppression(db, event, time())
+        return
+    with store.transaction(owner) as db:
+        targets = _private_targets(db, event)
         newly_denied = not private_identity_denied(db, kind, target)
         for identity in {target, *event["identity_aliases"], *targets}:
             _tombstone(db, kind, identity, now, version)
@@ -1996,8 +2086,8 @@ def _owner_snapshot_apply(db, spool, cursors, data, owner):
 
 
 @contextmanager
-def _legacy_snapshot(path, *, owner=None):
-    """Validate every legacy byte before yielding a bounded on-disk snapshot."""
+def _legacy_snapshot(path, *, owner=None, prefix_bytes=None):
+    """Validate legacy bytes, optionally a checkpointed prefix, into an on-disk snapshot."""
     import io
 
     from ..research.journal import records
@@ -2006,14 +2096,17 @@ def _legacy_snapshot(path, *, owner=None):
         digest, count, size = hashlib.sha256(), 0, 0
         with _directory(path.parent, private=owner is not None) as directory:
             with os.fdopen(_file(directory, path.name, os.O_RDONLY), "rb") as stream:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_SH)
+                _flock(stream.fileno(), fcntl.LOCK_SH)
                 limit = MAX_FRAME if owner else 1024 * 1024
-                while raw := stream.readline(limit + 1):
+                while prefix_bytes is None or size < prefix_bytes:
+                    raw = stream.readline(limit + 1)
+                    if not raw:
+                        break
                     if len(raw) > limit or not raw.endswith(b"\n"):
                         raise RevocationIntegrityError()
                     digest.update(raw)
                     size += len(raw)
-                    if owner is None and not raw.strip():
+                    if not raw.strip():
                         continue
                     decoded = _decode(raw)
                     if owner is None:
@@ -2099,10 +2192,40 @@ def import_legacy_journals(
     research_journal: Pathish | None = None,
     include_private: bool = True,
     connection: sqlite3.Connection | None = None,
+    expected_deployment_id: str | None = None,
 ):
+    imported, _ = _import_legacy_journals(
+        data_dir,
+        owner_user_id=owner_user_id,
+        revocation_dir=revocation_dir,
+        research_journal=research_journal,
+        include_private=include_private,
+        connection=connection,
+        expected_deployment_id=expected_deployment_id,
+    )
+    return imported
+
+
+def _import_legacy_journals(
+    data_dir: Pathish,
+    *,
+    owner_user_id: str | None = None,
+    revocation_dir: Pathish | None = None,
+    research_journal: Pathish | None = None,
+    include_private: bool = True,
+    connection: sqlite3.Connection | None = None,
+    expected_deployment_id: str | None = None,
+) -> tuple[int, str | None]:
     if owner_user_id is not None:
         _owner(owner_user_id)
+    if (
+        expected_deployment_id is not None
+        and resolve_recovery_layout(data_dir, revocation_dir=revocation_dir)["deployment_id"]
+        != expected_deployment_id
+    ):
+        raise RecoveryRequiredError()
     imported = 0
+    active_deployment = expected_deployment_id
     paths = _legacy_paths(data_dir, owner_user_id, research_journal)
     if owner_user_id is None and include_private:
         paths.extend(_private_legacy_paths(data_dir))
@@ -2139,12 +2262,22 @@ def import_legacy_journals(
                     ).hexdigest(),
                     revocation_dir=revocation_dir,
                     now_ns=int(fact["at"] * 1_000_000_000),
+                    expected_deployment_id=active_deployment,
                 )
+                active_deployment = active_deployment or receipt["deployment_id"]
                 imported += receipt["appended"]
-    return imported
+    return imported, active_deployment
 
 
-def _legacy_control_apply(db, data, artifacts, revocation_dir, research_journal=None):
+def _legacy_control_apply(
+    db,
+    data,
+    artifacts,
+    revocation_dir,
+    research_journal=None,
+    *,
+    expected_deployment_id: str | None = None,
+):
     applied = 0
     for path, owner in _legacy_paths(data, research_journal=research_journal):
         with _legacy_snapshot(path) as (spool, cursor):
@@ -2180,6 +2313,7 @@ def _legacy_control_apply(db, data, artifacts, revocation_dir, research_journal=
                                 owner_user_id=fact["ownerUserId"],
                                 target_id=row[0],
                                 revocation_dir=revocation_dir,
+                                expected_deployment_id=expected_deployment_id,
                             )
                     store._apply_fact(db, fact)
                     applied += 1
@@ -2257,16 +2391,23 @@ def _replay_control(
 ):
     """Internal offline replay. Public gates must check the pending marker first."""
     layout, required = _has_state(data_dir, revocation_dir, research_journal=research_journal)
-    if not required:
-        if (
-            "wb_runtime_meta" in _tables(connection)
-            and connection.execute(
-                "SELECT 1 FROM wb_runtime_meta WHERE key GLOB ? LIMIT 1", (PREFIX + "*",)
-            ).fetchone()
-        ):
-            raise RecoveryRequiredError()
-        return
     try:
+        if not required:
+            if (
+                "wb_runtime_meta" in _tables(connection)
+                and connection.execute(
+                    "SELECT 1 FROM wb_runtime_meta WHERE key GLOB ? LIMIT 1", (PREFIX + "*",)
+                ).fetchone()
+            ):
+                # Authority and markers may have committed after the first state check.
+                layout, required = _has_state(
+                    data_dir, revocation_dir, research_journal=research_journal
+                )
+                if not required:
+                    raise RecoveryRequiredError()
+                _require_authority_for_markers(connection, layout, private=False)
+            if not required:
+                return
         if connection.in_transaction:
             raise RevocationReplayError()
         tables = _tables(connection)
@@ -2279,10 +2420,23 @@ def _replay_control(
             # batching and JournalError boundary. The v4 gate must not consume
             # or validate that journal ahead of the legacy storage path.
             return
+        expected_deployment = layout["deployment_id"]
         if artifact_root is not None:
             layout = resolve_recovery_layout(
                 data_dir, revocation_dir=revocation_dir, artifact_root=artifact_root
             )
+            if expected_deployment is not None and layout["deployment_id"] != expected_deployment:
+                raise RecoveryRequiredError()
+            expected_deployment = layout["deployment_id"]
+        if expected_deployment is None and _markers_require_authority(
+            connection, data_dir, research_journal=research_journal
+        ):
+            layout = resolve_recovery_layout(
+                data_dir, revocation_dir=revocation_dir, artifact_root=artifact_root
+            )
+            expected_deployment = layout["deployment_id"]
+            if expected_deployment is None:
+                raise RecoveryRequiredError()
         with _row_connection(connection):
             private_legacy_cursors = []
             for path, owner in _private_legacy_paths(data_dir):
@@ -2290,19 +2444,36 @@ def _replay_control(
                     key = _legacy_key(path, owner)
                     if _meta_get(connection, key) != cursor:
                         private_legacy_cursors.append((key, cursor))
-            import_legacy_journals(
+            _, imported_deployment = _import_legacy_journals(
                 data_dir,
                 revocation_dir=revocation_dir,
                 research_journal=research_journal,
                 include_private=True,
                 connection=connection,
+                expected_deployment_id=expected_deployment,
             )
+            expected_deployment = expected_deployment or imported_deployment
             _legacy_control_apply(
-                connection, data_dir, layout["artifact_root"], revocation_dir, research_journal
+                connection,
+                data_dir,
+                layout["artifact_root"],
+                revocation_dir,
+                research_journal,
+                expected_deployment_id=expected_deployment,
             )
             layout = resolve_recovery_layout(
                 data_dir, revocation_dir=revocation_dir, artifact_root=artifact_root
             )
+            if expected_deployment is not None and layout["deployment_id"] != expected_deployment:
+                raise RecoveryRequiredError()
+            if layout["deployment_id"] is None and _markers_require_authority(
+                connection, data_dir, research_journal=research_journal
+            ):
+                layout = resolve_recovery_layout(
+                    data_dir, revocation_dir=revocation_dir, artifact_root=artifact_root
+                )
+                if layout["deployment_id"] is None:
+                    raise RecoveryRequiredError()
             if layout["deployment_id"] is not None:
                 with _snapshot(layout) as (spool, cursors):
                     _control_snapshot_apply(
@@ -2336,19 +2507,30 @@ def ensure_owner_revocations_replayed(
 
 def _replay_owner(data_dir, owner_user_id, *, connection, revocation_dir=None):
     _owner(owner_user_id)
-    _, required = _has_state(data_dir, revocation_dir, owner_user_id)
-    if not required:
-        if connection.execute(
-            "SELECT 1 FROM note_sync_cursors WHERE source_app GLOB ? LIMIT 1", (PREFIX + "*",)
-        ).fetchone():
-            raise RecoveryRequiredError()
-        return
+    layout, required = _has_state(data_dir, revocation_dir, owner_user_id)
+    try:
+        if not required:
+            if connection.execute(
+                "SELECT 1 FROM note_sync_cursors WHERE source_app GLOB ? LIMIT 1", (PREFIX + "*",)
+            ).fetchone():
+                layout, required = _has_state(data_dir, revocation_dir, owner_user_id)
+                if not required:
+                    raise RecoveryRequiredError()
+                _require_authority_for_markers(connection, layout, private=True)
+            if not required:
+                return
+    except sqlite3.Error:
+        raise RevocationReplayError() from None
     with _directory(Path(data_dir) / "private-agents" / owner_user_id) as directory:
         fd = _file(directory, ".revocation-replay.lock", os.O_RDWR | os.O_CREAT)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _flock(fd, fcntl.LOCK_EX)
             return _ensure_owner_revocations_replayed(
-                data_dir, owner_user_id, connection=connection, revocation_dir=revocation_dir
+                data_dir,
+                owner_user_id,
+                connection=connection,
+                revocation_dir=revocation_dir,
+                expected_deployment_id=layout["deployment_id"],
             )
         finally:
             os.close(fd)
@@ -2360,16 +2542,49 @@ def _ensure_owner_revocations_replayed(
     *,
     connection: sqlite3.Connection,
     revocation_dir: Pathish | None = None,
+    expected_deployment_id: str | None = None,
 ):
     owner = _owner(owner_user_id)
     layout, required = _has_state(data_dir, revocation_dir, owner)
-    if not required:
-        return
     try:
+        if not required:
+            if (
+                expected_deployment_id is not None
+                or connection.execute(
+                    "SELECT 1 FROM note_sync_cursors WHERE source_app GLOB ? LIMIT 1",
+                    (PREFIX + "*",),
+                ).fetchone()
+            ):
+                raise RecoveryRequiredError()
+            return
         if connection.in_transaction:
             raise RevocationReplayError()
-        import_legacy_journals(data_dir, owner_user_id=owner, revocation_dir=revocation_dir)
+        if expected_deployment_id is not None and layout["deployment_id"] != expected_deployment_id:
+            raise RecoveryRequiredError()
+        expected_deployment = expected_deployment_id or layout["deployment_id"]
+        if expected_deployment is None and _markers_require_authority(
+            connection, data_dir, private=True, owner=owner
+        ):
+            layout = resolve_recovery_layout(data_dir, revocation_dir=revocation_dir)
+            expected_deployment = layout["deployment_id"]
+            if expected_deployment is None:
+                raise RecoveryRequiredError()
+        _, imported_deployment = _import_legacy_journals(
+            data_dir,
+            owner_user_id=owner,
+            revocation_dir=revocation_dir,
+            expected_deployment_id=expected_deployment,
+        )
+        expected_deployment = expected_deployment or imported_deployment
         layout = resolve_recovery_layout(data_dir, revocation_dir=revocation_dir)
+        if expected_deployment is not None and layout["deployment_id"] != expected_deployment:
+            raise RecoveryRequiredError()
+        if layout["deployment_id"] is None and _markers_require_authority(
+            connection, data_dir, private=True, owner=owner
+        ):
+            layout = resolve_recovery_layout(data_dir, revocation_dir=revocation_dir)
+            if layout["deployment_id"] is None:
+                raise RecoveryRequiredError()
         with _row_connection(connection):
             if layout["deployment_id"] is not None:
                 with _snapshot(layout, owner) as (spool, cursors):
@@ -2534,22 +2749,85 @@ def _readiness_snapshot(layout, owner=None, *, all_owners=False):
             yield snapshot
 
 
+def _markers_require_authority(
+    db, data_dir, *, private=False, research_journal=None, owner=None
+) -> bool:
+    with _read_snapshot(db):
+        table, column, value = (
+            ("note_sync_cursors", "source_app", "cursor")
+            if private
+            else ("wb_runtime_meta", "key", "value")
+        )
+        empty = {"bytes": 0, "count": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+        for row in bounded_rows(
+            db, table, (column, value), where=f"{column} GLOB ?", params=(PREFIX + "*",)
+        ):
+            saved = _decode(row[value])
+            if not row[column].startswith(PREFIX + "legacy:"):
+                return True
+            if saved == empty:
+                continue
+            if (
+                not isinstance(saved, dict)
+                or set(saved) != set(empty)
+                or type(saved["bytes"]) is not int
+                or saved["bytes"] <= 0
+                or type(saved["count"]) is not int
+                or saved["count"] < 0
+                or not isinstance(saved["sha256"], str)
+                or not _DIGEST.fullmatch(saved["sha256"])
+            ):
+                return True
+            matched = False
+            paths = (
+                _legacy_paths(data_dir, owner, research_journal)
+                if private
+                else [
+                    *_legacy_paths(data_dir, None, research_journal),
+                    *_private_legacy_paths(data_dir),
+                ]
+            )
+            for path, source_owner in paths:
+                if _legacy_key(path, source_owner) != row[column]:
+                    continue
+                matched = True
+                if source_owner is not None and saved["count"] > 0:
+                    return True
+                try:
+                    with _legacy_snapshot(
+                        path, owner=source_owner, prefix_bytes=saved["bytes"]
+                    ) as (spool, cursor):
+                        # Match the original bytes and record count, while allowing
+                        # valid appends after an expiry checkpoint (including purge retries).
+                        if cursor != saved or (
+                            source_owner is None
+                            and any(_decode(raw).get("reason") != "expired" for raw in spool)
+                        ):
+                            return True
+                except (OSError, RevocationIntegrityError):
+                    return True
+            if not matched:
+                return True
+        return False
+
+
 def _require_authority_for_markers(db, layout, *, private=False):
-    if layout["deployment_id"] is not None:
-        return
-    table, column, value = (
-        ("note_sync_cursors", "source_app", "cursor")
-        if private
-        else ("wb_runtime_meta", "key", "value")
-    )
-    empty = {"bytes": 0, "count": 0, "sha256": hashlib.sha256(b"").hexdigest()}
-    for row in bounded_rows(
-        db, table, (column, value), where=f"{column} GLOB ?", params=(PREFIX + "*",)
-    ):
-        # Pre-enrollment public gates may checkpoint a verified empty legacy
-        # journal. Every other marker requires its durable unified authority.
-        if not row[column].startswith(PREFIX + "legacy:") or _decode(row[value]) != empty:
-            raise RecoveryRequiredError()
+    with _read_snapshot(db):
+        if layout["deployment_id"] is not None:
+            return
+        table, column, value = (
+            ("note_sync_cursors", "source_app", "cursor")
+            if private
+            else ("wb_runtime_meta", "key", "value")
+        )
+        empty = {"bytes": 0, "count": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+        for row in bounded_rows(
+            db, table, (column, value), where=f"{column} GLOB ?", params=(PREFIX + "*",)
+        ):
+            # Pre-enrollment public gates may checkpoint a verified empty legacy
+            # journal. Every other marker requires its durable unified authority.
+            if not row[column].startswith(PREFIX + "legacy:") or _decode(row[value]) != empty:
+                raise RecoveryRequiredError()
 
 
 def recovery_ready(

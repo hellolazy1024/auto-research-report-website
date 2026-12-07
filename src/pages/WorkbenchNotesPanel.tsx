@@ -184,7 +184,7 @@ function ReportNotesPanel(props: WorkbenchNotesPanelProps) {
       if (cause.status === 409 && cause.code === "version_conflict") {
         setConflict("笔记版本冲突：服务器已有更新，请刷新最新笔记后再保存或删除。");
       }
-      setError(cause.message);
+      setError(/[\u3400-\u9fff]/.test(cause.message) ? cause.message : "笔记请求失败，请重试。");
     } else setError("笔记请求失败，请重试。");
   }
 
@@ -389,14 +389,14 @@ function ReportNotesPanel(props: WorkbenchNotesPanelProps) {
     }
   }
 
-  if (reportDeleted || sourceDeleted) return <section className="wb-notes-panel" aria-label="划词笔记">
+  if (reportDeleted || sourceDeleted) return <section className="wb-notes-panel" aria-label="笔记">
     <Notice error>报告已永久删除，无法继续读取或写入笔记。</Notice>
   </section>;
-  if (authStopped) return <section className="wb-notes-panel" aria-label="划词笔记"><Notice error>{error}</Notice></section>;
+  if (authStopped) return <section className="wb-notes-panel" aria-label="笔记"><Notice error>{error}</Notice></section>;
 
   const visible = items.filter(note => !filterSectionId || noteMatchesSectionScope(note, filterSectionId));
-  return <section className="wb-notes-panel" aria-label="划词笔记" aria-busy={busy || loading}>
-    <h3>划词笔记</h3>
+  return <section className="wb-notes-panel" aria-label="笔记" aria-busy={busy || loading}>
+    <h3>笔记</h3>
     {memberRole === "viewer" && <Notice>只读角色 (Viewer)：可查看或删除本人已有笔记，不可新建或编辑</Notice>}
     {effectiveArchived && <div className="wb-reader-archived" role="status"><strong>原文已归档</strong>
       <p>原文已满 30 天归档，已隐藏原文摘录，保留你的自写笔记。</p></div>}

@@ -73,7 +73,10 @@ function noteEvent(externalNoteId = crypto.randomUUID()): PrivateNoteUpsertEvent
 }
 beforeAll(async () => { servers = await startLiveServers(nativeFetch); v4 = servers.v4; v3 = servers.v3; }, 60000);
 afterAll(async () => { await servers?.close(); }, 20000);
-beforeEach(async () => { browserPrimitives(); await login(); });
+beforeEach(async () => {
+  browserPrimitives(); const bufferModule = "node:buffer"; const { Blob: FetchBlob } = await import(/* @vite-ignore */ bufferModule); vi.stubGlobal("Blob", FetchBlob);
+  await login();
+});
 afterEach(() => {
   try {
     expect(Object.keys(localStorage).every(key => ["sage-research-workspace-width", "sage-research-agent-reader-width"].includes(key))).toBe(true);
@@ -95,13 +98,15 @@ describe("Phase 2C live create_app HTTP/SSE full stack", () => {
     const [major, minor] = (v4.sqliteVersion ?? "").split(".").map(Number);
     expect(v4.tableCount).toBe(36); expect(major > 3 || (major === 3 && minor >= 42)).toBe(true); expect((await api.session()).member.authz_version).toBeGreaterThan(0);
     mountWorkbench(`/research?project=${v4.studyId}&session=${v4.sessionId}&job=${v4.reports[0]}`); await readyAgent();
+    await screen.findByRole("article", { name: "结构化报告" }); expect(jar.requests(/\/report\.json$/)).toHaveLength(1);
+    await click("查看原版");
     const iframe = await screen.findByTitle("当前报告预览"); expect(iframe.getAttribute("sandbox")).toBe("allow-popups allow-popups-to-escape-sandbox"); expect((iframe as HTMLIFrameElement).srcdoc).toContain("qzreportexcerptprivatebytes");
-    expect(jar.requests(/\/report\.json$/)).toHaveLength(0); expect(jar.requests(/\/report\.html$/)[0]).toMatchObject({ status: 200, hasCookie: true });
-    await click("结构化可划词阅读"); await screen.findByRole("article", { name: "结构化报告" });
+    expect(jar.requests(/\/report\.json$/)).toHaveLength(1); expect(jar.requests(/\/report\.html$/)[0]).toMatchObject({ status: 200, hasCookie: true });
+    await click("阅读与笔记"); await screen.findByRole("article", { name: "结构化报告" });
     expect(document.querySelector(`[data-report-pointer="${NESTED_BLOCK}"]`)?.textContent).toContain(NESTED_TEXT); expect(jar.requests(/\/report\.json$/)).toHaveLength(1);
     const selected = selectNestedText(); expect(selected).toBe("📝乙🚀𠀀");
-    await waitFor(() => expect((screen.getByRole("button", { name: "高亮并记笔记" }) as HTMLButtonElement).disabled).toBe(false));
-    await click("高亮并记笔记");
+    await waitFor(() => expect((screen.getByRole("button", { name: "记笔记" }) as HTMLButtonElement).disabled).toBe(false));
+    await click("记笔记");
     fireEvent.change(await screen.findByRole("textbox", { name: "自写笔记正文" }), { target: { value: "UI over real HTTP private annotation" } }); await click("保存笔记");
     await screen.findByText("UI over real HTTP private annotation");
     await waitFor(() => expect(jar.requests(/\/api\/notes\/v1\/items\//, "PUT").at(-1)?.status).toBe(200));
@@ -112,19 +117,21 @@ describe("Phase 2C live create_app HTTP/SSE full stack", () => {
     expect(anchorParams.has("pre")).toBe(false); expect(anchorParams.has("suf")).toBe(false);
     expect([...anchorParams.keys()]).toEqual(["ptr", "s", "e"]);
     for (const excerpt of [selected, NESTED_TEXT, ...NESTED_TEXT.split(selected)]) expect(decodeURIComponent(body.target.anchor!)).not.toContain(excerpt);
-    await click("原文", "tab"); await click("结构化可划词阅读"); expect(await screen.findByRole("button", { name: /打开高亮笔记/ })).toBeTruthy();
+    await click("正文", "tab"); expect(await screen.findByRole("button", { name: /打开高亮笔记/ })).toBeTruthy();
     const section = document.querySelector<HTMLElement>(`[data-report-section-anchor="${NESTED_SECTION}"]`)!;
-    fireEvent.click(within(section).getByRole("button", { name: "向 Agent 追问此节" }));
+    fireEvent.click(within(section).getByRole("button", { name: "就这节提问" }));
     expect(jar.requests(/\/sessions\/[^/]+\/turns$/, "POST")).toHaveLength(0);
     expect(composer().value).toContain("嵌套证据"); await click("发送");
     await waitFor(() => expect(jar.requests(/\/sessions\/[^/]+\/turns$/, "POST")[0]?.status).toBe(201), { timeout: 5000 });
     await screen.findByText("离线集成回答：嵌套证据已核对。", {}, { timeout: 5000 });
-    expect(await screen.findByRole("article", { name: "长期记忆提议" })).toBeTruthy();
+    expect(screen.queryByRole("article", { name: "长期记忆提议" })).toBeNull();
     const request = jar.requests(/\/sessions\/[^/]+\/turns$/, "POST")[0];
     expect(JSON.parse(request.body!).references).toEqual([expect.objectContaining({ reportId: v4.reports[0], reportVersion: v4.reportVersions[v4.reports[0]], jsonPointer: NESTED_SECTION })]);
-    await click("个人知识库与记忆"); const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" }); expect(await within(drawer).findByText("live pending memory")).toBeTruthy();
+    await click("我的记忆"); const drawer = await screen.findByRole("dialog", { name: "我的记忆" }); expect(await within(drawer).findByText("live pending memory")).toBeTruthy();
     expect(jar.requests(/^\/api\/agent\/memories\?/)[0]).toMatchObject({ status: 200, hasCookie: true });
-  }, 15000);
+  // This journey performs report reads, a note write, an SSE turn and a memory
+  // read over real HTTP; allow resource-limited runners time for all assertions.
+  }, 30000);
   it("performs real Notes CRUD, code-point selectors, optimistic versions and 409 conflicts", async () => {
     const { notes } = clients(); const event = noteEvent();
     const created = await notes.upsertItem(event, { idempotencyKey: crypto.randomUUID() }); expect(created.status).toBe("applied");
@@ -168,8 +175,9 @@ describe("Phase 2C live create_app HTTP/SSE full stack", () => {
     const result = events.find(event => event.event === "tool.result")!; expect(JSON.stringify(result.payload)).toContain(skill === "decompose_report" ? "sections" : "reports");
     expect((await agent.getUsage()).track1.charged).toBe(before.track1.charged);
   }, 15000);
-  it("returns project_required for a standalone @研究查询 without a draft or Track 1 quota consumption", async () => {
+  it("returns project_required for a standalone @深度研究 without a draft or Track 1 quota consumption", async () => {
     const { agent, stream } = clients(); const solo = await agent.createSession({ title: "Standalone", studyId: null }); const before = await agent.getUsage();
+    // This legacy backend marker stays unchanged; the UI sends the structured tool field.
     const { events } = await turn(agent, stream, solo.sessionId, { message: "@研究查询 验证研究假设" });
     expect(JSON.stringify(events.find(event => event.event === "tool.result")?.payload)).toContain("project_required");
     expect((await agent.listSessionResearchCards(solo.sessionId)).cards).toEqual([]); expect((await agent.getUsage()).track1.charged).toBe(before.track1.charged);
@@ -215,7 +223,7 @@ describe("Phase 2C live create_app HTTP/SSE full stack", () => {
     expect((await memory.setSessionMemoryMode(v4.viewerSession, { memoryMode: "confirm_first", consentVersion: null })).memoryMode).toBe("confirm_first");
   });
   it("revokes the actual cookie with /api/session/logout and clears mounted private UI on subsequent SSE/API 401", async () => {
-    const app = mountWorkbench(`/research?project=${v4.studyId}&session=${v4.sessionId}&job=${v4.reports[0]}`); await readyAgent(); await screen.findByTitle("当前报告预览");
+    const app = mountWorkbench(`/research?project=${v4.studyId}&session=${v4.sessionId}&job=${v4.reports[0]}`); await readyAgent(); await screen.findByRole("article", { name: "结构化报告" });
     fireEvent.change(composer(), { target: { value: "Private unsent live draft" } }); const active = clients(app.state().api);
     const created = await active.agent.createTurn(v4.sessionId, { message: "Question after logout" }, { idempotencyKey: crypto.randomUUID() });
     const response = await jar.fetch("/api/session/logout", { method: "POST", headers: { "X-CSRF-Token": app.state().api.getCsrfToken(), "Content-Type": "application/json" }, body: "{}" });

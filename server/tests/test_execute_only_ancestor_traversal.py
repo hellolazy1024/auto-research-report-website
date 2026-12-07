@@ -9,6 +9,7 @@ import os
 import pwd
 import runpy
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -24,10 +25,15 @@ from research_workbench.agent_notes.secret_resolver import (
     EnvOrFileIntegrationSecretResolver,
     SecretNotFoundError,
 )
-from research_workbench.agent_storage import ControlPlaneStore, migrate_control_plane_to_v4
+from research_workbench.agent_storage import (
+    ControlPlaneStore,
+    UserKBConnectionPool,
+    migrate_control_plane_to_v4,
+)
 from research_workbench.agent_storage import control_schema as control
 from research_workbench.agent_storage import recovery as ops
 from research_workbench.agent_storage import revocation_log as log
+from research_workbench.agent_storage import user_kb_store as kb_module
 from research_workbench.archive_backup import backup_v4
 from research_workbench.report_release import SafeDirectory
 from research_workbench.research import files as artifact_files
@@ -44,6 +50,13 @@ STARTUP = runpy.run_path(str(REPOSITORY / "deploy/phase2d/check_v4_startup.py"))
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or not hasattr(os, "O_PATH"), reason="Linux O_PATH regression"
 )
+
+
+@pytest.fixture(params=[True, False], ids=["proc", "no-proc"])
+def proc_mode(request, monkeypatch):
+    monkeypatch.setattr(control, "_proc_fd_available", lambda: request.param)
+    monkeypatch.setattr(kb_module, "_proc_fd_available", lambda: request.param)
+    return request.param
 
 
 @pytest.fixture
@@ -218,7 +231,7 @@ def test_secret_resolver_through_execute_only_ancestors(unprivileged, damage):
     unprivileged(case)
 
 
-def test_control_verification_store_and_startup_through_execute_only(unprivileged):
+def test_control_verification_store_and_startup_through_execute_only(unprivileged, proc_mode):
     def case(root):
         ancestor = root / "ancestor"
         ancestor.mkdir(mode=0o700)
@@ -234,7 +247,7 @@ def test_control_verification_store_and_startup_through_execute_only(unprivilege
     unprivileged(case)
 
 
-def test_control_rejects_nested_nonroot_execute_only_ancestors(unprivileged):
+def test_control_rejects_nested_nonroot_execute_only_ancestors(unprivileged, proc_mode):
     def case(root):
         outer = root / "outer"
         outer.mkdir(mode=0o700)
@@ -256,7 +269,9 @@ def test_control_rejects_nested_nonroot_execute_only_ancestors(unprivileged):
 
 
 @pytest.mark.parametrize("readonly", [False, True])
-def test_execute_only_ancestor_rename_restore_still_triggers_watch(unprivileged, readonly):
+def test_execute_only_ancestor_rename_restore_still_triggers_watch(
+    unprivileged, readonly, proc_mode
+):
     def case(root):
         ancestor = root / "ancestor"
         ancestor.mkdir(mode=0o700)
@@ -289,7 +304,7 @@ def test_execute_only_ancestor_rename_restore_still_triggers_watch(unprivileged,
 @pytest.mark.parametrize(
     "damage", ["writable_execute_only", "parent_link", "leaf_unreadable", "writable_parent"]
 )
-def test_control_unsafe_paths_remain_rejected(unprivileged, damage):
+def test_control_unsafe_paths_remain_rejected(unprivileged, damage, proc_mode):
     def case(root):
         ancestor = root / "ancestor"
         ancestor.mkdir(mode=0o700)
@@ -313,7 +328,7 @@ def test_control_unsafe_paths_remain_rejected(unprivileged, damage):
     unprivileged(case)
 
 
-def test_root_owned_execute_only_chain_can_skip_unwatchable_ancestors(unprivileged):
+def test_root_owned_execute_only_chain_can_skip_unwatchable_ancestors(unprivileged, proc_mode):
     if os.geteuid() != 0:
         pytest.skip("root ownership fixture requires root")
 
@@ -335,6 +350,14 @@ def test_root_owned_execute_only_chain_can_skip_unwatchable_ancestors(unprivileg
         path.chmod(0o600)
         migrate_control_plane_to_v4(path)
         assert len(control.verify_control_plane_v4(path).tables) == 36
+        pool = UserKBConnectionPool(path.parent)
+        try:
+            with pool.acquire(OWNER):
+                pass
+            with pool.acquire(OWNER):
+                pass
+        finally:
+            pool.close_all()
 
     unprivileged(case, prepare=prepare)
 
@@ -691,7 +714,7 @@ def test_log_reader_bounds_growth_and_handles_repeated_component_names(unprivile
     unprivileged(case)
 
 
-def test_repeated_success_and_failure_paths_leave_no_directory_or_file_fds(unprivileged):
+def test_repeated_success_and_failure_paths_leave_no_directory_or_file_fds(unprivileged, proc_mode):
     def case(root):
         ancestor = root / "ancestor"
         ancestor.mkdir(mode=0o700)
@@ -723,9 +746,18 @@ def test_repeated_success_and_failure_paths_leave_no_directory_or_file_fds(unpri
 
 
 @pytest.mark.parametrize("watch_error", [errno.EACCES, errno.EPERM, errno.ENOSPC])
-def test_database_parent_entry_watch_is_mandatory(unprivileged, watch_error):
+@pytest.mark.parametrize("kind", ["control", "kb"])
+def test_database_parent_entry_watch_is_mandatory(unprivileged, watch_error, proc_mode, kind):
     def case(root):
+        if kind == "kb" and proc_mode:
+            return  # Existing proc-mode KB opens do not use path watches.
         path = database(root)
+        pool = UserKBConnectionPool(path.parent)
+        if kind == "kb":
+            with pool.acquire(OWNER):
+                pass
+            pool.evict(OWNER)
+            path = path.parent / "private-agents" / OWNER / "agent_kb.sqlite3"
         original = control._ControlPathWatch.add
         parent_ino = path.parent.stat().st_ino
 
@@ -737,12 +769,148 @@ def test_database_parent_entry_watch_is_mandatory(unprivileged, watch_error):
         before = len(os.listdir("/proc/self/fd"))
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(control._ControlPathWatch, "add", refused)
-            with pytest.raises(control.ControlSchemaError) as rejected:
-                with control._open_control(path):
+            with pytest.raises((control.ControlSchemaError, OSError)) as rejected:
+                with control._open_control(path) if kind == "control" else pool.acquire(OWNER):
                     pytest.fail("database parent watch failure was skipped")
-            assert rejected.value.__cause__.errno == watch_error
+            assert (rejected.value.__cause__ or rejected.value).errno == watch_error
+        pool.close_all()
         assert len(os.listdir("/proc/self/fd")) == before
+        if kind == "control":
+            control.verify_control_plane_v4(path)
+
+    unprivileged(case)
+
+
+@pytest.mark.parametrize(
+    "mask", [0x4000, 0x8000, None], ids=["overflow", "lost-watch", "lost-queue"]
+)
+def test_control_watch_loss_fails_closed_without_fd_leaks(unprivileged, proc_mode, mask):
+    def case(root):
+        path = database(root)
+        original = os.read
+        injected = []
+
+        def check(watch, basename):
+            def read(descriptor, size):
+                if descriptor == watch.fd and not injected:
+                    injected.append(True)
+                    return b"" if mask is None else struct.pack("iIII", -1, mask, 0, 0)
+                return original(descriptor, size)
+
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(os, "read", read)
+                return original_check(watch, basename)
+
+        original_check = control._ControlPathWatch.check
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(control._ControlPathWatch, "check", check)
+            with pytest.raises(control.ControlSchemaError, match="path (changed|watch lost)"):
+                with control._open_control(path):
+                    pytest.fail("watch loss reached caller")
+        assert injected
         control.verify_control_plane_v4(path)
+
+    unprivileged(case)
+
+
+@pytest.mark.parametrize("kind", ["control", "kb"])
+def test_proc_disappearance_never_switches_mode_and_closes_connection(unprivileged, kind):
+    def case(root):
+        path = database(root)
+        pool = UserKBConnectionPool(path.parent)
+        original_connect, original_readlink = sqlite3.connect, os.readlink
+        probes, connections = [], []
+
+        def probe():
+            probes.append(True)
+            return True
+
+        def connect(*args, **kwargs):
+            db = original_connect(*args, **kwargs)
+            connections.append(db)
+            return db
+
+        def readlink(path, *args, **kwargs):
+            if str(path).startswith("/proc/self/fd/"):
+                raise FileNotFoundError(errno.ENOENT, "proc disappeared after connect")
+            return original_readlink(path, *args, **kwargs)
+
+        def forbidden(*args, **kwargs):
+            pytest.fail("normal open silently switched to no-proc mode")
+
+        try:
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(control, "_proc_fd_available", probe)
+                patch.setattr(kb_module, "_proc_fd_available", probe)
+                patch.setattr(control, "_ControlPathGuard", forbidden)
+                patch.setattr(kb_module, "_ControlPathGuard", forbidden)
+                patch.setattr(sqlite3, "connect", connect)
+                patch.setattr(os, "readlink", readlink)
+                with pytest.raises((ValueError, OSError)):
+                    with control._open_control(path) if kind == "control" else pool.acquire(OWNER):
+                        pytest.fail("open continued after proc disappeared")
+            assert probes == [True] and len(connections) == 1
+            with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                connections[0].execute("SELECT 1")
+        finally:
+            pool.close_all()
+
+    unprivileged(case)
+
+
+@pytest.mark.parametrize("unsafe", [False, True])
+def test_kb_execute_only_ancestor_guard(unprivileged, proc_mode, unsafe):
+    def case(root):
+        ancestor = root / "ancestor"
+        ancestor.mkdir(mode=0o700)
+        data = ancestor / "data"
+        data.mkdir(mode=0o700)
+        pool = UserKBConnectionPool(data)
+        try:
+            with execute_only(ancestor, 0o311 if unsafe else 0o111):
+                if unsafe and not proc_mode:
+                    with pytest.raises((ValueError, OSError)):
+                        with pool.acquire(OWNER):
+                            pytest.fail("writable unwatchable ancestor accepted")
+                else:
+                    with pool.acquire(OWNER) as db:
+                        assert (
+                            db.execute("SELECT owner_user_id FROM agent_kb_meta").fetchone()[0]
+                            == OWNER
+                        )
+                    with pool.acquire(OWNER):
+                        pass
+        finally:
+            pool.close_all()
+
+    unprivileged(case)
+
+
+def test_no_proc_registration_and_mask_expansion_verify_pinned_directory(unprivileged):
+    def case(root):
+        leaf = root / "leaf"
+        leaf.mkdir(mode=0o700)
+        initialize, add, remove = control._inotify_functions()
+        moved = root / "moved"
+        masks = []
+
+        def race(fd, name, mask):
+            assert mask & 0x02000000  # IN_DONT_FOLLOW on every registration.
+            masks.append(mask)
+            if os.fsdecode(name) == str(leaf) and mask & 0x100:
+                leaf.rename(moved)
+                leaf.mkdir(mode=0o700)
+            return add(fd, name, mask)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(control, "_inotify_functions", lambda: (initialize, race, remove))
+            guard = control._ControlPathGuard(leaf)
+            try:
+                with pytest.raises(control.ControlSchemaError, match="path changed"):
+                    guard.enable_entries()
+            finally:
+                guard.close()
+        assert masks and not guard.chain and not guard.watch._finalize.alive
 
     unprivileged(case)
 

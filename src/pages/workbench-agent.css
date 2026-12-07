@@ -221,7 +221,10 @@
 .wb-agent-workspace .wb-agent-reader :is(iframe, img) { max-width: 100%; }
 
 /* Drawer markup supplies role=dialog, aria-modal, a labelled close button and focus handling. */
-.wb-agent-workspace .wb-agent-memory-backdrop { display: none; position: absolute; inset: 0; z-index: 60; background: #14271f80; }
+.wb-agent-workspace .wb-agent-memory-backdrop { display: none; position: absolute; inset: 0; z-index: 60; }
+/* Keep the close hit area translucent when the shared workbench button hover rule applies. */
+.wb-agent-workspace .wb-agent-memory-backdrop,
+.wb-agent-workspace .wb-agent-memory-backdrop:not(:disabled):hover { padding: 0; border: 0; border-radius: 0; background: #14271f80; box-shadow: none; }
 .wb-agent-workspace .wb-agent-memory-drawer { position: absolute; inset: 0 0 0 auto; z-index: 61; display: flex; flex-direction: column; width: min(30rem, 100%); min-height: 0; border-left: 1px solid var(--border-strong, #baccc2); background: var(--bg-surface, #fff); box-shadow: -12px 0 40px #14271f26; visibility: hidden; pointer-events: none; transform: translateX(100%); transition: transform .18s ease, visibility .18s; }
 .wb-agent-workspace[data-memory-open="true"] .wb-agent-memory-backdrop { display: block; }
 .wb-agent-workspace[data-memory-open="true"] .wb-agent-memory-drawer { visibility: visible; pointer-events: auto; transform: translateX(0); }

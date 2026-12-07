@@ -213,7 +213,7 @@ export default function AclGraphCardModal({
               ["性能结果", card.effectsAndLimits.performanceSummary],
               ["实验条件", card.effectsAndLimits.experimentalConditions],
               ["适用限制", card.effectsAndLimits.limitations],
-              ["vLLM / Ascend 适用性", card.effectsAndLimits.engineeringApplicability],
+              ["工程适用性", card.effectsAndLimits.engineeringApplicability],
             ]} />
           </section>
         </> : <>

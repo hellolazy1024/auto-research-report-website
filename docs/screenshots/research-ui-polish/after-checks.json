@@ -1,0 +1,47 @@
+[
+  {
+    "name": "1440-light",
+    "pageOverflow": false,
+    "width": 1400,
+    "reader": "flex",
+    "primaryContrast": 7.199705328418366,
+    "checks": "layout, examples, report toggle, sidebar toggle, project menu, delete confirmation, quota absence",
+    "errors": []
+  },
+  {
+    "name": "1440-dark",
+    "pageOverflow": false,
+    "width": 1400,
+    "reader": "flex",
+    "primaryContrast": 8.810054675310699,
+    "checks": "layout, examples, report toggle, sidebar toggle, project menu, delete confirmation, quota absence",
+    "errors": []
+  },
+  {
+    "name": "1280",
+    "pageOverflow": false,
+    "width": 1240,
+    "reader": "none",
+    "primaryContrast": 7.199705328418366,
+    "checks": "layout, examples, report toggle, sidebar toggle, project menu, delete confirmation, quota absence",
+    "errors": []
+  },
+  {
+    "name": "1024",
+    "pageOverflow": false,
+    "width": 984,
+    "reader": "none",
+    "primaryContrast": 7.199705328418366,
+    "checks": "layout, examples, report toggle, sidebar toggle, project menu, delete confirmation, quota absence",
+    "errors": []
+  },
+  {
+    "name": "390-mobile",
+    "pageOverflow": false,
+    "width": 390,
+    "reader": "none",
+    "primaryContrast": 7.199705328418366,
+    "checks": "layout, examples, report toggle, sidebar toggle, project menu, delete confirmation, quota absence",
+    "errors": []
+  }
+]

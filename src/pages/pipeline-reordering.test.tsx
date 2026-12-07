@@ -47,7 +47,7 @@ describe("pipeline evidence and navigation", () => {
     expect(PIPELINE_PROBLEMS.map(problem => problem.id)).toEqual(["resource-order", "microbatch", "distributed", "operator-state"]);
     const analysis = render(PIPELINE_PATH + "?view=analysis");
     expect(analysis).toContain("流水线优化：问题与进展");
-    expect((analysis.match(/data-card-id=/g) ?? []).length).toBe(11);
+    expect((analysis.match(/data-card-id=/g) ?? []).length).toBe(12);
     expect(analysis).not.toContain('class="pipeline-categories"');
     expect(analysis).not.toContain('class="pipeline-reading-pagination"');
     for (const problem of PIPELINE_PROBLEMS) expect(analysis).toContain('id="problem-' + problem.id + '"');
@@ -55,7 +55,7 @@ describe("pipeline evidence and navigation", () => {
     expect(analysis).not.toContain('id="problem-host-buffer"');
     for (const category of PIPELINE_CATEGORIES) {
       const guide = render(pipelineCategoryHref(category.id, "guide"));
-      expect(guide).toContain('aria-label="流水线重排完整导引"');
+      expect(guide).toContain('aria-label="流水线优化完整导引"');
       const offsets = ["overview", "cross-device", "host-device", "operator", "combination", "materials"].map(id => guide.indexOf('id="pipeline-' + id + '"'));
       expect(offsets.every(offset => offset >= 0)).toBe(true);
       expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
@@ -103,7 +103,7 @@ describe("pipeline evidence and navigation", () => {
     expect(validateAclGraphProblems(PIPELINE_PROBLEMS)).toEqual([]);
     const cards = PIPELINE_SOURCE_PROBLEMS.flatMap(p => [...p.papers, ...p.prs]);
     expect(cards.map(card => card.id).sort()).toEqual([
-      "paper-agrawal2024sarathi", "paper-hwang2026pipeline",
+      "paper-agrawal2024sarathi", "paper-hwang2026pipeline", "paper-liang2026streamep",
       "paper-zhu2025nanoflow", "paper-chen2025opara", "paper-hong2026flashoverlap", "paper-zuo2025cloudmatrix384",
       "pr-vllm-64145", "pr-vllm-66052", "pr-vllm-63483", "pr-vllm-66465", "pr-vllm-60734", "pr-vllm-60735", "pr-vllm-56476",
       "pr-vllm-ascend-19716", "pr-vllm-ascend-19909", "pr-vllm-ascend-22200", "pr-vllm-ascend-20242",
@@ -122,7 +122,7 @@ describe("pipeline evidence and navigation", () => {
     const guideIds = PIPELINE_GUIDE_CASES.map(item => item.cardId);
     expect([...primaryIds, ...referenceIds, ...guideIds].sort()).toEqual(cards.map(card => card.id).sort());
     expect(primaryIds.some(id => guideIds.includes(id))).toBe(false);
-    expect(pipelineStats.totalCards).toBe(11);
+    expect(pipelineStats.totalCards).toBe(12);
     expect(pipelineStats.problems).toBe(4);
     expect(PIPELINE_REFERENCES).toHaveLength(4);
   });
@@ -196,8 +196,8 @@ describe("pipeline evidence and navigation", () => {
 
   it("serves the static topic even when the generated topic index is unavailable", () => {
     const html = renderToStaticMarkup(<MemoryRouter initialEntries={[PIPELINE_PATH]}><Routes><Route path="/topics/:topicId" element={<TopicPages error="index unavailable" />} /></Routes></MemoryRouter>);
-    expect(html).toContain("流水线重排专题分区");
-    expect(html).toContain("流水线重排完整导引");
+    expect(html).toContain("流水线优化专题分区");
+    expect(html).toContain("流水线优化完整导引");
     expect(html).not.toContain("暂无可用的专题索引");
   });
 
@@ -211,7 +211,7 @@ describe("pipeline evidence and navigation", () => {
     expect(html).not.toContain("稍后将展示 6 大核心问题");
   });
 
-  it.each(["DBO", "Opara", "跨设备执行", "流水空泡"])("finds the topic through global search for %s", query => {
+  it.each(["流水线优化", "流水线重排", "StreamEP", "DBO", "Opara", "跨设备执行", "流水空泡"])("finds the topic through global search for %s", query => {
     const matches = computeCommandSearchResults({
       query, category: "topic", topics: [{ id: "aclgraph", title: "ACL Graph", description: "" }],
       days: [], deduplicatedPRs: [], mods: [], aclProblems: [],

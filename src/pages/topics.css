@@ -217,6 +217,10 @@
   background: var(--color-ascend);
 }
 
+.topic-directory-other {
+  background: var(--ink-secondary);
+}
+
 .topic-directory-counts {
   display: flex;
   flex-wrap: wrap;

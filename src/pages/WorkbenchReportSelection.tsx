@@ -428,10 +428,10 @@ export function WorkbenchReportSelection({ selection, canWrite, archived = false
           <span className={`wb-selection-color-dot wb-hl-${option.value}`} aria-hidden="true">{color === option.value ? "✓" : ""}</span>
         </button>)}
       </div>
-      <button type="button" className="wb-primary" disabled={busy || !onCreateNote} onClick={() => onCreateNote?.(selection, color, true)}>高亮并记笔记</button>
+      <button type="button" className="wb-primary" disabled={busy || !onCreateNote} onClick={() => onCreateNote?.(selection, color, true)}>记笔记</button>
       <button type="button" disabled={busy || !onCreateNote} onClick={() => onCreateNote?.(selection, color, false)}>仅高亮</button>
     </>}
-    {onAskAgent && <button type="button" disabled={busy} onClick={() => onAskAgent(selection)}>向 Agent 追问选区</button>}
+    {onAskAgent && <button type="button" disabled={busy} onClick={() => onAskAgent(selection)}>就这段提问</button>}
     <button type="button" onClick={() => { onIntentChange?.(); onDismiss(); }}>取消</button>
   </div>;
 }

@@ -185,7 +185,7 @@ describe("member workbench interactions using controlled fixtures", () => {
     const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     show(); await screen.findByText("第二份报告问题"); const card = within(screen.getByTestId("job-j1"));
     fireEvent.click(card.getByLabelText("生成记录 #1 更多操作")); fireEvent.click(card.getByRole("button", { name: "下载 HTML" }));
-    await card.findByText(/报告已到期并存档/); expect(saved).not.toHaveBeenCalled();
+    await card.findByText(/原文不再在线提供/); expect(saved).not.toHaveBeenCalled();
     fireEvent.click(card.getByLabelText("生成记录 #1 更多操作")); expect(card.queryByRole("button", { name: /下载/ })).toBeNull();
   });
   it("retries a failed generation in the original study without deleting older reports", async () => {
@@ -241,7 +241,7 @@ describe("member workbench interactions using controlled fixtures", () => {
     await waitFor(() => expect(screen.queryByText("第一份报告问题")).toBeNull()); expect(screen.getByText("第二份报告问题")).toBeTruthy(); expect(studies).toHaveLength(2); expect(charged).toBe(2);
   });
   it("shows report expiry without requesting expired content", async () => {
-    jobs[0] = { ...jobs[0], completedAt: "2026-09-01T00:00:00Z", userReadableUntil: "2026-10-01T00:00:00Z", reportExpiresAt: "2026-10-01T00:00:00Z", reportExpired: true }; show("/research?study=s1&job=j1"); await screen.findByText(/报告已到期并存档/); expect(fetcher.mock.calls.some(([path]) => path.includes("/report."))).toBe(false); expect(screen.queryByTitle("当前报告预览")).toBeNull();
+    jobs[0] = { ...jobs[0], completedAt: "2026-09-01T00:00:00Z", userReadableUntil: "2026-10-01T00:00:00Z", reportExpiresAt: "2026-10-01T00:00:00Z", reportExpired: true }; show("/research?study=s1&job=j1"); await screen.findByText(/原文不再在线提供/); expect(fetcher.mock.calls.some(([path]) => path.includes("/report."))).toBe(false); expect(screen.queryByTitle("当前报告预览")).toBeNull();
   });
 });
 describe("admin workbench safe views", () => {
@@ -512,6 +512,19 @@ describe("compact generation and research tools", () => {
     expect(fetcher.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
     expect(screen.getByRole("button", { name: "展开工作区" })).toBeTruthy();
   });
+  it("keeps a late detail refresh outside filtered conversation results", async () => {
+    show(); await screen.findByText("第二份报告问题");
+    let resolveDetail!: (response: Response) => void;
+    hook = path => path === "/api/research/studies/s1" ? new Promise(resolve => { resolveDetail = resolve; }) : undefined;
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => expect(resolveDetail).toBeTypeOf("function"));
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索本人对话与项目" }), { target: { value: "研究乙" } });
+    await waitFor(() => expect(screen.queryByRole("group", { name: "对话 研究甲" })).toBeNull());
+    await act(async () => { resolveDetail(json(summarize(studies[0]))); });
+    await screen.findByText("第二份报告问题");
+    expect(screen.queryByRole("group", { name: "对话 研究甲" })).toBeNull();
+    expect(screen.getByRole("group", { name: "对话 研究乙" })).toBeTruthy();
+  });
   it("opens quota details without submitting or changing the draft and preserves validation", async () => {
     show(); await screen.findByText("第二份报告问题");
     const form = screen.getByLabelText("报告内容").closest<HTMLElement>(".wb-compose-area")!;
@@ -598,7 +611,7 @@ describe("compact report cards and factual quality", () => {
     hook = (path) => path.endsWith("/report.json") ? Promise.reject(new TypeError("private raw transport")) : undefined;
     show("/research?study=s1&job=j1"); await screen.findByTitle("当前报告预览");
     expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/report.json"))).toHaveLength(0); expect(screen.getByText("目录未提供实际起止日期。")).toBeTruthy();
-    fireEvent.click(within(screen.getByRole("complementary", { name: "报告阅读" })).getByRole("button", { name: "下载 JSON" })); await screen.findByRole("button", { name: "重新读取报告" });
+    fireEvent.click(within(screen.getByRole("complementary", { name: "报告阅读" })).getByRole("button", { name: "下载 JSON" })); await screen.findByRole("button", { name: "重试下载 JSON" });
     expect(screen.getByTitle("当前报告预览")).toBeTruthy(); expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/report.html"))).toHaveLength(1);
     expect(document.body.textContent).not.toContain("private raw transport");
   });

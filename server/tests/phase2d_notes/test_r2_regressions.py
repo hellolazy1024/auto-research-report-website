@@ -1,5 +1,6 @@
 """R2 ceiling-redaction semantics and owned DNS helper lifecycles."""
 
+import gc
 import json
 import os
 import signal
@@ -183,6 +184,13 @@ def test_h2_ceiling_redaction_rejects_other_mutations(api, monkeypatch, reconcil
         }
 
 
+def _descriptor_baseline():
+    # Reap unrelated test garbage before measuring. Do not collect after DNS:
+    # its own resources must be closed synchronously by the implementation.
+    gc.collect()
+    return len(os.listdir("/proc/self/fd"))
+
+
 def _assert_reaped(processes):
     assert processes
     for proc in processes:
@@ -263,7 +271,7 @@ def test_h4_timed_out_resolver_cannot_starve_next_lookup(tmp_path, dns_processes
         partial(dns_helpers.blocked_once, marker=str(tmp_path / "entered"))
     )
     stop = threading.Event()
-    descriptors = len(os.listdir("/proc/self/fd"))
+    descriptors = _descriptor_baseline()
     with pytest.raises(support.pull_sync._PullFailure) as error:
         resolver.resolve(
             "provider.example", 443, budget=support.pull_sync._RequestBudget(0.3, stop)
@@ -283,7 +291,7 @@ def test_h4_timed_out_resolver_cannot_starve_next_lookup(tmp_path, dns_processes
 )
 def test_h4_production_and_module_resolvers_leave_no_resources(dns_processes, resolver):
     dns = support.pull_sync._BoundedDNS(resolver)
-    descriptors = len(os.listdir("/proc/self/fd"))
+    descriptors = _descriptor_baseline()
     for _ in range(3):
         budget = support.pull_sync._RequestBudget(2, threading.Event())
         if resolver is dns_helpers.failed:

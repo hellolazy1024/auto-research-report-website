@@ -43,7 +43,7 @@ export default function PipelineReorderingTopic() {
     title={PIPELINE_TITLE}
     subtitle="沿一次前向，从阶段交接看到主机准备与算子间重叠"
     className="pipeline-topic"
-    navLabel="流水线重排专题分区"
+    navLabel="流水线优化专题分区"
     sections={pipelineSections.map(({ id, label }) => ({
       label, to: id === "guide" ? PIPELINE_PATH : pipelineCategoryHref(category.id, id), current: section === id ? "page" : undefined,
     }))}
@@ -52,7 +52,7 @@ export default function PipelineReorderingTopic() {
       key={reference ? "reference-" + reference.problem.id : "analysis"}
       problems={reference ? [reference.problem] : analysisProblems}
       heading={guideCase ? "导引工程案例，不计入本轮专题剖析" : reference ? "相邻专题参考，不计入本专题" : "流水线优化：问题与进展"}
-      eyebrow={guideCase ? "GUIDE CASE · 工程案例" : reference ? "RELATED MATERIALS · 背景阅读" : "PIPELINE REORDERING · 专题剖析"}
+      eyebrow={guideCase ? "GUIDE CASE · 工程案例" : reference ? "RELATED MATERIALS · 背景阅读" : "PIPELINE OPTIMIZATION · 专题剖析"}
       testId="pipeline-reordering-analysis"
       globalScopeLabel={guideCase ? "导引案例" : reference ? "参考材料" : "全专题"}
       problemLabels={{

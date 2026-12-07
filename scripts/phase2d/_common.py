@@ -401,6 +401,94 @@ def private_dir(p):
     return p
 
 
+def inherit_runtime_ownership(roots):
+    """Repair only pinned runtime trees, preserving separately owned nested roots."""
+    if os.geteuid() != 0:
+        return
+    targets = {}
+    for root, uid, gid, identity in roots:
+        root = Path(root)
+        require(
+            root.is_absolute() and ".." not in root.parts and root != Path(root.anchor),
+            "path_invalid",
+        )
+        rule = (uid, gid, identity)
+        require(root not in targets or targets[root] == rule, "runtime_root_conflict")
+        targets[root] = rule
+
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+    def validate(info, expected=None):
+        require(
+            stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode),
+            "special_file_rejected",
+        )
+        require(
+            not stat.S_ISREG(info.st_mode) or info.st_nlink == 1, "hardlink_rejected"
+        )
+        require(
+            expected is None or (info.st_dev, info.st_ino) == expected,
+            "runtime_root_replaced",
+        )
+
+    def visit(descriptor, current_path, uid, gid):
+        info = os.fstat(descriptor)
+        validate(info)
+        expected_mode = 0o700 if stat.S_ISDIR(info.st_mode) else 0o600
+        os.fchown(descriptor, uid, gid)
+        os.fchmod(descriptor, expected_mode)
+        current = os.fstat(descriptor)
+        validate(current, (info.st_dev, info.st_ino))
+        require(
+            (current.st_uid, current.st_gid) == (uid, gid)
+            and stat.S_IMODE(current.st_mode) == expected_mode,
+            "runtime_ownership_mismatch",
+        )
+        if stat.S_ISDIR(info.st_mode):
+            for name in os.listdir(descriptor):
+                child_path = current_path / name
+                if child_path in targets:
+                    continue  # Its own recorded rule is applied separately, in any order.
+                child_info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+                validate(child_info)
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+                if stat.S_ISDIR(child_info.st_mode):
+                    flags |= os.O_DIRECTORY
+                child = os.open(name, flags, dir_fd=descriptor)
+                try:
+                    validate(os.fstat(child), (child_info.st_dev, child_info.st_ino))
+                    visit(child, child_path, uid, gid)
+                finally:
+                    os.close(child)
+        os.fsync(descriptor)
+
+    for root, (uid, gid, identity) in targets.items():
+        descriptor = os.open(root.anchor, directory_flags)
+        try:
+            missing = False
+            current_path = Path(root.anchor)
+            for index, component in enumerate(root.parts[1:]):
+                try:
+                    child = os.open(component, directory_flags, dir_fd=descriptor)
+                except FileNotFoundError:
+                    if identity is not None or index != len(root.parts) - 2:
+                        raise
+                    missing = True  # An unused default root need not have been created.
+                    break
+                os.close(descriptor)
+                descriptor = child
+                current_path /= component
+                if current_path in targets:
+                    validate(os.fstat(descriptor), targets[current_path][2])
+            if not missing:
+                info = os.fstat(descriptor)
+                require(stat.S_ISDIR(info.st_mode), "directory_required")
+                validate(info, identity)
+                visit(descriptor, root, uid, gid)
+        finally:
+            os.close(descriptor)
+
+
 def mode(p, expected):
     p = path(p, exists=True)
     require(stat.S_IMODE(p.stat().st_mode) == expected, "permission_mode")

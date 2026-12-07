@@ -56,7 +56,7 @@ describe("continuous guide and selected problem analysis", () => {
     expect(dialog.textContent).toContain("参考材料 · 第 1 / 1 张");
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(screen.getByRole("link", { name: "专题剖析" }));
-    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(11);
+    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(12);
     expect(screen.getByLabelText("当前地址").textContent).toBe(PIPELINE_PATH + "?view=analysis");
   });
 
@@ -84,7 +84,7 @@ describe("continuous guide and selected problem analysis", () => {
     fireEvent.click(screen.getByRole("button", { name: "资源争用" }));
     expect(container.querySelector(".pipeline-result")!.textContent).toContain("局部示意回退 1 个时间单位");
     fireEvent.click(screen.getByRole("link", { name: "专题剖析" }));
-    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(11);
+    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(12);
     fireEvent.click(screen.getByRole("link", { name: "导引" }));
     expect(container.querySelectorAll(".pipeline-guide-chapter")).toHaveLength(6);
     expect(screen.getByLabelText("当前地址").textContent).toBe(PIPELINE_PATH);
@@ -113,14 +113,14 @@ describe("continuous guide and selected problem analysis", () => {
     expect([...container.querySelectorAll(".acl-problem-number")].map(node => node.textContent)).toEqual([
       "问题 01", "问题 02", "问题 03", "问题 04",
     ]);
-    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(11);
+    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(12);
     expect(screen.getByRole("navigation", { name: "专题问题导航" })).toBeTruthy();
   });
 
   it("filters all topic materials by type and keyword and resets filters when navigating to a hidden problem", () => {
     const { container } = show("?view=analysis");
-    fireEvent.click(screen.getByRole("button", { name: "仅看论文 (4)" }));
-    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "仅看论文 (5)" }));
+    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(5);
     fireEvent.click(screen.getByRole("button", { name: "仅看 PR (7)" }));
     expect(container.querySelectorAll("[data-card-id]")).toHaveLength(7);
     const search = screen.getByRole("searchbox", { name: "筛选论文或 PR 卡片" }) as HTMLInputElement;
@@ -131,7 +131,7 @@ describe("continuous guide and selected problem analysis", () => {
     expect(screen.getByText("当前筛选条件下没有匹配的论文或 PR 卡片")).toBeTruthy();
     fireEvent.click(within(screen.getByRole("navigation", { name: "专题问题导航" })).getByRole("button", { name: /并发争用与收益回退/ }));
     expect(search.value).toBe("");
-    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(11);
+    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(12);
     expect(screen.getByLabelText("当前地址").textContent).toBe(PIPELINE_PATH + "?view=analysis&problem=resource-order");
   });
 
@@ -162,7 +162,7 @@ describe("continuous guide and selected problem analysis", () => {
     expect(dialog.textContent).toContain(state);
     expect(dialog.textContent).toContain(condition);
     fireEvent.click(within(dialog).getByRole("button", { name: "全专题" }));
-    expect(dialog.textContent).toContain("/ 11 张");
+    expect(dialog.textContent).toContain("/ 12 张");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -186,6 +186,6 @@ describe("continuous guide and selected problem analysis", () => {
     fireEvent.click(screen.getByRole("link", { name: "专题剖析" }));
     expect(container.querySelectorAll(".acl-problem-section")).toHaveLength(4);
     expect(container.querySelector('[data-card-id="' + card + '"]')).toBeNull();
-    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(11);
+    expect(container.querySelectorAll("[data-card-id]")).toHaveLength(12);
   });
 });

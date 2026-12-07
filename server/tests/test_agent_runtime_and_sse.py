@@ -1175,7 +1175,7 @@ def test_explicit_cancel_http_idempotent_and_no_memory_commit(env):
             entered.set()
             await asyncio.Event().wait()
 
-        app, runtime = app_for(env, answer_generator=answer)
+        app, runtime = app_for(env, legacy_memory_proposals=True, answer_generator=answer)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=headers(env)
         ) as client:
@@ -1496,7 +1496,7 @@ def test_completion_indexes_session_but_respects_memory_consent(env, auto):
         async def answer(**_):
             return dict(text="grounded answer", memory_proposals=[memory])
 
-        app, runtime = app_for(env, answer_generator=answer)
+        app, runtime = app_for(env, legacy_memory_proposals=True, answer_generator=answer)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=headers(env)
         ) as client:
@@ -1552,7 +1552,7 @@ def test_consent_revoked_before_final_output_restores_confirm_first(env):
             env.kb.set_session_memory_mode(OWNER, context.session_id, "confirm_first")
             return dict(text="safe answer", memory_proposals=["pending memory"])
 
-        runtime = service(env, answer_generator=answer)
+        runtime = service(env, legacy_memory_proposals=True, answer_generator=answer)
         session = env.kb.create_session(OWNER)
         env.kb.set_session_memory_mode(
             OWNER, session, "auto_commit_with_undo", consent_version="v1"
@@ -1681,7 +1681,7 @@ def test_completed_private_transaction_recovers_settlement_without_reexecution(e
             calls.append(1)
             return dict(text="answer", memory_proposals=["consented memory"])
 
-        runtime = service(env, answer_generator=answer)
+        runtime = service(env, answer_generator=answer, legacy_memory_proposals=True)
         session = env.kb.create_session(OWNER)
         env.kb.set_session_memory_mode(
             OWNER, session, "auto_commit_with_undo", consent_version="v1"
@@ -1709,7 +1709,7 @@ def test_completed_private_transaction_recovers_settlement_without_reexecution(e
             assert db.execute("SELECT state FROM agent_memories").fetchone()[0] == "committed"
         assert env.ledger.turn(state.turn_id)["state"] == "running"
         monkeypatch.setattr(runtime.ledger, "settle_turn_if_reconciled", original)
-        recovered = service(env, answer_generator=answer)
+        recovered = service(env, answer_generator=answer, legacy_memory_proposals=True)
         restored = recovered.state(OWNER, state.turn_id)
         assert restored.terminal
         assert env.ledger.turn(state.turn_id)["state"] == "settled"
@@ -3277,6 +3277,7 @@ def test_report_linked_memory_identity_privacy_and_mid_generation_revocation(
                 )
             return "revokedmemoryunique"
 
+        env.control.upsert_project_settings(OWNER, env.studies[OWNER], use_global_memory=False)
         runtime = service(env, answer_generator=answer)
         context, initial = context_for(env, runtime, session=session)
         arguments = (
@@ -3469,7 +3470,14 @@ def test_two_instances_reconnect_at_14_seconds_tails_one_execution(env):
         )
         a = service_a.state(OWNER, row["turn_id"])
         first = await service_a.streams.connect(a, auth_session_hash=fingerprint(env.tokens[OWNER]))
-        first_frame = frames(await anext(first))[0]
+
+        async def first_event():
+            # SSE comments may precede turn.started when setup outlasts a heartbeat.
+            while not (events := frames(await anext(first))):
+                pass
+            return events[0]
+
+        first_frame = await asyncio.wait_for(first_event(), 3)
         await asyncio.wait_for(model_a.entered.wait(), 2)
         await first.aclose()
         env.clock.now += 14

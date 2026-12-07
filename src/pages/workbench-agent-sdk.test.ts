@@ -37,8 +37,8 @@ const turn = {
   reservationId: "reservation-a", settlementState: "pending",
 } as const;
 const references: NonNullable<CreateAgentTurnInput["references"]> = [
-  { id: "@report:report-a", kind: "report", label: "Report A", reportId: "report-a", reportVersion: "v2", studyId: "study-a" },
-  { id: "@section:report-a:section-1", kind: "section", label: "Methods", reportId: "report-a",
+  { id: "@报告：report-a", kind: "report", label: "Report A", reportId: "report-a", reportVersion: "v2", studyId: "study-a" },
+  { id: "@章节：report-a:section-1", kind: "section", label: "Methods", reportId: "report-a",
     sectionId: "section-1", sectionTitle: "Methods", jsonPointer: "/sections/0", nodeId: "node-a" },
 ];
 const counters = { turns: 3, tokens: 100, costNusd: 1234, activeExecutions: 1, activeStreams: 1, burst60s: 2 };
@@ -857,7 +857,7 @@ describe("WorkbenchAgentApi session, turn, usage, settings, and research endpoin
   it("creates a turn with idempotency, CSRF, optional tool arguments, and structured @report/@section chips", async () => {
     const fetcher = fetchMock().mockResolvedValue(json(turn, 201)), api = new WorkbenchAgentApi(authFixture().auth, { fetchImpl: fetcher });
     const input: CreateAgentTurnInput = {
-      message: "Compare @report:report-a and @section:report-a:section-1", tool: "report_section_reader",
+      message: "Compare @报告：report-a and @章节：report-a:section-1", tool: "report_section_reader",
       arguments: { reportId: "report-a", jsonPointer: "/sections/0", includeContext: false }, references,
     };
     const before = JSON.stringify(input);

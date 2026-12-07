@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from time import perf_counter_ns
 from typing import TypedDict
 
+from .optional_work import bounded_sql, checkpoint
+
 
 class WriterMetricsSnapshot(TypedDict):
     count: int
@@ -61,7 +63,9 @@ def writer_attempt(db):
     try:
         start = perf_counter_ns()
         try:
-            db.execute("BEGIN IMMEDIATE")
+            checkpoint()
+            with bounded_sql(db):
+                db.execute("BEGIN IMMEDIATE")
         finally:
             wait = (perf_counter_ns() - start) / 1_000_000
             with _lock:

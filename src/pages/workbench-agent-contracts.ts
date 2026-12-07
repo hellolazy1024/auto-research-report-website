@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { WorkbenchError, type WorkbenchApi, type MemberRole } from "./workbench-api";
 
 export type { MemberRole } from "./workbench-api";
@@ -5,7 +6,7 @@ export type AgentRole = MemberRole;
 export type AgentFailureCategory = "not_sent" | "status_unknown" | "execution_failed" | "quota_exceeded";
 
 export function classifyAgentFailure(status: number, code: string, options: { dispatched?: boolean; write?: boolean } = {}): AgentFailureCategory {
-  if (["quota_exceeded", "daily_limit", "daily_limit_exceeded", "daily_limit_reached", "active_job_limit", "active_limit", "active_limit_reached"].includes(code)) return "quota_exceeded";
+  if (["site_budget_exhausted", "quota_exceeded", "daily_limit", "daily_limit_exceeded", "daily_limit_reached", "active_job_limit", "active_limit", "active_limit_reached"].includes(code)) return "quota_exceeded";
   if (code === "stream_resume_unavailable") return "status_unknown";
   if (options.dispatched === false) return "not_sent";
   if (["tool_failed", "provider_unavailable", "execution_failed"].includes(code)) return "execution_failed";
@@ -204,16 +205,23 @@ export type NotesPatIssueInput = { scopes: NotesPatScope[] } & ({ expiresInDays?
 export type AgentMemoryState = "proposed" | "committed" | "retracted";
 export type AgentMemoryStatus = "proposed" | "confirmed" | "retracted";
 export type AgentMemoryType = "conclusion" | "preference" | "hypothesis";
+export interface MemoryEvidenceSource {
+  reportId: string; reportVersion: string; studyId: string; nodeId: string; readableUntil: string;
+}
 export interface AgentMemoryItem {
   memoryId: string; sessionId: string; body: string; state: AgentMemoryState; status: AgentMemoryStatus; version: number;
   consentVersion: string | null; sourceRefs: string[]; createdAt: string; updatedAt: string; deletedAt: string | null;
   memoryType?: AgentMemoryType; retentionPolicy?: string;
+  kind?: "preference" | "environment" | "terminology" | "explicit_fact" | "research_finding" | "legacy";
+  scope?: "global" | "study"; studyId?: string | null; evidenceStatus?: "source_supported" | "manual" | "conflicted" | "not_applicable";
+  manualLock?: boolean; sourceSessionTitle?: string; sourceStudyTitle?: string;
+  evidenceSources?: MemoryEvidenceSource[];
 }
 export interface AgentMemoryListPage { items: AgentMemoryItem[]; limit: number; offset: number; hasMore: boolean; }
 export interface AgentMemoryPatchInput { body: string; version: number; confirm?: boolean; memoryType?: AgentMemoryType; }
 export interface SessionMemoryModeResult { sessionId: string; memoryMode: MemoryMode; consentVersion: string | null; }
 export interface NotesListParams { sourceApp?: string; projectId?: string; reportId?: string; includeTombstones?: boolean; limit?: number; cursor?: string; }
-export interface MemoryListParams { status?: "proposed" | "committed" | "confirmed" | "retracted"; studyId?: string; projectId?: string; limit?: number; offset?: number; }
+export interface MemoryListParams { status?: "proposed" | "committed" | "confirmed" | "retracted"; studyId?: string; projectId?: string; limit?: number; offset?: number; q?: string; kind?: "preference" | "research_finding"; }
 export interface AgentWriteOptions { idempotencyKey: string; signal?: AbortSignal; }
 export interface NotesClientLike {
   listItems(params?: NotesListParams, signal?: AbortSignal): Promise<PrivateNoteListPage>;
@@ -222,6 +230,7 @@ export interface NotesClientLike {
   deleteItem(params: { externalNoteId: string; sourceApp: string; version: number }, options: AgentWriteOptions): Promise<PrivateNoteWriteReceipt>;
 }
 export interface MemoryClientLike {
+  getMemory?(memoryId: string, signal?: AbortSignal): Promise<AgentMemoryItem>;
   listMemories(params?: MemoryListParams, signal?: AbortSignal): Promise<AgentMemoryListPage>;
   confirmMemory(memoryId: string, signal?: AbortSignal): Promise<AgentMemoryItem>;
   editMemory(memoryId: string, input: AgentMemoryPatchInput, signal?: AbortSignal): Promise<AgentMemoryItem>;
@@ -236,6 +245,7 @@ export interface DeriveSubResearchPayload { projectId?: string; queryDraft: stri
 export interface NotesChangedEvent { action: "upsert" | "delete"; reportId?: string; projectId?: string; noteId?: string; externalNoteId?: string; }
 export interface WorkbenchReportPanelAgentProps {
   enabled: boolean; projectId?: string; memberRole?: AgentRole; notesApi?: NotesClientLike;
+  defaultStructured?: boolean;
   activeTab?: ReportPanelTab; activeSectionId?: string; onTabChange?: (tab: ReportPanelTab) => void;
   onSelectSection?: (reference: StructuredReferenceChip) => void;
   onAskAgentAboutSection?: (payload: AskAgentSectionPayload) => void;
@@ -245,8 +255,14 @@ export interface WorkbenchReportPanelAgentProps {
 export interface WorkbenchMemoryPanelProps {
   open: boolean; disabled?: boolean; onClose: () => void; memoryApi: MemoryClientLike; sessionId: string | null; studyId?: string | null;
   memoryMode: MemoryMode; consentVersion?: string | null; memberRole?: AgentRole;
+  hideWriteMode?: boolean;
+  /** This modal's own dismiss control must remain outside background isolation. */
+  backdropRef?: RefObject<HTMLElement | null>;
+  refreshKey?: number;
+  projects?: { id: string; name: string }[]; sourceTitles?: Record<string, string>;
   onMemoryModeChanged?: (result: SessionMemoryModeResult) => void;
   onMemoryChanged?: (memory: AgentMemoryItem, action: "confirm" | "edit" | "reject" | "undo" | "delete") => void;
+  onOpenEvidence?: (source: MemoryEvidenceSource) => void;
   onAuthLost?: (error: AgentApiError) => void;
 }
 export interface WorkbenchMemoryProposalProps {

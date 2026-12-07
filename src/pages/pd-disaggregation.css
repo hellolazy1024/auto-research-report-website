@@ -1,0 +1,40 @@
+.pd-guide { display: grid; gap: 2.3rem; margin: 1.45rem 0 2rem; }
+.pd-guide h2 { margin: 0 0 .7rem; line-height: 1.35; }
+.pd-guide p { margin: .65rem 0; line-height: 1.75; }
+.pd-paths, .pd-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.pd-figure, .pd-metrics > div {
+  margin: .8rem 0 0;
+  padding: 1rem;
+  border: 1px solid var(--docx-border, #8294a452);
+  border-radius: .7rem;
+}
+.pd-figure figcaption, .pd-metrics dt, .pd-calculation dt { font-weight: 700; }
+.pd-handoff-flow { padding-inline-start: 1.45rem; margin: .7rem 0; }
+.pd-handoff-flow li { padding: .35rem 0; line-height: 1.7; }
+.pd-batch-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .2rem; padding: 0; margin: .25rem 0 0; list-style: none; }
+.pd-batch-track li { padding: .4rem .2rem; text-align: center; border-radius: .22rem; font-size: .82rem; line-height: 1.3; }
+.pd-mixed { color: #46327e; background: #ede9fe; }
+.pd-controls { display: flex; flex-wrap: wrap; gap: .8rem 1.5rem; }
+.pd-controls label { display: grid; gap: .35rem; flex: 1 1 12rem; min-width: 0; }
+.pd-controls select { font: inherit; color: inherit; color-scheme: inherit; }
+.pd-formula code { overflow-wrap: anywhere; }
+.pd-calculation { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; margin: .7rem 0; }
+.pd-calculation dd { margin: .2rem 0; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.pd-timelines { display: grid; gap: .65rem; margin-top: .65rem; }
+.pd-track { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .15rem 0; margin-top: .3rem; }
+.pd-track span { padding: .3rem .15rem; text-align: center; border-radius: .22rem; font-size: .82rem; }
+.pd-prefill { grid-row: 1; color: #173973; background: #dbeafe; }
+.pd-transfer { grid-row: 2; color: #78350f; background: #fef3c7; }
+.pd-decode { grid-row: 3; color: #134e4a; background: #ccfbf1; }
+.pd-metrics { margin: 0 0 .85rem; }
+.pd-metrics dd { margin: .35rem 0 0; line-height: 1.6; }
+.pd-guide a { margin-inline-start: .25rem; }
+.pd-evidence-links { padding-inline-start: 1.25rem; margin: .55rem 0 0; }
+.pd-evidence-links li { margin: .35rem 0; }
+.pd-evidence-links a { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .pd-paths, .pd-metrics { grid-template-columns: minmax(0, 1fr); }
+  .pd-figure, .pd-metrics > div { padding: .8rem; }
+}
+
+.pd-topic .acl-gap-step p { line-height: 1.75; }

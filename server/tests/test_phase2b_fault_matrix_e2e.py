@@ -1203,6 +1203,7 @@ def test_19_long_term_memory_consent_transitive_undo_and_zero_fts5_residue(world
     # the checkpointed database, transitive descendants and permanent tombstones.
     notes.test_memory_erases_full_derived_provenance_and_fts_bytes(worlds(), action, 2)
     env = worlds(agent_answer_generator=lambda **_: dict(text=ANSWER, memory_proposals=[MEMORY]))
+    env.runtime.legacy_memory_proposals = True
     _, first = env.run_turn()
     assert b"event: memory.proposed" in first.content
     assert env.private_rows("SELECT state,consent_version FROM agent_memories") == [
@@ -1404,6 +1405,7 @@ def test_21_strict_zdr_guardrail_and_dual_track_day_boundaries(worlds, privacy):
 def test_22_zero_private_content_leakage_across_control_db_audit_logs_metrics(worlds, caplog):
     caplog.set_level("INFO")
     env = worlds(agent_answer_generator=lambda **_: dict(text=ANSWER, memory_proposals=[MEMORY]))
+    env.runtime.legacy_memory_proposals = True
     env.run_turn(PRIVATE)
     env.runtime.answer_generator = None
     env.draft(QUERY)

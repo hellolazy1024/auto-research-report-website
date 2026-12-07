@@ -5,6 +5,7 @@ import actualIndex from "../../public/word-reports/topics.json";
 import type { TopicIndex } from "../pages/TopicPages";
 import type { Catalog } from "../pages/report-preview-data";
 import { makeAclGraphProblems } from "../pages/aclgraph-analysis.fixtures";
+import { DISTRIBUTED_PARALLEL_PROBLEMS } from "../pages/distributed-parallel";
 import CommandSearchModal, { computeCommandSearchResults } from "./CommandSearchModal";
 
 const request = vi.hoisted(() => ({ topics: undefined as unknown, paths: [] as (string | undefined)[] }));
@@ -53,6 +54,41 @@ describe("command search loaded topics and fallback", () => {
 });
 
 describe("pure command search query filtering", () => {
+  it.each(["loaded", "fallback"])("finds distributed parallel entry points and source cards with %s topics", mode => {
+    const source = mode === "loaded" ? topics : undefined;
+    for (const query of ["分布式并行计算优化", "PCP", "tensor parallelism", "data parallelism", "expert parallelism"]) {
+      const results = computeCommandSearchResults({ ...inputs, topics: source, query, category: "topic" });
+      expect(results.find(row => row.title === "分布式并行计算优化 · 导引")?.to).toBe("/topics/distributed-parallel-optimization");
+      expect(results.find(row => row.title === "分布式并行计算优化 · 专题剖析")?.to).toBe("/topics/distributed-parallel-optimization?view=analysis");
+    }
+    const problem = DISTRIBUTED_PARALLEL_PROBLEMS.find(row => row.prs.some(card => card.number === 23597))!;
+    const card = problem.prs.find(row => row.number === 23597)!;
+    const results = computeCommandSearchResults({ ...inputs, topics: source, query: "#23597", category: "topic" });
+    const entry = results.find(row => row.to.includes(`card=${card.id}`));
+    expect(entry?.to).toBe(`/topics/distributed-parallel-optimization?view=analysis&problem=${problem.id}&card=${card.id}`);
+    expect(entry?.title).toContain("vllm-project/vllm-ascend #23597");
+    expect(results.some(row => row.id.includes(`problem-${problem.id}`))).toBe(true);
+    const prResults = computeCommandSearchResults({ ...inputs, topics: source, query: "23597", category: "pr" });
+    expect(prResults.some(row => row.kind === "pr" && row.to === entry?.to)).toBe(true);
+  });
+
+  it("searches paper limitations and evidence without turning them into daily PRs", () => {
+    const card = DISTRIBUTED_PARALLEL_PROBLEMS.flatMap(row => row.papers)[0];
+    const results = computeCommandSearchResults({ ...inputs, query: card.effectsAndLimits.limitations, category: "topic" });
+    expect(results.some(row => row.to.includes(`card=${card.id}`))).toBe(true);
+    expect(results.every(row => row.kind === "topic")).toBe(true);
+  });
+  it.each(["loaded", "fallback"])("indexes AlpaServe and distinguishes SGLang from vLLM with %s topics", mode => {
+    const source = mode === "loaded" ? topics : undefined;
+    const papers = computeCommandSearchResults({ ...inputs, topics: source, query: "AlpaServe", category: "topic" });
+    expect(papers.some(row => row.to.endsWith("problem=p1&card=paper-alpaserve"))).toBe(true);
+    const prs = computeCommandSearchResults({ ...inputs, topics: source, query: "47574", category: "pr" });
+    const card = prs.find(row => row.to.includes("card=pr-sglang-47574"));
+    expect(card?.badge).toBe("SGLang #47574");
+    expect(card?.badgeTone).toBe("topic");
+    expect(card?.to).toContain("problem=p5");
+  });
+
   it.each(["loaded", "fallback"])("finds the control-plane topic by name and RIDE with %s topics", mode => {
     const source = mode === "loaded" ? topics : undefined;
     for (const query of ["", "RIDE", "分布式推理控制面"]) {

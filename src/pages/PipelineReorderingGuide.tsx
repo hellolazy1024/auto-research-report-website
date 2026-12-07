@@ -99,7 +99,7 @@ function ChapterReading({ category, next }: { category: PipelineCategory; next?:
 
 export default function PipelineReorderingGuide() {
   const [cross, host, operator] = PIPELINE_CATEGORIES;
-  return <div className="pipeline-guide pipeline-continuous-guide" aria-label="流水线重排完整导引">
+  return <div className="pipeline-guide pipeline-continuous-guide" aria-label="流水线优化完整导引">
     <section id="pipeline-overview" className="pipeline-guide-chapter pipeline-guide-chapter-overview" aria-labelledby="pipeline-overview-title">
       <PipelineForwardOverview />
     </section>

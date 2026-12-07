@@ -90,26 +90,30 @@ function mount(path: string) {
 }
 const mainNav = () => within(screen.getByRole("navigation", { name: "主导航" }));
 async function followNav(name: string) { fireEvent.click(mainNav().getByRole("link", { name })); await settle(); }
+function accountMenu() {
+  const menus = screen.getAllByLabelText("账号菜单 researcher").filter(element => !element.closest("[hidden]"));
+  return menus.find(element => element.closest(".wb-agent-sidebar-footer")) || menus[0];
+}
 async function readyWorkbench(withReport = true) {
   await screen.findByRole("region", { name: "个人 Agent 研究工作区" });
   await screen.findAllByText("TraceLoom 研究对话");
-  await waitFor(() => expect((screen.getByRole("textbox", { name: "Agent 消息" }) as HTMLTextAreaElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement).disabled).toBe(false));
   for (const pane of [".wb-agent-sidebar", ".wb-agent-main", ".wb-agent-reader"]) expect(document.querySelector(pane)).toBeTruthy();
   if (withReport) {
-    const frame = await screen.findByTitle("当前报告预览");
-    expect(frame.getAttribute("sandbox")).toBe("allow-popups allow-popups-to-escape-sandbox");
-    expect((frame as HTMLIFrameElement).srcdoc).toContain("PRIVATE_REPORT_HTML");
+    const frame = await screen.findByRole("article", { name: "结构化报告" });
+    expect(frame.tagName).toBe("ARTICLE");
+    expect(frame.querySelector("[data-report-pointer]")).not.toBeNull();
   }
   await settle();
 }
 async function structured() {
-  await click("结构化可划词阅读");
+
   await screen.findByRole("article", { name: "结构化报告" });
 }
-async function openNotes() { await click(/划词笔记/, "tab"); await screen.findByText("PRIVATE_EXISTING_NOTE"); }
+async function openNotes() { await click(/笔记/, "tab"); await screen.findByText("PRIVATE_EXISTING_NOTE"); }
 async function openMemory() {
-  await click("个人知识库与记忆");
-  const drawer = await screen.findByRole("dialog", { name: "长期记忆管理" });
+  await click("我的记忆");
+  const drawer = await screen.findByRole("dialog", { name: "我的记忆" });
   await within(drawer).findByText("PRIVATE_PROPOSED_MEMORY"); return drawer;
 }
 function assertWrite(path: string | RegExp, method: string, idempotent = false) {
@@ -123,7 +127,10 @@ function assertWrite(path: string | RegExp, method: string, idempotent = false) 
   return requests;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  const bufferModule = "node:buffer";
+  const { Blob: FetchBlob } = await import(/* @vite-ignore */ bufferModule);
+  vi.stubGlobal("Blob", FetchBlob);
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(stamp));
   vi.stubEnv("VITE_WORKBENCH_MODE", "enabled"); vi.stubEnv("VITE_WORKBENCH_ORIGIN", "");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -139,7 +146,7 @@ beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
   consoleError = vi.spyOn(console, "error");
   unexpected = []; browserErrors = []; rejectNotes = false; session = login(); notes = [initialNote()];
-  memories = [{ memoryId: "m1", sessionId: "s1", body: "PRIVATE_PROPOSED_MEMORY", state: "proposed", status: "proposed", version: 1,
+  memories = [{ memoryId: "m1", sessionId: "s1", body: "PRIVATE_PROPOSED_MEMORY", state: "committed", status: "confirmed", version: 1,
     memoryType: "conclusion", sourceRefs: ["j1"], createdAt: stamp, updatedAt: stamp, deletedAt: null, consentVersion: null }];
   details = [{ sessionId: "s1", studyId: "p1", title: "TraceLoom 研究对话", memoryMode: "confirm_first", createdAt: stamp,
     messages: [{ messageId: "msg1", turnId: "t0", sessionId: "s1", role: "assistant", body: "PRIVATE_SESSION_MESSAGE", sourceRefs: [], createdAt: stamp }] }];
@@ -177,8 +184,11 @@ beforeEach(() => {
     if (path === "/api/agent/sessions/s1") return json(details[0]);
     if (path === "/api/agent/sessions/s1/research-cards") return json({ sessionId: "s1", cards: [] });
     if (path === "/api/agent/memories") return json({ items: memories, limit: 100, offset: 0, hasMore: false });
-    if (path === "/api/agent/memories/m1/confirm" || path === "/api/agent/memories/m1/undo") {
-      const undo = path.endsWith("/undo");
+    if (path === "/api/agent/memories/m1" && method === "PATCH") {
+      memories = memories.map(row => ({ ...row, body: body.body, version: row.version + 1 })); return json(memories[0]);
+    }
+    if (path === "/api/agent/memories/m1/confirm" || path === "/api/agent/memories/m1/undo" || (path === "/api/agent/memories/m1" && method === "DELETE")) {
+      const undo = path.endsWith("/undo") || method === "DELETE";
       memories = memories.map(row => ({ ...row, version: row.version + 1, state: undo ? "retracted" : "committed", status: undo ? "retracted" : "confirmed",
         body: undo ? "" : row.body, sourceRefs: undo ? [] : row.sourceRefs, deletedAt: undo ? stamp : null }));
       return json(memories[0]);
@@ -250,7 +260,7 @@ describe("Phase 2D repo-local TraceLoom parity", () => {
 describe("Phase 2D real DocxPreview public deep links", () => {
   it("opens the topic directory and all four topic destinations", async () => {
     const app = mount("/topics");
-    await screen.findByRole("heading", { name: "推理优化定位" });
+    await screen.findByRole("heading", { name: "推理优化定位" }, { timeout: 5000 });
     for (const id of topicIds) {
       expect(document.querySelector(`.topic-directory a[href='/topics/${id}']`)).toBeTruthy();
     }
@@ -327,14 +337,14 @@ describe("Phase 2D authenticated three-column Personal Agent compatibility", () 
   it("reads, creates, edits and deletes private notes and confirms/undoes proposed memory over real SDK HTTP", async () => {
     mount(research); await readyWorkbench();
     expect(screen.getByText("PRIVATE_SESSION_MESSAGE")).toBeTruthy();
-    expect(calls(job.report.json)).toHaveLength(0);
+    expect(calls(job.report.json)).toHaveLength(1);
     await structured(); expect(calls(job.report.json)).toHaveLength(1); await openNotes();
-    await click("原文", "tab");
+    await click("正文", "tab");
     const block = document.querySelector('[data-report-pointer="/sections/0/body"]')!;
     const text = document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode()!;
     const range = document.createRange(); range.setStart(text, 1); range.setEnd(text, 8);
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); fireEvent.mouseUp(block);
-    await click("高亮并记笔记");
+    await click("记笔记");
     fireEvent.change(await screen.findByLabelText("自写笔记正文"), { target: { value: "PRIVATE_CREATED_NOTE" } }); await click("保存笔记");
     await screen.findByText("PRIVATE_CREATED_NOTE");
     const put = assertWrite(/^\/api\/notes\/v1\/items\//, "PUT", true)[0];
@@ -352,18 +362,18 @@ describe("Phase 2D authenticated three-column Personal Agent compatibility", () 
     const deletion = assertWrite(/^\/api\/notes\/v1\/items\//, "DELETE", true)[0];
     expect(new Headers(deletion[1]?.headers).get("X-Note-Version")).toBe("3");
     const drawer = await openMemory();
-    fireEvent.click(within(drawer).getByRole("button", { name: "确认" }));
-    await within(drawer).findByText("已确认 (committed)"); assertWrite("/api/agent/memories/m1/confirm", "POST");
-    fireEvent.click(within(drawer).getByRole("button", { name: "一键撤销" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "编辑正文" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "保存修改" }));
+    await within(drawer).findByText("已保存"); assertWrite("/api/agent/memories/m1", "PATCH");
+    fireEvent.click(within(drawer).getByRole("button", { name: "删除" })); fireEvent.click(within(drawer).getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(within(drawer).queryByText("PRIVATE_PROPOSED_MEMORY")).toBeNull());
-    assertWrite("/api/agent/memories/m1/undo", "POST");
-    fireEvent.change(within(drawer).getByRole("combobox", { name: "状态" }), { target: { value: "retracted" } });
-    await within(drawer).findByText("已撤销并清除索引");
+    assertWrite("/api/agent/memories/m1", "DELETE");
+    expect(within(drawer).queryByRole("article", { name: "个人私有记忆" })).toBeNull();
     expect(memories[0]).toMatchObject({ state: "retracted", body: "", sourceRefs: [], version: 3 });
   });
   it.each(["/research/archives", research])("opens archives from %s and returns to the research context", async path => {
     mount(path);
-    if (path === research) { await readyWorkbench(); await click("已归档报告"); }
+    if (path === research) { await readyWorkbench(); fireEvent.click(accountMenu()); fireEvent.click(within(document.querySelector(".wb-agent-sidebar-footer") as HTMLElement).getByRole("link", { name: "已归档报告" })); }
     await screen.findByRole("heading", { name: "已归档报告", level: 1 });
     await screen.findByText("Archived Phase 2D project");
     fireEvent.click(screen.getByRole("link", { name: "返回我的研究" })); await readyWorkbench(path === research);
@@ -386,21 +396,21 @@ describe("Phase 2D public/private route round trips and session revocation", () 
     const app = mount(`${diagnosis}?view=analysis`);
     await screen.findByRole("heading", { name: "推理优化定位", level: 1 });
     await app.go(research); await readyWorkbench(); await structured(); await openNotes();
-    const drawer = await openMemory(); fireEvent.click(within(drawer).getByRole("button", { name: "关闭长期记忆管理" })); await settle();
+    const drawer = await openMemory(); fireEvent.click(within(drawer).getByRole("button", { name: "关闭我的记忆" })); await settle();
     await followNav("组内 MOD"); await screen.findByRole("link", { name: /TraceLoom 推理时间线分析/ });
     await followNav("日报档案"); await screen.findByRole("heading", { name: "日报档案", level: 1 });
     await app.go(diagnosis); await screen.findByRole("combobox", { name: "选择推理场景" });
     await followNav("研究查询"); await readyWorkbench(false);
     fireEvent.click(document.querySelector<HTMLButtonElement>(".wb-agent-session-link")!); await settle();
     await app.go(research); await readyWorkbench(); await structured(); await openNotes(); await openMemory();
-    expect(notes).toHaveLength(1); expect(memories[0].state).toBe("proposed");
+    expect(notes).toHaveLength(1); expect(memories[0].state).toBe("committed");
   });
   it.each(["logout", "authz_stale"])("clears private state on %s while subsequent TraceLoom navigation remains usable", async mode => {
     const app = mount(research); await readyWorkbench(); await structured(); await openNotes();
     if (mode === "logout") {
-      await openMemory(); await click("关闭长期记忆管理");
-      fireEvent.click(screen.getByLabelText("账号菜单 researcher"));
-      await click("退出当前设备"); assertWrite("/api/session/logout", "POST");
+      await openMemory(); await click("关闭我的记忆");
+      fireEvent.click(accountMenu());
+      fireEvent.click(within(accountMenu().parentElement as HTMLElement).getByRole("button", { name: "退出当前设备" })); await settle(); assertWrite("/api/session/logout", "POST");
     } else {
       rejectNotes = true; await click("刷新最新笔记");
       expect(calls("/api/notes/v1/items").length).toBeGreaterThan(1);

@@ -1,5 +1,5 @@
 // Each question ties a mechanism to a boundary and a falsifiable experiment.
-const reports = "https://github.com/vLLM-HUST/vllm-hust-benchmark/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/";
+const reports = "https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/";
 export const analysis = {
   scheduling: [
     {

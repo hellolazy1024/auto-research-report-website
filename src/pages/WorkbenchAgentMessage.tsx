@@ -22,8 +22,8 @@ export function AgentReferenceBadges({ references, onOpenReport }: { references:
 export default function WorkbenchAgentMessage({ message, onOpenReport, streaming = false }: {
   message: AgentMessage; onOpenReport?: (id: string, sectionId?: string) => void; streaming?: boolean;
 }) {
-  return <article className={`wb-agent-message wb-agent-message-${message.role}`} data-message-id={message.messageId} aria-label={message.role === "user" ? "你的消息" : "Agent 消息"}>
-    <div className="wb-agent-message-label">{message.role === "user" ? "你" : message.role === "system" ? "系统" : "Agent"}{streaming && " · 正在回答"}</div>
+  return <article className={`wb-agent-message wb-agent-message-${message.role}`} data-message-id={message.messageId} aria-label={message.role === "user" ? "你的消息" : "助手消息"}>
+    <div className="wb-agent-message-label">{message.role === "user" ? "你" : message.role === "system" ? "系统" : "助手"}{streaming && " · 正在回答"}</div>
     {message.sourceRedacted ? <p>该消息引用的原始来源已过期或删除，正文已隐藏。</p> : <>
       <div className="wb-agent-message-body" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message.body}</div>
       {!!message.references?.length && <AgentReferenceBadges references={message.references} onOpenReport={onOpenReport} />}

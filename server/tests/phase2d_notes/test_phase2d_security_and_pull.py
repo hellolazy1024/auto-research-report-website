@@ -800,6 +800,13 @@ def test_bypass_revocations_match_track_one_contract(
     ):
         assert data_dir == api.kb.data_dir
         assert owner_user_id == OWNER
+        if kind == "memory_suppression":
+            assert (
+                target_id.startswith("memory_suppression:")
+                and len(target_id.rsplit(":", 1)[1]) == 64
+            )
+            assert len(identity_aliases) == 2 and now_ns is not None and min_version > NOW
+            return
         assert identity_aliases == () and now_ns is None
         assert revocation_dir == tmp_path / (
             "kb-revocations" if kb_directory else "auth-revocations"

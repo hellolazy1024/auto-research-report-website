@@ -2,7 +2,7 @@ import data from "./pipeline-reordering-data.json";
 import { findAclGraphCardById, getAclGraphAnalysisStats, type AclGraphProblem } from "./aclgraph-analysis";
 
 export const PIPELINE_PATH = "/topics/pipeline-reordering";
-export const PIPELINE_TITLE = "流水线重排";
+export const PIPELINE_TITLE = "流水线优化";
 export const PIPELINE_DESCRIPTION = "在既定请求、并行方案和算子实现下，优化跨设备、主机与设备、算子之间的交接与重叠，减少等待和流水空泡。";
 export type PipelineProblem = AclGraphProblem & {
   relations: { cardIds: string[]; summary: string }[];
@@ -37,10 +37,10 @@ const availableProblems: PipelineProblem[] = PIPELINE_SOURCE_PROBLEMS.flatMap(pr
     title: "结果就绪与传输边界不匹配，打断跨设备流水",
     shortTitle: "跨设备执行衔接",
     gap: {
-      background: "分析对象是并行方案已确定的多设备执行链。上游完成的结果必须按微批、逻辑行和既定通信顺序交给下游；等待整个算子结束或把本地图填充当作传输数据，都可能阻碍阶段推进。本专题关注结果交接与计算通信重叠，不选择 TP/PP/EP 方案、P/D 部署或专家布局。",
-      existingLimitations: "FlashOverlap 用分组就绪信号和数据重排衔接计算与通信；CloudMatrix384 中的静态缓冲、完成信号与双流流水提供系统案例；vLLM #66465 将 PP 传输的真实行与本地图容量分离。本页仅取这些执行衔接机制，原卡片保留各自完整条件，不将核内实现、资源池部署或专家分配扩为本专题方向。",
-      researchOpportunity: "待验证设想：固定并行方案、算子实现与输入工作量，对照完整结果就绪后传输和已有分组交接方案，记录阶段等待、通信启动位置、端到端耗时与缓冲占用。对真实行和不同阶段图桶做正确性回归；不据此提出新的请求调度或并行策略。",
-      keyTakeaway: "先固定并行方案，再优化结果何时交接；减少等待必须保持数据对应与缓冲寿命。",
+      background: "分析对象是并行方案已确定的多设备执行链。上游结果须按微批、有效行和必要的数据依赖交给下游；等待完整算子或整批传输完成，会推迟已就绪工作的执行，PP 图填充与传输范围不一致也会造成交接问题。本专题关注结果交接与计算通信重叠，不选择 TP/PP/EP 方案、P/D 部署或专家布局。",
+      existingLimitations: "FlashOverlap 用分组就绪信号和数据重排衔接计算与通信；StreamEP 在共享、非均匀互连的 MoE 解码中，让各 GPU 独立处理已就绪词元，并利用计算期间的自然排队成批，减少整批同步等待。CloudMatrix384 的静态缓冲、完成信号与双流流水提供系统案例；vLLM #66465 将 PP 传输的真实行与本地图容量分离。StreamEP 的 GPU 证据采用占位 KV 与真实路由回放，收益受并发和逐层开销约束。各卡片保留完整条件，本页只提取执行衔接机制，不将核内实现、资源池部署或专家分配扩为本专题方向。",
+      researchOpportunity: "待验证设想：固定并行方案、算子实现与输入工作量，对照完整结果就绪后传输和已有分组交接方案，记录阶段等待、通信启动位置、端到端耗时与缓冲占用。对真实行和不同阶段图桶做正确性回归；对基于队列的独立推进，同时记录实际批大小、调度和重组开销及词元间隔，避免只以峰值吞吐判断收益。这些是待验证方向，不据此提出新的请求准入或并行策略。",
+      keyTakeaway: "在既定并行方案下，让已就绪工作及时推进；减少等待仍须保持每个词元的数据依赖与缓冲寿命。",
     },
   }];
 });
@@ -51,7 +51,7 @@ export const PIPELINE_SCOPE = {
   boundary: "请求准入、优先级和组批归请求调度；并行策略、P/D 部署与专家布局归对应专题；单个算子内部的分块、双缓冲及线程分工归算子优化，合并算子归算子融合，图捕获与重放机制归 ACL Graph。",
 };
 export const PIPELINE_PROVENANCE = data.provenance;
-export const PIPELINE_UPDATED_AT = "2026-12-02";
+export const PIPELINE_UPDATED_AT = "2026-12-05";
 export const PIPELINE_CATEGORIES = [
   {
     id: "cross-device", level: "宏观",
@@ -61,7 +61,7 @@ export const PIPELINE_CATEGORIES = [
     introduction: "模型切分与并行方式已经确定。上游设备产生结果，按微批和有效数据范围交给下游；不同微批可在相邻阶段同时推进。本类只优化交接和重叠，不重新选择并行策略、P/D 部署或专家分配。",
     methods: ["保持既定阶段依赖，提前交接已经就绪的数据。", "核对传输与计算的衔接，比较阶段等待和缓冲占用。"],
     boundary: "阶段传输与集合通信分别保持既有匹配约束；不把请求选批、延迟调度或并行方案选择纳入本类。",
-    coverage: "主材料覆盖分组就绪与数据交接、完成信号与双流流水、PP 真实行传输。组批、请求延迟与通信参与方修复移为相邻专题参考。",
+    coverage: "主材料覆盖分组就绪与数据交接、逐层异步推进与自然聚批、完成信号与双流流水、PP 真实行传输。组批、请求延迟与通信参与方修复移为相邻专题参考。",
     problemIds: ["distributed"],
   },
   {

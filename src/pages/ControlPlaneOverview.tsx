@@ -11,7 +11,7 @@ import ControlPlaneTimeline from "./ControlPlaneTimeline";
 import "./control-plane-overview.css";
 import { analysis } from "./control-plane-analysis";
 
-const reportBase = "https://github.com/vLLM-HUST/vllm-hust-benchmark/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/";
+const reportBase = "https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/";
 
 export const directions = [
   ["scheduling", "分布式请求调度"],

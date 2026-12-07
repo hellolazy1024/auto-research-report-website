@@ -37,7 +37,8 @@ wb_integration_nonces wb_integration_receipts
 PRIVATE_BUSINESS_TABLES = set(
     """
 agent_kb_meta agent_sessions agent_turns agent_messages agent_turn_events
-agent_tool_calls agent_memories kb_sources kb_nodes highlight_notes
+agent_tool_calls agent_memories agent_memory_schema agent_memory_meta
+agent_memory_runs agent_memory_suppressions kb_sources kb_nodes highlight_notes
 agent_source_refs kb_ingest_outbox kb_tombstones note_sync_cursors note_write_receipts
 """.split()
 )
@@ -161,7 +162,7 @@ def test_reset_generation_excludes_a_real_pre_reset_transaction(tmp_path):
 
 def test_exact_control_private_and_fts_tables_match_documented_contract(control, private):
     private.create_session(OWNER)
-    assert len(CONTROL_TABLES) == 36 and len(PRIVATE_BUSINESS_TABLES) == 15
+    assert len(CONTROL_TABLES) == 36 and len(PRIVATE_BUSINESS_TABLES) == 19
     assert set(EXPECTED_WEBSITE_V4_TABLES) == CONTROL_TABLES
     with control.connection() as db:
         assert {
@@ -194,7 +195,7 @@ def test_exact_control_private_and_fts_tables_match_documented_contract(control,
         f"`{table}`" in text or table in text.split()
         for table in CONTROL_TABLES | PRIVATE_BUSINESS_TABLES | PRIVATE_FTS_TABLES
     )
-    assert "36" in text and "15" in text and "kb_nodes_fts_content" in text
+    assert "36" in text and "19" in text and "kb_nodes_fts_content" in text
 
 
 def test_writer_generation_busy_and_quantiles(monkeypatch):

@@ -15,7 +15,7 @@ const sections = [
   ["evidence", "实测与工程证据"],
 ] as const;
 
-const benchmark = "https://github.com/vLLM-HUST/vllm-hust-benchmark/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/";
+const benchmark = "https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/tree/ac1d5ed516112c019c1acb63481154aabb90409c/reports/";
 const systems = [
   ["Ray Serve", "实例生命周期", "控制器协调部署与副本状态；路由和模型执行在独立组件中进行。扩容时要等模型就绪，缩容时要处理在途请求。观察已就绪副本数比仅看目标副本数更接近真实服务能力。", "https://docs.ray.io/en/latest/serve/architecture.html"],
   ["ThunderAgent", "program 级放行与恢复", "新 program 在容量足够的健康副本中优先选活跃 token 较少者。全局等待队列允许暂停过的 program 在其他副本恢复。论文假设暂停后原 KV 已被驱逐；若旧副本仍有可复用状态，跨实例恢复的成本就取决于目的地。", "https://arxiv.org/html/2602.13692v1#S4"],

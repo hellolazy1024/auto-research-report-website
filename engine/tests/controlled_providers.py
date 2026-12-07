@@ -17,8 +17,13 @@ def start_original_runner(args, token):
     events = args.state_dir / "controlled-provider-events.jsonl"
     now = datetime.now(timezone.utc) - timedelta(minutes=5)
     stamp = now.isoformat().replace("+00:00", "Z")
+    original_request = httpx.HTTPTransport.handle_request
 
     def provider(transport, request):
+        if args.budget_origin and str(request.url).startswith(
+            args.budget_origin + "/internal/site-budget/"
+        ):
+            return original_request(transport, request)
         if request.url.host == "export.arxiv.org":
             name = "arxiv"
             response = httpx.Response(
@@ -96,6 +101,11 @@ def start_original_runner(args, token):
             response = httpx.Response(
                 200,
                 json={
+                    "usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 20,
+                        "opencode": {"billing_source": "go", "list_cost": "0.00001"},
+                    },
                     "choices": [
                         {
                             "message": {"role": "assistant", "content": json.dumps(output)},
@@ -123,6 +133,8 @@ def start_original_runner(args, token):
         "OPENCODE_GO_API_KEY": "controlled-no-network-model-key",
         "TOPIC_PDF_FONT": str(Path(reportlab.__file__).parent / "fonts/Vera.ttf"),
     }
+    if args.budget_origin:
+        settings["ENGINE_SITE_BUDGET_ORIGIN"] = args.budget_origin
     config = args.state_dir / "controlled-runner.json"
     config.write_text(json.dumps(settings))
     config.chmod(0o600)

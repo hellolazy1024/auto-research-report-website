@@ -1,0 +1,607 @@
+[
+  {
+    "id": "p1",
+    "index": 1,
+    "slug": "layout-and-topology",
+    "title": "固定负载与设备预算，怎样选择并行方式和拓扑映射？",
+    "shortTitle": "布局与拓扑",
+    "priorityBadge": "配置权衡",
+    "gap": {
+      "background": "同一模型跨卡执行时，权重、KV 与临时工作区必须先满足容量约束。固定模型精度、输入输出长度分布、批量和设备总数，增大 TP 通常缩小每卡计算，但让更多 rank 参与层内同步，通信代价还取决于算法与拓扑；PP 减少层内跨节点通信，但引入阶段依赖。Prefill 的大块计算与 Decode 的小步迭代，可能需要不同配置。目标是降低指定口径的执行时间或提高吞吐，而非只让模型装得下。",
+      "existingLimitations": "AlpaServe 将模型并行用于多模型统计复用：让多个模型共享一组设备，利用请求到达错峰提高容量利用率，同时需要权衡通信和阶段不均等开销；流水切分可能增加单请求执行时间。其非自回归模型实验不等同于大模型 Decode 服务结论。vLLM 文档给出节点内 TP、节点间 PP 的配置起点与例外；两者均不是任意场景的最优性证明。通信压缩、重叠、阶段平衡和上下文分片还会改变可选布局的成本。",
+      "researchOpportunity": "专题综合判断：先固定模型、精度、长度分布、设备预算与互连，比较可行的 DP 副本数及 TP/PP/CP 组合；MoE 模型另核查 EP 的专家分布和交换成本。测量各 rank 计算、通信和等待，并区分单请求延迟、整体吞吐与容量目标。可以验证输入长度、批量或突发性变化后原配置是否仍合适；不能把 GPU 结果外推 Ascend，也不把配置搜索本身宣称为新研究缺口。",
+      "keyTakeaway": "容量、延迟、吞吐是不同约束；比较配置前，固定负载和测量边界。"
+    },
+    "papers": [
+      {
+        "id": "paper-alpaserve",
+        "kind": "paper",
+        "paperId": "alpaserve-statistical-multiplexing",
+        "arxivId": "2302.11665v2",
+        "title": "AlpaServe: Statistical Multiplexing with Model Parallelism for Deep Learning Serving",
+        "url": "https://arxiv.org/html/2302.11665v2",
+        "authors": [
+          "Zhuohan Li",
+          "Lianmin Zheng",
+          "Yinmin Zhong",
+          "Vincent Liu",
+          "Ying Sheng",
+          "Xin Jin",
+          "Yanping Huang",
+          "Zhifeng Chen",
+          "Hao Zhang",
+          "Joseph E. Gonzalez",
+          "Ion Stoica"
+        ],
+        "venueOrYear": "OSDI 2023 · arXiv v2（2023-07-19）",
+        "venueName": "OSDI 2023",
+        "venueTier": "peer_reviewed",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "并行切分使多个模型共享设备组；相对复制的收益取决于显存、突发负载与通信开销。",
+        "problem": {
+          "scenario": "多个模型流量不同步，独占设备可能同时出现排队与空闲。",
+          "existingGap": "仅按单模型延迟选择并行度，会遗漏模型组合的统计复用机会。",
+          "impact": "布局需要同时比较执行成本、排队时间和模型副本占用。"
+        },
+        "method": {
+          "keyIdea": "联合选择设备组、模型放置和并行配置，用统计复用吸收不同模型的负载波动。",
+          "designPoints": [
+            {
+              "title": "面向前向的并行搜索",
+              "challengeAddressed": "算子内切分（TP）有通信代价，算子间流水（PP）可能阶段不均。",
+              "mechanism": "改写 Alpa 的训练目标，仅对前向阶段耗时建模；生成多种配置供放置算法比较。"
+            },
+            {
+              "title": "模型组合与复制权衡",
+              "challengeAddressed": "单模型最优配置未必适合共享设备。",
+              "mechanism": "在显存约束下，用历史负载驱动模拟器评估设备分组、模型副本和并行度；按模型耗时分组以减轻相互阻塞。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者 §3.1：两个6.7B模型各独占一卡改为共享两阶段PP后，平均请求延迟从0.70 s降到0.55 s；该指标包含排队。",
+          "experimentalConditions": "2×V100 16GB；FP16权重每模型13.4 GB；各模型独立泊松到达1.5请求/s。§3.1未单列输入长度；单次前向不含自回归输出序列。",
+          "limitations": "研究面向非自回归单次前向模型。多数扩展实验采用模拟，Azure函数调用轨迹只是流量代理；显存充足或模型同时饱和时收益会减弱，不能外推Decode/TTFT。",
+          "engineeringApplicability": "用于模型组合与TP/PP/复制选择；运行时路由、准入和实例池机制回链相邻专题。没有本地或Ascend复验。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "alpaserve-v2",
+            "section": "2026-12-02 核查；v2（2023-07-19）§3.1–3.4、§4.1–4.3、§6.1–6.6、§8",
+            "quoteExcerpt": "核读摘记（意译）：并行开销与统计复用收益需一起比较；自回归模型列为后续工作。",
+            "metrics": [
+              "§3.1平均请求延迟含排队；§6多数为模拟，§6.3另有64卡集群实测。"
+            ],
+            "sourceUrl": "https://arxiv.org/html/2302.11665v2#S3.SS1"
+          }
+        ]
+      }
+    ],
+    "prs": []
+  },
+  {
+    "id": "p2",
+    "index": 2,
+    "slug": "collectives-and-overlap",
+    "title": "集合通信何时抵消计算收益，压缩与重叠能改变什么？",
+    "shortTitle": "集合通信",
+    "priorityBadge": "通信与依赖",
+    "gap": {
+      "background": "TP 中的分片输出常需 AllReduce 求和、AllGather 拼接或 ReduceScatter 求和后分片。小消息可能受启动与同步延迟限制，大消息可能受有效带宽限制；多个 rank 必须以匹配的顺序参与。只缩短 GEMM 而没有缩短关键路径上的通信，端到端执行未必更快。",
+      "existingLimitations": "通信压缩研究用量化降低传输字节数，同时必须支付编码解码成本并检查模型质量；FlashOverlap 通过分组信号让已完成计算的输出块尽早进入通信，并通过重排保持连续缓冲与结果顺序。后者评测中的局部算子与训练结果不能直接当作在线推理收益。压缩和重叠针对不同开销，不能将各自加速比简单相乘。",
+      "researchOpportunity": "可继续验证的工程问题是：在目标推理后端上，消息大小、可重叠计算窗口与通信所占资源怎样共同决定净收益。以相同精度/质量条件和负载比较端到端耗时，并检查集合通信顺序、误差累积和异常路径。未核实的 Ascend 移植或服务收益只作为待验证设想。",
+      "keyTakeaway": "重叠只能隐藏满足数据依赖且有资源执行的工作；通信压缩还需要质量与编码成本证据。"
+    },
+    "papers": [
+      {
+        "id": "paper-compression",
+        "kind": "paper",
+        "paperId": "communication-compression-tp",
+        "arxivId": "2411.09510v3",
+        "title": "Communication Compression for Tensor Parallel LLM Inference",
+        "url": "https://arxiv.org/html/2411.09510v3",
+        "authors": [
+          "Jan Hansen-Palmus",
+          "Michael Truong Le",
+          "Oliver Hausdörfer",
+          "Alok Verma"
+        ],
+        "venueOrYear": "arXiv v3 · 2026-01-06",
+        "venueName": "",
+        "venueTier": "preprint",
+        "publicationStatus": "preprint",
+        "readDepth": "sections",
+        "summaryLine": "压缩 TP 部分和能节省传输，但编解码代价可能使高速互连配置变慢。",
+        "problem": {
+          "scenario": "Prefill 的行切分线性层需要跨 TP rank 汇合部分结果。",
+          "existingGap": "慢链路下通信耗时大；直接降低激活位宽又会引入误差。",
+          "impact": "传输体积与端到端时间并非同一指标。"
+        },
+        "method": {
+          "keyIdea": "在通信前对部分结果作块级低比特量化，接收后解压，再求和。",
+          "designPoints": [
+            {
+              "title": "压缩传输",
+              "challengeAddressed": "通信量与精度的取舍。",
+              "mechanism": "搜索数值格式、块大小和缩放格式；原型以 AllGather 收集压缩结果，解压后 torch.sum。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者 Table 3：Llama 2 70B、8×L4、输入 2×128 的 TTFT 从 1.07 s 降到 0.52 s；4×A100 同输入从 0.09 s 增至 0.15 s。",
+          "experimentalConditions": "未压缩 FP16 通信为基线；FP4 E2M1、32 值块、E8M0 缩放；32 次前向的 TTFT 中位数。L4 为 PCIe Gen4 x16，A100 为高速互连。",
+          "limitations": "这是来源 profiling；未覆盖在线动态批处理和完整吞吐评估。质量实验另用 WikiText2，不等于 Llama 2 服务精度已全面验证。",
+          "engineeringApplicability": "适合先测编解码盈亏点；不是 KV 量化方案，不能直接外推 Ascend。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "compression-v3",
+            "section": "2026-12-02 核查；v3（2026-01-06）§4、§5.1–5.2 / Tables 2–3、§6",
+            "quoteExcerpt": "核读摘记（意译）：高速互连时量化开销可以抵消通信节省。",
+            "metrics": [
+              "来源 TTFT，非本地复现；不将压缩率当作加速比。"
+            ],
+            "sourceUrl": "https://arxiv.org/html/2411.09510v3#S5.T3"
+          }
+        ]
+      },
+      {
+        "id": "paper-flashoverlap",
+        "kind": "paper",
+        "paperId": "flashoverlap",
+        "arxivId": "2504.19519v2",
+        "title": "FlashOverlap: Efficient and Adaptable Overlapping for Computation and Communication via Signaling and Reordering",
+        "url": "https://arxiv.org/html/2504.19519v2",
+        "authors": [
+          "Ke Hong",
+          "Xiuhong Li",
+          "Minxu Liu",
+          "Qiuli Mao",
+          "Tianqi Wu",
+          "Zixiao Huang",
+          "Lufang Chen",
+          "Zhong Wang",
+          "Yichong Zhang",
+          "Zhenhua Zhu",
+          "Guohao Dai",
+          "Yu Wang"
+        ],
+        "venueOrYear": "EuroSys 2026 · arXiv v2（2025-10-09）",
+        "venueName": "EuroSys 2026",
+        "venueTier": "peer_reviewed",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "按已完成的 tile 组触发通信，并恢复数据顺序；重叠粒度需要兼顾消息开销。",
+        "problem": {
+          "scenario": "GEMM 产出后紧接集合通信，后者受数据依赖约束。",
+          "existingGap": "等整个 GEMM 完成损失重叠机会；逐 tile 通信又过于零碎。",
+          "impact": "理想重叠上限不能直接代表服务加速。"
+        },
+        "method": {
+          "keyIdea": "保留 GEMM 主循环，计数已完成的 tile 组，满足条件后在另一 CUDA stream 发起 NCCL。",
+          "designPoints": [
+            {
+              "title": "分组信号与重排",
+              "challengeAddressed": "数据就绪顺序和连续通信缓冲不一致。",
+              "mechanism": "通信前重排形成连续区域，通信后恢复；根据计算、消息耗时选择分组。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者分别评估算子和服务：RTX 4090 算子最高 1.65×；A800 上跨推理、训练及视频任务端到端为 1.05–1.13×，不能把整个范围都归为推理收益。",
+          "experimentalConditions": "§6：推理采用 vLLM、Llama3-70B、TP=8、chunk_size=16384；A800 成对 NVLink；CUDA 12.1、NCCL 2.19.3。图12按任务分别比较吞吐。",
+          "limitations": "端到端实验不是跨节点服务扩展测试；已核段落未完整列出推理精度、请求输出长度及并发，故不单列推理加速数值。",
+          "engineeringApplicability": "CUTLASS / CUDA / NCCL 实现；迁移到 Ascend 需要重建同步、重排与性能证据。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "flashoverlap-v2",
+            "section": "2026-12-02 核查；v2（2025-10-09）§3–§6，Table 4、Figure 12、§6.6",
+            "quoteExcerpt": "核读摘记（意译）：更细重叠会增加通信碎片；重排仍有开销。",
+            "metrics": [
+              "算子峰值与端到端吞吐分开；无本地硬件复验。"
+            ],
+            "sourceUrl": "https://arxiv.org/html/2504.19519v2#S6"
+          }
+        ]
+      }
+    ],
+    "prs": []
+  },
+  {
+    "id": "p3",
+    "index": 3,
+    "slug": "pipeline-imbalance",
+    "title": "流水线按层切分后，为什么仍会出现阶段不均衡与气泡？",
+    "shortTitle": "PP 阶段负载",
+    "priorityBadge": "服务负载",
+    "gap": {
+      "background": "PP 把模型层放到不同阶段，微批须依次经过各阶段。层数相等不保证阶段耗时相等：首尾层、激活传输、KV 访问和 Prefill/Decode 混合会改变各阶段负载。慢阶段限制稳态推进速度，首尾填充排空气泡又影响有限请求的延迟；单请求无法凭空填满流水线。",
+      "existingLimitations": "Revisiting Pipeline Parallelism for LLM Serving 通过反馈或延迟预测调整 Prefill chunk，并对 Decode 微批负载再平衡。在所测 Qwen2.5-32B / AzureConv、4×A100 单机条件下，预测式 chunk 相比调优静态 PP 降低了 P90 TPOT 和端到端延迟，具体幅度与配置见论文卡片。这不证明多节点优势，严格 SLO 下 PP 仍可能失效。层划分、微批组织与同步须联合看待，不能仅凭理想化吞吐公式推荐生产配置。",
+      "researchOpportunity": "专题综合判断：可先测同一工作负载下各阶段的计算、传输和等待时间，再比较均匀层划分与按耗时划分。负载变化后重新检查最慢阶段是否迁移。具体执行重排与缓冲寿命由 #99 主讲，本题不重复提出其方案；没有额外证据时，不声称存在新的流水线调度算法缺口。",
+      "keyTakeaway": "阶段平衡要以实际耗时衡量；吞吐提高不自动意味着单请求延迟降低。"
+    },
+    "papers": [
+      {
+        "id": "paper-serving-pp",
+        "kind": "paper",
+        "paperId": "revisiting-pipeline-serving-osdi26",
+        "title": "Revisiting Pipeline Parallelism for LLM Serving",
+        "url": "https://www.usenix.org/conference/osdi26/presentation/hwang",
+        "authors": [
+          "Soonjae Hwang",
+          "Jeongseob Ahn"
+        ],
+        "venueOrYear": "OSDI 2026 · pp. 1803–1819",
+        "venueName": "OSDI 2026",
+        "venueTier": "peer_reviewed",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "在线请求的阶段和微批负载变化会放大 PP 气泡；静态均分层数并不保证运行时均衡。",
+        "problem": {
+          "scenario": "Prefill 与 Decode 混跑，各微批工作量随请求加入和完成变化。",
+          "existingGap": "固定 chunk 与微批归属容易累积阶段等待。",
+          "impact": "PP 的低通信量优势可能被气泡抵消。"
+        },
+        "method": {
+          "keyIdea": "通过反馈或延迟预测调整 Prefill chunk，并对 Decode 微批负载再平衡。",
+          "designPoints": [
+            {
+              "title": "以阶段时间平衡流水线",
+              "challengeAddressed": "不同请求阶段的计算耗时差异。",
+              "mechanism": "动态 chunk 限制长 Prefill 占用；delay scheduling 调整 Decode 请求的执行时机。具体执行重排交叉引用 #99。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者 §5.2.1：Qwen2.5-32B / AzureConv，预测式 chunk 相比调优静态 PP 的 P90 TPOT、端到端延迟最高降低35%、31%；属于该工作负载下的来源结果。",
+          "experimentalConditions": "4×A100 40GB、PCIe 4.0，BF16、SGLang 0.4.1；AzureConv 平均输入1161 / 输出212 tokens，泊松到达。goodput 使用 P90 TTFT≤2000 ms、TPOT≤200 ms。",
+          "limitations": "单节点结果不能证明多节点优势；严格 SLO 下 PP 仍可能失效。文中 DCP 指 dynamic chunked prefill，绝非 decode context parallel。",
+          "engineeringApplicability": "用于解释不均衡成因和配置边界；请求准入、具体重排及 SLO 策略分别回链相邻专题。无本地复现。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "serving-pp-osdi26",
+            "section": "2026-12-02 核查；USENIX 正式 PDF，§3–§5；Figure 8–9，§5.2.1 / §5.2.3",
+            "quoteExcerpt": "核读摘记（意译）：降低气泡需要考虑在线微批的负载变化，PP 不普遍优于 TP。",
+            "metrics": [
+              "来源 P90 延迟；静态 PP 为调优基线，非默认配置比较。"
+            ],
+            "sourceUrl": "https://www.usenix.org/system/files/osdi26-hwang.pdf#page=10"
+          }
+        ]
+      }
+    ],
+    "prs": []
+  },
+  {
+    "id": "p4",
+    "index": 4,
+    "slug": "context-shards-and-correctness",
+    "title": "长上下文怎样切分查询与 KV，并处理短请求和空分片？",
+    "shortTitle": "上下文分片",
+    "priorityBadge": "容量与正确性",
+    "gap": {
+      "background": "长上下文 Prefill 有大量查询计算，Decode 每步查询较少但读取的 KV 很长。按 token 分担查询或 KV 可降低单卡负担，需要按布局选择 KV 交换或局部结果归并，并恢复 token 顺序。当长度不能整除并行度、批中混有短请求或某 rank 没有有效查询时，填充、尾块与空分片会影响容量、通信参与和算子合法性。",
+      "existingLimitations": "LoongServe 研究弹性序列并行；vLLM #66027 调整稀疏 MLA 的 DCP 查询分片通信；Ascend #22983 优化 PCP 尾块和缓冲预留；#23597 修复空 PCP 查询的注意力分派。它们是不同系统路径，不能组成未经证明的论文到 PR 落地链。CPU 布局结果、planner 估计、正确性测试与设备实测必须分开阅读。",
+      "researchOpportunity": "已有修复应作为回归边界：长度小于并行度、非整除尾块、全空/部分空本地查询、混合批、前缀命中和不同 attention backend。可以继续检查容量节约是否转化为目标负载吞吐，以及额外通信是否抵消收益；#23597 本身不提供独立性能结论。图执行中的跨 rank 一致性回链 ACL Graph p4。",
+      "keyTakeaway": "分片节约不等于服务加速；空分片也必须维持全局协议和结果恢复的正确性。"
+    },
+    "papers": [
+      {
+        "id": "paper-loongserve",
+        "kind": "paper",
+        "paperId": "loongserve-esp",
+        "arxivId": "2404.09526v2",
+        "title": "LoongServe: Efficiently Serving Long-Context Large Language Models with Elastic Sequence Parallelism",
+        "url": "https://arxiv.org/html/2404.09526v2",
+        "authors": [
+          "Bingyang Wu",
+          "Shengyu Liu",
+          "Yinmin Zhong",
+          "Peng Sun",
+          "Xuanzhe Liu",
+          "Xin Jin"
+        ],
+        "venueOrYear": "SOSP 2024 · arXiv v2（2024-10-29）",
+        "venueName": "SOSP 2024",
+        "venueTier": "peer_reviewed",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "让序列分片并行度随阶段变化，复用 Prefill 的 KV 流转并分布式归并 Decode 结果。",
+        "problem": {
+          "scenario": "长请求 Prefill 计算重，Decode 所需并行度随批量和 KV 容量变化。",
+          "existingGap": "静态并行组不能同时匹配两阶段；直接迁移全部 KV 又引入通信。",
+          "impact": "容量足够仍可能被通信与分片不均限制。"
+        },
+        "method": {
+          "keyIdea": "将序列切分与注意力 KV 流转结合，在不同阶段调整参与计算的实例数。",
+          "designPoints": [
+            {
+              "title": "复用流转与分布式 Decode",
+              "challengeAddressed": "改变并行度时的 KV 迁移成本。",
+              "mechanism": "Prefill 流转时保留目标分片；Decode 发送 Q、计算各自 KV 上的注意力并归并，多 master 分担非注意力计算。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "作者报告在其 SLO 口径下优于静态方案；跨节点实验保持 TP=2，将 ESP 从4扩至8。整系统收益同时含管理策略，不能归因给单一通信优化。",
+          "experimentalConditions": "§7：LWM-1M-Text（Llama-2-7B 架构），每节点8×A800 80GB，400 GB/s NVLink、4×200 Gbps IB；泊松到达，ShareGPT / L-Eval / LV-Eval / Mixed。单节点及双节点16卡。",
+          "limitations": "所称零额外迁移不等于零通信；Decode 缩容仍需比较迁移代价。旧版基线、动态请求和特定模型限制了外推。",
+          "engineeringApplicability": "本专题取分片与通信机制；跨实例路由、KV 驻留和实例池归控制面专题。未验证 Ascend。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "loongserve-v2",
+            "section": "2026-12-02 核查；v2（2024-10-29）§2.3–2.4、§4、§6、§7.1–7.4",
+            "quoteExcerpt": "核读摘记（意译）：Prefill 的 KV 环流可承担后续分片放置；这并未消除注意力所需的数据交换。",
+            "metrics": [
+              "来源整系统实验，不声称独立机制收益或本地复现。"
+            ],
+            "sourceUrl": "https://arxiv.org/html/2404.09526v2#S4"
+          }
+        ]
+      }
+    ],
+    "prs": [
+      {
+        "id": "pr-vllm-66027",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#66027",
+        "repository": "vllm-project/vllm",
+        "number": 66027,
+        "title": "[Attention][DCP] Sparse MLA DCP: CuTe DSL A2A reduce and DCP ShardQ (Kimi K3.1 6/6)",
+        "displayTitle": "DCP ShardQ：用聚合上下文换取 Prefill 查询分片",
+        "url": "https://github.com/vllm-project/vllm/pull/66027",
+        "state": "merged",
+        "mergedAt": "2026-11-23T09:05:50Z",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "cuda_specific_needs_port",
+        "ascendEvidence": "补丁依赖 CUDA SM100、CuTe DSL、FlashInfer sparse MLA 和对称内存；核读记录未提供 Ascend 移植或测试。B300 的结果不能外推至 NPU。",
+        "hardwareDependency": "已报告端到端实验为同一组 8×NVIDIA B300、TP8/DCP8、FlashInfer sparse MLA、FP8 KV、A2A 后端、interleave=1。DCP ShardQ 还要求 PCP=1、无微批、非 FULL mixed graph，且上下文可装入工作区；共享对称内存能力需另行核对。",
+        "summaryLine": "在特定 SM100 稀疏 MLA 路径，将 Prefill 的 KV 分片聚合到工作区，再按查询 token 分工；Decode 保持 DCP。",
+        "problem": "DCP 将 KV 分给多个 rank，但若 Prefill 的每个查询都在各 rank 上计算局部注意力，就仍要进行 query gather、top-k 合并和 LSE 归并。长 Prefill 中，这些交换可能抵消计算分摊的收益；切换切分维度又必须保证完整上下文、因果位置与输出还原一致。",
+        "optimization": "每层把本步 Prefill 请求的 MLA / indexer KV 分片推送到各 rank 的对称内存工作区；各 rank 对自己的查询切片使用全部 heads 和完整上下文，省去该部分的 query gather、跨 rank top-k 合并及 LSE combine，随后恢复输出。Decode token 保持原 DCP 路径。工作区按 max_model_len 加每请求一页预留，放不下时整步回退 DCP。另以两次 CuTe DSL kernel launch 替换适用 A2A reduce 的四次 launch，不能把两项收益混为一个算子结论。",
+        "effectsAndLimits": {
+          "resultSummary": "来源端到端报告：同一 8×B300、Kimi K3.1 Pro 权重 d9e99b0792a5，3 条约 108k prompt 各测 3 次，总体中位 TTFT 从 main 418af60730 的 6.805 s 降为 ShardQ on 的 4.913 s（1.385×）。同一 PR 提交的 off 为 6.782 s，on 相对 off 降低 27.6%；各配置检索代码均 9/9。该结果不等于任意并发或跨节点收益。",
+          "experimentalConditions": "核查 2026-12-02；head a0e2cf4be3ad500d62cf32bff0c112f8e8614bff，merge b26e0840134ea4b4c87c34bd5a0e0aa61397c638。一条流式请求串行发送，先一次预热，temperature=0、输出上限 128；TTFT 从提交到首条 streamed choice。作者另报 2×B300 单测；已核读 context planner、资格门控、缓存重建、容量回退与分布式层测试补丁及 PR 验证记录，本专题未运行 GPU 实验。",
+          "limitations": "缓存聚合增加工作区和每层 KV 交换，并非无通信的 CP。早期吞吐 / GSM8K 对比使用不同节点、每点一次，不与上述同节点九次 TTFT 混用。合入后的自动审查在同一 head 提出：无共享 NVLink fabric 的跨节点组门控可能不足、DeepSeek V3.2 fused forward 路径兼容及 SM100 CI 覆盖风险；这些是待验证审查意见，本专题未复现或确认修复。不能由合入状态推断所有后端 / 拓扑安全。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "dcp-shardq-plan",
+            "section": "head a0e2cf4 · context.py：workspace_pages / build_dcp_shardq_context / DcpShardQContext.gather（补丁重点核读，2026-12-02）",
+            "quoteExcerpt": "补丁摘要（意译）：Prefill 请求的完整上下文超过工作区容量时，整步保留原 DCP 路径。",
+            "metrics": [
+              "工作区不足回退原 DCP；层间及写后 barrier 保护工作区读写"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm/blob/a0e2cf4be3ad500d62cf32bff0c112f8e8614bff/vllm/v1/attention/ops/dcp_shardq/context.py"
+          },
+          {
+            "refId": "dcp-shardq-test",
+            "section": "tests/v1/attention/test_dcp_shardq.py：缓存字节重建、容量界限、_layer_worker；PR Test Plan / Results",
+            "quoteExcerpt": "验证记录摘要：同节点长输入测试报告 ShardQ 降低 TTFT；Decode token 仍沿用原 DCP 路径。",
+            "metrics": [
+              "同节点九请求 TTFT：6.805 → 4.913 s；不是本地复验",
+              "层测试比较 top-k recall 与相对误差，不声称所有浮点输出逐位一致"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66027"
+          },
+          {
+            "refId": "dcp-shardq-topology",
+            "section": "合入后自动审查 2026-11-23 · symmetric-memory topology 门控",
+            "quoteExcerpt": "补丁摘要（意译）：合入后的审查指出，对称内存模块可导入不足以保证实际通信组支持该拓扑。",
+            "metrics": [
+              "审查意见；未本地复现，不能当作已解决限制"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66027#discussion_r4663801978"
+          }
+        ]
+      },
+      {
+        "id": "pr-ascend-22983",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#22983",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 22983,
+        "title": "[Performance][PCP] Reduce short-prefill replication and MegaMoE buffer reservations",
+        "displayTitle": "PCP 尾块重分配：减少短 Prefill 复制与缓冲预留",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/22983",
+        "state": "merged",
+        "mergedAt": "2026-11-27T07:42:16Z",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "Ascend MRV2 的 PCP manager 与 profile budget 补丁；来源包含 A3 四卡正确性及 A5 多机服务实测。不同平台 / 配置的测试结果分别记录。",
+        "hardwareDependency": "PCP+DCP 的 Ascend MRV2 路径；显存预留与 CANN 9.3 A5 MegaMoE planner 相关。端到端 A/B 采用 4 台 A5 主机、32 NPUs 的 Prefill-only 实例，不能套用为所有 Ascend 型号的固定加速比。",
+        "summaryLine": "保持各 rank 的完整头块，仅平衡尾块，减少不必要的整请求复制；CPU 布局、预留估计和后续服务实测各有证据边界。",
+        "problem": "PCP8 将 225 个 Prefill token 划为 16 个固定宽度 15 的块时，最后一块为空。旧 PCP+DCP 路径因此让每个 rank 处理整个请求；短请求批量出现时，不仅重复计算，还抬高启动 profile 和 Prefill MC2 / MegaMoE 缓冲预算。直接均分所有块又可能破坏 sparse Indexer 在各 rank 上一致的 planning charge。",
+        "optimization": "每个 rank 保留满宽头块；仅在固定切分会留下空尾、且每个 rank 都能获得至少一个尾 token 时，均匀分配剩余尾 token。PCP8 的 225-token 请求变为每 rank 28/29 token，两个块的最大长度仍为 15，因此 planning charge 同为 30。\n这里 P 表示 PCP 并行度，即 PCP 组内的 rank 数；DCP 并行度不代入 P。在本 PR 的 Ascend MRV2、PCP>1 且 DCP>1 的双块切分路径下，新旧两式比较的都是因尾块不足而仍需整请求复制的最大 Prefill 长度，按单个请求本轮调度、切分前的 token 数计，不是每 rank 行数或已有 KV 长度。旧规则为 (2P−1)²，新规则为 3P−1；PCP8 对应 225 → 23 token，所以前面的 225-token 请求在新规则下可以分片。这是最大复制长度，不表示所有更短长度都复制：长度 2P（PCP8 时为 16 token）可正常分块。\n预算仍同时考虑投机验证长度、rounding 和图捕获下限，复用已有 dispatch、KV 去重写入与 hidden-state restore 接口。",
+        "effectsAndLimits": {
+          "resultSummary": "CPU 布局报告：PCP8/DCP8 单个 225-token 请求最重 rank 从 225 行变 29 行；64 个请求从 14,400 变 1,856 行。独立 planner 估计：24,576 token 全局预算下每 rank MegaMoE 容量 15,800 → 4,488 行，通信和 workspace 预留合计约少 7.68 GiB。后续 A5 受控服务 A/B 报告三次均值 TTFT 22.8890 → 8.6523 s、稳定积压区间吞吐 0.8394 → 2.2861 req/s；这三类结果含义不同。",
+          "experimentalConditions": "核查 2026-12-02；head eccac8454d244e870029ee348674ca4491769aff，merge 3b66dc3d3fd338ba6cf2254a3feeb59238486e48。2026-11-26 A/B：Kimi K3.1 Pro W4A8 MXFP，4×A5 主机/32 NPUs，eager，DP1/TP1/PP4/PCP8/DCP8，MegaMoE mode 2、3 个 DSpark draft token、64 seq、全局预算 24,576、各 Prefill stage 固定 246 KV blocks；同栈 #22181/#22333/#22656，仅切换 #22983 runtime，3 次冷启动，同样预热与 120 个请求、并发 20，目标输入 131,072、输出 1。已核读全部六个文件补丁和测试记录；未在本地复验。",
+          "limitations": "planner 估计不是设备实测 HBM；采样 HBM 仅 PP0 rank0 的 20 秒窗口。PP3 allocator retries 从约 192–194 降至 0 与预留减少一致，但导致重试的具体分配点未确认。较低 16,384 预算的独立 1P1D 固定 KV 实验收益可比，增大 KV 池又重现重试；大预算 Prefill-only 收益不能泛化。A3 golden 通过与 A5 before/after token 一致也不是同一种正确性证据；随机 GPQA 对比有配置差异，不能隔离本 PR 精度效应。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "pcp-tail-layout",
+            "section": "head eccac845 · AscendPCPManager.replicated_requests / _iter_rank_chunks；get_max_replicated_pcp_prefill；六文件补丁核读",
+            "quoteExcerpt": "补丁摘要（意译）：保留各 rank 的满宽头块，仅重新分配尾块，使 Indexer 的计划负载保持一致。P 为 PCP 组内 rank 数；下列长度按单个请求本轮调度、切分前的 Prefill token 数计。",
+            "metrics": [
+              "适用本 PR 的 Ascend MRV2 双块切分路径：PCP 并行度 P>1，且 DCP 并行度>1；P 不取 DCP 并行度",
+              "新规则最大仍复制 Prefill 长度=3P−1；PCP8 时为 23 token。该值不是每 rank 行数或已有 KV 长度",
+              "PCP8 的 225-token 请求可分为每 rank 28/29 token；Indexer charge=2×15=30",
+              "3P−1 是最大复制长度，不是所有更短长度都复制；长度 2P（PCP8 时为 16 token）可正常分块"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/eccac8454d244e870029ee348674ca4491769aff/vllm_ascend/worker/v2/pcp_manager.py"
+          },
+          {
+            "refId": "pcp-tail-old-bound",
+            "section": "base 8120485e · utils.py：get_pcp_profile_num_tokens；与 head eccac845 的 get_max_replicated_pcp_prefill 对照",
+            "quoteExcerpt": "源码摘要：旧预算按固定双块切分的空尾条件使用 (2P−1)²，其中 P=pcp_size；该 Prefill 复制预算只在 PCP>1 且 DCP>1 的分支计入。新 helper 使用 3P−1。",
+            "metrics": [
+              "两式均按单个请求本轮调度、切分前的 Prefill token 数比较；PCP8 时最大仍复制长度从 (2×8−1)²=225 收紧为 3×8−1=23 token"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/8120485ea5db8a7ef3ba3f0387c84e011133f5a5/vllm_ascend/utils.py#L104-L107"
+          },
+          {
+            "refId": "pcp-tail-evidence",
+            "section": "PR How was this patch tested：CPU layout / planner / 2026-11-26 A5 serving A/B 分节",
+            "quoteExcerpt": "验证记录摘要：CPU 布局行数、planner 预留估计及后续 A5 服务 A/B 分属不同证据层级。",
+            "metrics": [
+              "CPU 行数、planner 预留估计与 NPU 服务吞吐分开",
+              "受控 A/B 三次均值；steady-state 用 10%–90% 完成范围内最长持续积压区间"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22983"
+          },
+          {
+            "refId": "pcp-tail-correctness",
+            "section": "2026-11-26 A3 九 token 测试记录；test_accuracy_v2.py；A5 对照说明",
+            "quoteExcerpt": "验证记录摘要：A5 对照证明此次修改前后输出一致，但不等于通过 A3 的固定预期输出检查。",
+            "metrics": [
+              "A3 两个 vLLM 版本：各 9 项通过，原 golden 未改",
+              "A5 15 个输出 token 前后一致，但未通过 A3 golden，不能合并表述"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22983#issuecomment-7192933891"
+          }
+        ]
+      },
+      {
+        "id": "pr-ascend-23597",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#23597",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 23597,
+        "title": "[BugFix][Attention] Skip attention dispatch on empty PCP ranks",
+        "displayTitle": "空 PCP 查询分片：保留 KV 更新，跳过注意力分派",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/23597",
+        "state": "merged",
+        "mergedAt": "2026-11-30T15:08:01Z",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "Ascend attention_v1.py 的正确性修复，来源报告四张 Ascend A3 上 Qwen3-8B、TP2/PCP2 的 eager 与 FULL_DECODE_ONLY 验证。",
+        "hardwareDependency": "针对 PCP sharded layout 中 num_actual_tokens=0 而 query tensor 含 padding 的分派边界；NPU PA/FIA 路径。不是通信性能或通用 GPU 优化。",
+        "summaryLine": "没有本地查询并不等于可以跳过整个 rank：先完成 KV gather / cache update，再在共同分派入口返回零输出。",
+        "problem": "一 token decode 配置 PCP=2 时可能有 rank 没有本地查询，但 query tensor 仍含一行 padding。只看张量形状会把空查询送入注意力算子；来源报告 eager 且 VLLM_BATCH_INVARIANT=1 时请求失败。提前跳过整个 forward 又会漏掉该 rank 必须参与的 KV 更新。",
+        "optimization": "在 PCP KV gather 与 cache update 之后进入 forward_impl，若 attn_metadata.num_actual_tokens==0，则将 output 清零并返回；判断位于选择 PA/FIA 的共同入口，覆盖两条分派路径。新增回归测试用一行 padded query 与零实际 token，断言 cache update 已执行、eager FIA 未调用、输出为零。",
+        "effectsAndLimits": {
+          "resultSummary": "来源报告修复后 eager 与 FULL_DECODE_ONLY 均完成 batch size 1–4 和一 token prompt；baseline 可完成 graph 用例的 160 个输出位置，与候选两种模式的 token、文本及 logprob 完全一致。候选两模式含短 prompt 的 176 个位置也完全一致。该 PR 是正确性修复，没有独立性能结论。",
+          "experimentalConditions": "核查 2026-12-02；head b2c00a8284640713e585068fe975a43a97b26704，merge 34874a4c874008c66990a4b9fe4fc3fc891d881e。作者设备验证比较 baseline 60c122636 与 candidate 46db530de，在同四张 A3、Qwen3-8B、TP2/PCP2、VLLM_BATCH_INVARIANT=1、greedy、每请求 16 输出 token 下进行；验证提交与最终 head 分开登记。已核读两文件完整补丁、PR 测试说明、最终 CI gate 通过记录；本地未复验 NPU。",
+          "limitations": "单测显式将 using_paged_attention mock 为 false，直接断言的是 FIA 未调用；PA 覆盖由共同入口位置支持，不能声称此单测独立覆盖 PA。设备结果限于所述模型与参数，不能证明所有模型、图模式和 CP 组合。未报告吞吐 / 延迟 A/B，不把少一次算子分派推导为量化加速。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "pcp-empty-dispatch",
+            "section": "head b2c00a8 · attention_v1.py / forward_impl；完整补丁核读，2026-12-02",
+            "quoteExcerpt": "补丁摘要（意译）：有效查询数为零时在 PA/FIA 共同入口清零输出并返回。",
+            "metrics": [
+              "先完成 KV 更新，再跳过 PA/FIA 分派并清零输出"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/b2c00a8284640713e585068fe975a43a97b26704/vllm_ascend/attention/attention_v1.py#L1342"
+          },
+          {
+            "refId": "pcp-empty-regression",
+            "section": "tests/ut/attention/test_attention_v1.py：test_forward_empty_pcp_rank_updates_cache_without_calling_eager_fia；PR 验证记录",
+            "quoteExcerpt": "验证记录摘要：空查询 rank 仍更新 KV；单测断言不调用 eager FIA，设备测试比较输出正确性。",
+            "metrics": [
+              "4×A3；TP2/PCP2；160 / 176 个输出位置的对应比较",
+              "无独立性能实验"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23597"
+          },
+          {
+            "refId": "pcp-empty-ci",
+            "section": "2026-11-30 最终 head b2c00a8 的 CI gate 状态记录",
+            "quoteExcerpt": "验证记录摘要：最终 head 的 CI gate 在重跑后通过，不提供独立性能结论。",
+            "metrics": [
+              "来源 CI 状态；非本专题本地硬件验证"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23597#issuecomment-7277498813"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p5",
+    "index": 5,
+    "slug": "expert-hotspots",
+    "title": "专家并行中，怎样识别真实热点并评估设备间的等待？",
+    "shortTitle": "专家热点",
+    "priorityBadge": "有效负载",
+    "gap": {
+      "background": "EP 把专家分到不同设备，token 路由后需要分派到专家并将结果按原顺序返回。即使每卡专家数相同，实际 token 数也可能偏斜；慢设备使其他设备等待。但路由批次可能带有图执行填充，接收缓冲大小不能直接代表有效计算负载。需先区分有效 token、填充 token、通信和专家计算，再判断瓶颈。",
+      "existingLimitations": "SGLang #47574 的 Ascend 动态 EPLB 路径只统计有效 token，避免图执行填充掩盖负载偏斜；同时维护权重迁移时的通信参与、原权重地址和临时内存回收顺序。两 rank 微测展示接收计数相同仍可能对应不同有效负载。该修复建立统计和迁移的正确性条件；组合版本的吞吐变化不能单独归因于本补丁，更不构成消除所有专家等待的证明。",
+      "researchOpportunity": "基于现有实现，可在相同模型、路由分布、EP 规模和互连下分别记录有效 token 数、专家计算、分派/返回通信及等待，再检查平衡收益能否覆盖权重迁移和同步成本。特别保留空有效负载、填充和跨 rank 一致性的回归条件。具体专家布局优化与完整 EPLB 算法由 MoE 专题展开，本题聚焦它们如何影响多设备协同的扩展效率。",
+      "keyTakeaway": "先测真实工作量，再解释等待；均衡计数、迁移正确性与端到端性能是三种不同证据。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "pr-sglang-47574",
+        "kind": "pr",
+        "prId": "github:sgl-project/sglang#47574",
+        "repository": "sgl-project/sglang",
+        "number": 47574,
+        "title": "[Feat] [NPU] eplb: Enable dynamic expert load balancing on Ascend",
+        "displayTitle": "SGLang：先识别真实专家热点，再迁移权重",
+        "url": "https://github.com/sgl-project/sglang/pull/47574",
+        "state": "merged",
+        "mergedAt": "2026-11-02T08:15:53Z",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "这是 SGLang 的 Ascend EPLB 实现，来源公开了 910C 上的两 rank 路由计数、16 rank HCCL 迁移和全模型正确性记录；不表示 vLLM 或 vLLM-Ascend 已实现同一路径。",
+        "hardwareDependency": "补丁要求 TP=EP=WORLD；NPU DeepEP 的有效 TopK 统计、ND/NZ 权重格式转换、HCCL 迁移与 NPU completion event。记录中的全模型设备为 Ascend 910C，不能直接外推其他 NPU 代际或 GPU。",
+        "summaryLine": "图填充可能掩盖专家热点；SGLang 先统计有效路由，再通过保持权重地址的迁移接入已有 EPLB。",
+        "problem": "EP 中有效 token 路由集中到少数专家时，承载热点的 rank 可能拖慢后续归并；但 dispatch 接收计数未必等于有效负载。此 NPU 路径保留 graph-padding 行的 expert IDs，即使其路由权重为零，接收计数仍包含它们；planner 因而可能把实际偏斜误判为均衡。迁移专家时，还必须保证发送者参与通信、图捕获引用的权重地址不变，并控制临时存储。",
+        "optimization": "在 NPU DeepEP 的 normal、low_latency、auto 模式选择既有 TopK gatherer，用独立 recorder view 中被置为 −1 的 padding IDs 排除无效路由；原通信模式和共享 planner 不变。权重迁移先验证 TP=EP=WORLD，再将 NZ 或非连续权重暂存为连续 ND，复用单层重排/P2P 算法，按原格式写回原地址。本地布局未变但要发送专家的 rank 仍参与；复用接收缓冲，并以完成事件限制排队暂存，避免迁移积压内存。热点诊断和迁移正确性是本卡重点，不展开完整 EPLB 策略。",
+        "effectsAndLimits": {
+          "resultSummary": "来源受控两 rank 微测：各分配 8 行、各 4 行有效且刻意偏斜时，接收路由计数是 64/64，有效路由却是 64/0；新统计识别出被 padding 掩盖的热点。16 rank、5 层 ND/NZ/strided 权重迁移记录均通过精确值及原存储地址检查。GSM8K 单次 OFF/ON 正确性比较均为 1,285/1,319，最终答案逐题一致，ON 各 rank 完成 3 次重平衡；这些证据不等于设备等待时间已被量化降低。",
+          "experimentalConditions": "2026-12-02 核查；head 9f4ee2cc165b2072890fac5c90afa2a4550fefce，merge d74749b0b63ed3373a0a34205ec635437d05ffc5。计数微测在 950433a6，910C 两 rank、top-k=8、64 experts，统计直方图捕获/重放 NPU graph，真实 DeepEP low_latency dispatch/combine 以 eager 执行，未加载模型。全模型正确性在 2baffe85：DeepSeek-V4-Flash-0731 W8A8，单节点 TP16/EP16/attention-DP16，16 冗余专家，DSpark gamma5/verify6，并发16、temperature0、seed0、输出上限4096；ON 间隔/统计窗1000。已核读完整四文件补丁与公开逐 rank/逐题记录，本专题未运行 NPU 实验。",
+          "limitations": "有效路由数不等于实际 GEMM 耗时或网络等待；padding 本身仍可能占用通信/执行资源。权重重排也需要 P2P 等待、格式转换和暂存，必须测净收益。PR 中 +4.72% 输出吞吐来自另一组合提交 f6ad2f4f，额外包含 TP 通信组复用和 draft 统计隔离，而且仅一组 OFF/ON、部分 P99 指标变差；不能归因于本 PR。公开微测与 GSM8K 验证提交早于最终 head；未核验全部最终 CI 工件，不用合入状态替代验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "sglang-valid-routes",
+            "section": "head 9f4ee2cc · expert_distribution.py：init_new gatherer 工厂；完整补丁核读，2026-12-02",
+            "quoteExcerpt": "补丁摘要（意译）：NPU DeepEP 使用已屏蔽填充 ID 的 TopK 统计视图，通信模式不随统计来源改变。",
+            "metrics": [
+              "有效专家路由统计；不是按接收包数判断真实负载"
+            ],
+            "sourceUrl": "https://github.com/sgl-project/sglang/blob/9f4ee2cc165b2072890fac5c90afa2a4550fefce/python/sglang/srt/eplb/expert_distribution.py"
+          },
+          {
+            "refId": "sglang-migration",
+            "section": "hardware_backend/npu/eplb.py：update_expert_weights_with_staging / _select_expert_weight_updates / _ExpertWeightStaging",
+            "quoteExcerpt": "补丁摘要（意译）：保留发送者通信参与及权重原地址，以完成事件控制尚未完成的暂存分配。",
+            "metrics": [
+              "TP=EP=WORLD",
+              "新补丁复用共享单层迁移算法，未新增负载规划算法"
+            ],
+            "sourceUrl": "https://github.com/sgl-project/sglang/blob/9f4ee2cc165b2072890fac5c90afa2a4550fefce/python/sglang/srt/hardware_backend/npu/eplb.py"
+          },
+          {
+            "refId": "sglang-count-test",
+            "section": "2026-10-31 原始结构化记录 · head 950433a6 · runs.skew.summary",
+            "quoteExcerpt": "验证记录摘要：受控偏斜下接收计数看似均衡，有效路由计数显示热点；两 rank 的 combine 输出检查通过。",
+            "metrics": [
+              "每 rank 分配8行、有效4行；接收64/64 vs 有效64/0",
+              "统计图重放；DeepEP dispatch/combine eager；不是全模型吞吐实验"
+            ],
+            "sourceUrl": "https://github.com/AkiYangDev/sglang/blob/b091064f791ab77afd47b9ffb2e8f49b58dd4c67/eplb-micro-20261031/deepep_counts.json"
+          },
+          {
+            "refId": "sglang-accuracy",
+            "section": "2026-10-31 public_results.json · tested_commit 2baffe85；settings / results / paired_summary / migration",
+            "quoteExcerpt": "验证记录摘要：指定模型与配置下 OFF/ON 的最终答案逐题一致，ON 完成了实际专家迁移。",
+            "metrics": [
+              "GSM8K：各1285/1319；1319个最终答案相同",
+              "各rank三次重平衡；这是来源正确性记录，不是本地复现"
+            ],
+            "sourceUrl": "https://github.com/AkiYangDev/sglang/blob/91e56e8ada29d7af82ae55c949726f6ffe5492ed/eplb-gsm8k-20261031/public_results.json"
+          }
+        ]
+      }
+    ]
+  }
+]

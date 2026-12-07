@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--port", type=int, default=18780)
     parser.add_argument("--resume-isolated", action="store_true")
     parser.add_argument("--original-query", action="store_true")
+    parser.add_argument("--budget-origin")
     args = parser.parse_args()
     if not args.state_dir.is_absolute() or not 1024 <= args.port <= 65535:
         parser.error("new explicit isolated state directory and loopback port required")

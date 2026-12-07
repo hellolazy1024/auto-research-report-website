@@ -51,6 +51,7 @@ STAGES = {
 }
 FAILURES = {
     "generation_failed": "报告生成失败，请稍后重试。",
+    "site_budget_exhausted": "全站试用额度暂不可用，请稍后重试或联系管理员",
     "configuration_changed": "服务配置已变更，请重新提交生成。",
     "interrupted": "服务重启中断了生成，请在本研究中重试。",
     "member_inactive": "成员资格已停用，本次生成已停止。",
@@ -774,6 +775,14 @@ class ResearchStore(WorkspaceStoreMixin, CatalogStoreMixin, DeliveryStoreMixin):
                 return self._job_payload(existing), True
             if not ready:
                 raise ResearchError("not_ready", "生成服务暂未就绪，请稍后重试。", 503)
+            wallet = getattr(self, "site_budget", None)
+            if wallet is not None:
+                from ..site_budget import MESSAGE, SiteBudgetError
+
+                try:
+                    wallet.ensure_available(conn)
+                except SiteBudgetError as exc:
+                    raise ResearchError(exc.code, MESSAGE, 429) from None
             now = self.clock()
             day = _day(now)
             used = conn.execute(

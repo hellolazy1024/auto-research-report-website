@@ -269,7 +269,7 @@ describe("analysis summaries and deep-linked modal content", () => {
     const html = render("?view=analysis&problem=p1&card=" + card.id);
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
-    for (const text of ["1. 研究问题", "场景", "已有 Gap", "影响", "2. 优化方法", "Key Idea", "Design 1", "解决挑战：", "3. 效果与边界", "性能结果", "实验条件", "适用限制", "vLLM / Ascend 适用性", "证据出处", "问题 01 · 第 1 / 8 张",
+    for (const text of ["1. 研究问题", "场景", "已有 Gap", "影响", "2. 优化方法", "Key Idea", "Design 1", "解决挑战：", "3. 效果与边界", "性能结果", "实验条件", "适用限制", "工程适用性", "证据出处", "问题 01 · 第 1 / 8 张",
       card.method.keyIdea, ...Object.values(card.problem), ...Object.values(card.effectsAndLimits), card.evidenceRefs[0].quoteExcerpt,
       ...card.method.designPoints.flatMap(point => Object.values(point))]) expect(html).toContain(escaped(text));
     expect(html).toContain('href="' + card.evidenceRefs[0].sourceUrl + '"');

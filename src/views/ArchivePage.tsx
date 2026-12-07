@@ -1,3 +1,4 @@
+import "./report-controls.css";
 import { useMemo } from "react";
 import {
   ArrowRight,

@@ -4,12 +4,13 @@ import { errorMessage, type WorkbenchApi, type OwnerReport } from "./workbench-a
 import { Notice, listDateText } from "./workbench-ui";
 import { qualityLabels } from "./workbench-quality";
 import WorkbenchReportPanel from "./WorkbenchReportPanel";
+import { contentFailure, type ContentFailure } from "./WorkbenchContentState";
 export default function WorkbenchReportOverview({ api, available, conversationId, jobId, revision, deletedReports, onOpen, onClose, onSource, onArchives }: {
   api: WorkbenchApi; available: boolean; conversationId?: string; jobId?: string; revision: number; deletedReports: ReadonlySet<string>;
   onOpen: (conversation: string, job: string) => void; onClose: () => void; onSource: (conversation: string, job?: string) => void; onArchives: () => void;
 }) {
   const [rows, setRows] = useState<OwnerReport[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState(""), [tick, setTick] = useState(0);
-  const [cursor, setCursor] = useState<string>(), [selected, setSelected] = useState<OwnerReport>(), [readError, setReadError] = useState("");
+  const [cursor, setCursor] = useState<string>(), [selected, setSelected] = useState<OwnerReport>(), [readError, setReadError] = useState<ContentFailure>();
   const loadedCount = useRef(20);
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError("");
@@ -32,11 +33,11 @@ export default function WorkbenchReportOverview({ api, available, conversationId
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", schedule); };
   }, [loading, tick]);
   useEffect(() => {
-    setSelected(old => old?.id === jobId ? old : undefined); setReadError(""); if (!jobId) return;
+    setSelected(old => old?.id === jobId ? old : undefined); setReadError(undefined); if (!jobId) return;
     const controller = new AbortController();
     api.ownerReport(jobId, controller.signal).then(job => { if (!controller.signal.aborted) {
-      if (conversationId && job.conversationId !== conversationId) { setSelected(undefined); setReadError("报告与来源对话不匹配。"); } else setSelected(job);
-    } }).catch(failure => { if (!controller.signal.aborted) { setSelected(undefined); setReadError(errorMessage(failure)); } });
+      if (conversationId && job.conversationId !== conversationId) { setSelected(undefined); setReadError(contentFailure({ status: 404 })); } else setSelected(job);
+    } }).catch(failure => { if (!controller.signal.aborted) { setSelected(undefined); setReadError(contentFailure(failure)); } });
     return () => controller.abort();
   }, [api, conversationId, jobId, revision, tick]);
   const moreController = useRef<AbortController | undefined>(undefined), alive = useRef(true);

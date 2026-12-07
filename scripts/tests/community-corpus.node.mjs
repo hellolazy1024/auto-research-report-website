@@ -450,6 +450,16 @@ test("real current site corpus retains the known PR sources and prerequisite wit
       && row.href.includes("/topics/inference-diagnosis?view=analysis")
       && row.href.includes("card=pr-" + number)));
   }
+  for (const identity of ["github:vllm-project/vllm#66027", "github:vllm-project/vllm-ascend#22983", "github:vllm-project/vllm-ascend#23597", "github:sgl-project/sglang#47574"]) {
+    const observations = works.get(identity)?.observations.filter(row => row.topicId === "distributed-parallel-optimization");
+    assert.equal(observations?.length, 1, "one assembled topic observation for " + identity);
+    assert.match(observations[0].href, /^\/topics\/distributed-parallel-optimization\?view=analysis&problem=.+&card=.+/);
+    assert.equal(observations[0].sourceFile, "src/pages/distributed-parallel-data/problems.json");
+  }
+  assert.ok(built.diagnostics.runtimeImportGraph.staticJson.includes("src/pages/distributed-parallel-data/problems.json"));
+  for (const name of ["questions", "papers", "prs"]) {
+    assert.ok(!built.manifest.inputs.some(input => input.path === `src/pages/distributed-parallel-data/${name}.json`));
+  }
   const dependency = works.get("github:vllm-project/vllm#65102");
   const source = dependency.observations.find(row => row.day === "2026-11-02" && row.entryNumber === "V17" && row.role === "daily_reference");
   assert.equal(source.mainWorkId, "github:vllm-project/vllm#65103");

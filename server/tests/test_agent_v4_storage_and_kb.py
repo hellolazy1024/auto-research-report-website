@@ -1,5 +1,7 @@
 """Phase 2A real-schema, concurrency, isolation, retention and recovery regressions."""
 
+import errno
+import gc
 import gzip
 import hashlib
 import hmac
@@ -16,6 +18,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -2941,8 +2944,8 @@ def test_first_create_closes_descriptor_before_second_pool_opens_and_locks(tmp_p
             second_opened.set()
         return connect(*args, **kwargs)
 
-    def lock_second_descriptor(directory, identity, previous_fds=None):
-        fd = check_inode(directory, identity, previous_fds)
+    def lock_second_descriptor(directory, identity, previous_fds=None, **kwargs):
+        fd = check_inode(directory, identity, previous_fds, **kwargs)
         if getattr(worker, "second", False) and previous_fds is not None:
             _posix_record_lock(fd)
             ordering.append("second_locked")
@@ -2980,7 +2983,11 @@ def test_first_create_closes_descriptor_before_second_pool_opens_and_locks(tmp_p
 
 
 @pytest.mark.parametrize("operation", ["verify", "migrate", "upgrade", "store"])
-def test_control_operations_preserve_real_posix_record_locks(tmp_path, operation):
+@pytest.mark.parametrize("proc_fd", [True, False], ids=["proc", "no-proc"])
+def test_control_operations_preserve_real_posix_record_locks(
+    tmp_path, operation, proc_fd, monkeypatch
+):
+    monkeypatch.setattr(control_module, "_proc_fd_available", lambda: proc_fd)
     path = tmp_path / "workbench.sqlite3"
     baseline(path)
     if operation != "upgrade":
@@ -3007,7 +3014,11 @@ def test_control_operations_preserve_real_posix_record_locks(tmp_path, operation
 
 
 @pytest.mark.parametrize("suffix", ["", "-shm", "-wal"])
-def test_private_checkout_and_new_pool_preserve_real_posix_record_locks(kb, suffix):
+@pytest.mark.parametrize("proc_fd", [True, False], ids=["proc", "no-proc"])
+def test_private_checkout_and_new_pool_preserve_real_posix_record_locks(
+    kb, suffix, proc_fd, monkeypatch
+):
+    monkeypatch.setattr(kb_module, "_proc_fd_available", lambda: proc_fd)
     path = kb.data_dir / "private-agents" / OWNER / ("agent_kb.sqlite3" + suffix)
     other = UserKBStore(kb.data_dir)
     with kb.connection(OWNER) as anchor:
@@ -3466,3 +3477,467 @@ def test_validation_never_opens_existing_sqlite_files(control, kb, monkeypatch):
         assert calls == []
     finally:
         other.pool.close_all()
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [errno.ENOENT, errno.ENOTDIR, errno.EACCES, errno.EIO, errno.ELOOP, "file", "directory"],
+)
+def test_proc_fd_probe_only_accepts_missing_fixed_directory(monkeypatch, outcome):
+    calls = []
+
+    def probe(path):
+        calls.append(path)
+        if isinstance(outcome, int):
+            raise OSError(outcome, "injected proc probe failure")
+        return SimpleNamespace(st_mode=stat.S_IFDIR if outcome == "directory" else stat.S_IFREG)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", probe)
+        if outcome in (errno.ENOENT, errno.ENOTDIR):
+            assert control_module._proc_fd_available() is False
+        elif outcome == "directory":
+            assert control_module._proc_fd_available() is True
+        elif outcome == "file":
+            with pytest.raises(ControlSchemaError):
+                control_module._proc_fd_available()
+        else:
+            with pytest.raises(OSError) as rejected:
+                control_module._proc_fd_available()
+            assert rejected.value.errno == outcome
+    assert calls == ["/proc/self/fd"]
+
+
+@pytest.mark.parametrize("damage", [None, "pinned_type", "named_type", "device", "inode"])
+def test_verified_chain_rejects_wrong_type_or_identity(monkeypatch, damage):
+    pinned = SimpleNamespace(st_mode=stat.S_IFDIR, st_dev=1, st_ino=2)
+    named = SimpleNamespace(st_mode=stat.S_IFDIR, st_dev=1, st_ino=2)
+    if damage == "pinned_type":
+        pinned.st_mode = stat.S_IFREG
+    elif damage == "named_type":
+        named.st_mode = stat.S_IFLNK
+    elif damage == "device":
+        named.st_dev = 3
+    elif damage == "inode":
+        named.st_ino = 4
+    monkeypatch.setattr(os, "fstat", lambda fd: pinned)
+
+    def named_stat(path, *, follow_symlinks):
+        assert follow_symlinks is False
+        return named
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", named_stat)
+        if damage is None:
+            control_module._verify_directory_chain([(123, "verified")])
+        else:
+            with pytest.raises(ControlSchemaError, match="path changed"):
+                control_module._verify_directory_chain([(123, "verified")])
+
+
+@pytest.mark.parametrize("entries", [False, True])
+def test_no_proc_watch_registration_checks_identity_after_add(monkeypatch, entries):
+    watch = object.__new__(control_module._ControlPathWatch)
+    watch.fd, watch._watches, watch._entry_names, watch._entries = 123, set(), {}, set()
+    calls = []
+    pinned = SimpleNamespace(st_mode=stat.S_IFDIR, st_dev=1, st_ino=2)
+    named = SimpleNamespace(st_mode=stat.S_IFDIR, st_dev=1, st_ino=2)
+
+    def add(fd, name, mask):
+        calls.append((fd, name, mask))
+        named.st_ino = 3  # Replacement inside registration, after the fd was pinned.
+        return 7
+
+    watch._add = add
+    monkeypatch.setattr(os, "fstat", lambda fd: pinned)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", lambda *a, **kw: named)
+        with pytest.raises(ControlSchemaError, match="path changed"):
+            watch.add(456, entries=entries, verified_path="/verified")
+    assert calls[0][0:2] == (123, b"/verified")
+    assert calls[0][2] & 0x02000000
+    assert bool(calls[0][2] & 0x20000000) is entries
+
+
+@pytest.fixture
+def no_proc(monkeypatch):
+    """Disable proc access while counting real Linux descriptors outside the shim."""
+    if not hasattr(os, "O_PATH"):
+        pytest.skip("Linux path watches required")
+    control_module._control_path_watch.cache_clear()
+    gc.collect()
+    original_stat, original_listdir, original_readlink = os.stat, os.listdir, os.readlink
+    before = len(original_listdir("/proc/self/fd"))
+
+    def without_proc(function):
+        def call(path, *args, **kwargs):
+            if not isinstance(path, int) and os.fsdecode(path).startswith("/proc/self/fd"):
+                raise FileNotFoundError(errno.ENOENT, "simulated chroot without proc")
+            return function(path, *args, **kwargs)
+
+        return call
+
+    with monkeypatch.context() as patch:
+        patch.setattr(control_module, "_proc_fd_available", lambda: False)
+        patch.setattr(kb_module, "_proc_fd_available", lambda: False)
+        patch.setattr(os, "stat", without_proc(original_stat))
+        patch.setattr(os, "listdir", without_proc(original_listdir))
+        patch.setattr(os, "readlink", without_proc(original_readlink))
+        yield
+    gc.collect()
+    assert len(original_listdir("/proc/self/fd")) == before
+    assert None not in kb_module._REUSABLE_SQLITE_FDS
+
+
+def test_no_proc_control_read_write_migrate_and_reopen(tmp_path, no_proc):
+    path = tmp_path / "workbench.sqlite3"
+    baseline(path)
+    path.chmod(0o600)
+    assert migrate_control_plane_to_v4(path).upgraded
+    assert verify_control_plane_v4(path).workbench_schema_version == 4
+    with control_module._open_control(path) as db:
+        db.execute("INSERT INTO wb_runtime_meta VALUES('no_proc','yes')")
+    with control_module._open_control(path, readonly=True) as db:
+        assert db.execute("SELECT value FROM wb_runtime_meta WHERE key='no_proc'").fetchone() == (
+            "yes",
+        )
+    assert not migrate_control_plane_to_v4(path).upgraded
+
+
+def test_no_proc_kb_first_create_reuse_reopen_replay_and_eviction(tmp_path, no_proc):
+    from research_workbench.agent_storage.revocation_log import record_revocation
+
+    store = UserKBStore(tmp_path)
+    try:
+        session = store.create_session(OWNER)
+        memory = store.propose_memory(OWNER, session, "no proc memory")
+        store.confirm_memory(OWNER, memory)
+        entry = store.pool._entries[OWNER]
+        assert entry.sqlite_fd is None and entry.path_guard is not None
+        with store.connection(OWNER) as db:
+            assert db is entry.connection
+        record_revocation(tmp_path, kind="memory", owner_user_id=OWNER, target_id=memory)
+        with store.connection(OWNER) as db:
+            assert tuple(db.execute("SELECT body,state FROM agent_memories").fetchone()) == (
+                "",
+                "retracted",
+            )
+        assert store.pool.evict(OWNER)
+        assert not entry.path_guard.chain and not entry.path_guard.watch._finalize.alive
+        with store.connection(OWNER) as db:
+            assert db.execute("SELECT owner_user_id FROM agent_kb_meta").fetchone()[0] == OWNER
+    finally:
+        store.pool.close_all()
+    pool = UserKBConnectionPool(tmp_path, max_connections=1)
+    try:
+        for owner in (OWNER, OTHER, OWNER):
+            with pool.acquire(owner):
+                pass
+        assert pool.stats()["eviction_count"] == 2
+    finally:
+        pool.close_all()
+
+
+@pytest.mark.parametrize("close_error", [False, True])
+def test_entry_without_sqlite_fd_closes_guard_and_directory(monkeypatch, close_error):
+    calls = []
+
+    def close_connection():
+        calls.append("connection")
+        if close_error:
+            raise RuntimeError("injected close failure")
+
+    entry = kb_module._Entry(
+        SimpleNamespace(close=close_connection),
+        123,
+        (1, 2),
+        None,
+        path_guard=SimpleNamespace(close=lambda: calls.append("guard")),
+    )
+    monkeypatch.setattr(os, "fstat", lambda fd: pytest.fail(f"unexpected fstat({fd})"))
+    monkeypatch.setattr(os, "close", lambda fd: calls.append(fd))
+    if close_error:
+        with pytest.raises(RuntimeError, match="close failure"):
+            entry.close()
+    else:
+        entry.close()
+    assert calls == ["connection", "guard", 123]
+    assert None not in kb_module._REUSABLE_SQLITE_FDS
+
+
+def test_invalid_checkout_evicts_without_touching_failed_connection(monkeypatch):
+    pool = UserKBConnectionPool("unused")
+    closed = []
+    entry = kb_module._Entry(
+        SimpleNamespace(close=lambda: closed.append("connection")),
+        123,
+        (1, 2),
+        None,
+        path_guard=SimpleNamespace(close=lambda: closed.append("guard")),
+    )
+    pool._entries[OWNER] = entry
+    monkeypatch.setattr(pool, "_check_pending", lambda: None)
+
+    def invalid(*args):
+        raise OwnerMismatchError("injected invalid checkout")
+
+    monkeypatch.setattr(pool, "_validate", invalid)
+    monkeypatch.setattr(os, "close", lambda fd: closed.append(fd))
+    with pytest.raises(OwnerMismatchError):
+        with pool.acquire(OWNER):
+            pytest.fail("invalid checkout reached caller")
+    assert not pool._entries
+    assert closed == ["connection", "guard", 123]
+
+
+def test_pool_close_releases_all_entries_even_when_one_close_fails():
+    pool = UserKBConnectionPool("unused")
+    closed = []
+
+    def fail():
+        closed.append(OWNER)
+        raise RuntimeError("injected close failure")
+
+    pool._entries[OWNER] = SimpleNamespace(in_use=0, thread_id=None, close=fail)
+    pool._entries[OTHER] = SimpleNamespace(
+        in_use=0, thread_id=None, close=lambda: closed.append(OTHER)
+    )
+    with pytest.raises(RuntimeError, match="close failure"):
+        pool.close_all()
+    assert closed == [OWNER, OTHER] and not pool._entries
+
+
+@pytest.mark.parametrize("kind", ["control", "kb"])
+@pytest.mark.parametrize("level", ["ancestor", "leaf"])
+@pytest.mark.parametrize("timing", ["before_watch", "rename_restore"])
+def test_no_proc_directory_replacement_window(tmp_path, no_proc, monkeypatch, kind, level, timing):
+    ancestor = tmp_path / "ancestor"
+    ancestor.mkdir(mode=0o700)
+    data = ancestor / "data"
+    data.mkdir(mode=0o700)
+    pool = UserKBConnectionPool(data)
+    path = data / "workbench.sqlite3"
+    if kind == "control":
+        with closing(sqlite3.connect(path)):
+            pass
+        path.chmod(0o600)
+        leaf = data
+    else:
+        with pool.acquire(OWNER):
+            pass
+        pool.evict(OWNER)
+        leaf = data / "private-agents" / OWNER
+    target = ancestor if level == "ancestor" else leaf
+    identity = target.stat().st_dev, target.stat().st_ino
+    held = target.with_name(target.name + "-held")
+    original = control_module._ControlPathWatch.add
+    raced = []
+
+    def add(watch, directory, **kwargs):
+        info = os.fstat(directory)
+        if not raced and (info.st_dev, info.st_ino) == identity:
+            raced.append(True)
+            if timing == "before_watch":
+                target.rename(held)
+                target.mkdir(mode=0o700)
+                return original(watch, directory, **kwargs)
+            result = original(watch, directory, **kwargs)
+            target.rename(held)
+            held.rename(target)
+            return result
+        return original(watch, directory, **kwargs)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(control_module._ControlPathWatch, "add", add)
+            with pytest.raises((ValueError, OSError)):
+                with (
+                    control_module._open_control(path) if kind == "control" else pool.acquire(OWNER)
+                ):
+                    pytest.fail("directory race reached caller")
+        assert raced
+    finally:
+        pool.close_all()
+        if held.exists():
+            target.rmdir()
+            held.rename(target)
+
+
+@pytest.mark.parametrize("kind", ["control", "kb"])
+@pytest.mark.parametrize(
+    "attack", ["replace", "wrong_main", "alias_main", "symlink", "hardlink", "sidecar"]
+)
+def test_no_proc_database_attacks_fail_closed(tmp_path, no_proc, monkeypatch, kind, attack):
+    pool = UserKBConnectionPool(tmp_path)
+    path = tmp_path / "workbench.sqlite3"
+    if kind == "kb":
+        with pool.acquire(OWNER):
+            pass
+        pool.evict(OWNER)
+        path = tmp_path / "private-agents" / OWNER / "agent_kb.sqlite3"
+    else:
+        with closing(sqlite3.connect(path)):
+            pass
+        path.chmod(0o600)
+    held = tmp_path / "held.sqlite3"
+    if attack == "symlink":
+        path.rename(held)
+        path.symlink_to(held)
+    elif attack == "hardlink":
+        os.link(path, held)
+    elif attack == "sidecar":
+        sidecar = path.with_name(path.name + "-journal")
+        sidecar.write_bytes(b"unsafe")
+        sidecar.chmod(0o660)
+    elif attack == "alias_main":
+        path.with_name("alias.sqlite3").symlink_to(path)
+    original = sqlite3.connect
+    observed = []
+
+    class WrongMain(sqlite3.Connection):
+        def execute(self, statement, *args, **kwargs):
+            if statement == "PRAGMA database_list":
+                main = (
+                    path.with_name("alias.sqlite3")
+                    if attack == "alias_main"
+                    else tmp_path / "wrong.sqlite3"
+                )
+                return iter([(0, "main", str(main))])
+            return super().execute(statement, *args, **kwargs)
+
+    def connect(*args, **kwargs):
+        if attack == "replace":
+            path.rename(held)
+            shutil.copyfile(held, path)
+            path.chmod(0o600)
+        if attack in {"wrong_main", "alias_main"}:
+            kwargs["factory"] = WrongMain
+        db = original(*args, **kwargs)
+        observed.append(db)
+        return db
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", connect)
+            with pytest.raises((ValueError, OSError)):
+                with (
+                    control_module._open_control(path) if kind == "control" else pool.acquire(OWNER)
+                ):
+                    pytest.fail("database attack reached caller")
+        for db in observed:
+            with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                db.execute("SELECT 1")
+        assert not pool._entries
+    finally:
+        pool.close_all()
+
+
+def test_no_proc_kb_rechecks_guard_after_replay_and_evicts(tmp_path, no_proc, monkeypatch):
+    pool = UserKBConnectionPool(tmp_path)
+    try:
+        with pool.acquire(OWNER):
+            pass
+        entry = pool._entries[OWNER]
+        leaf = tmp_path / "private-agents" / OWNER
+
+        def replay(*args):
+            moved = leaf.with_name("moved")
+            leaf.rename(moved)
+            moved.rename(leaf)
+
+        monkeypatch.setattr(pool, "_replay", replay)
+        with pytest.raises(ControlSchemaError, match="path changed"):
+            with pool.acquire(OWNER):
+                pytest.fail("post-replay race accepted")
+        assert not pool._entries and not entry.path_guard.chain
+        assert not entry.path_guard.watch._finalize.alive
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            entry.connection.execute("SELECT 1")
+    finally:
+        pool.close_all()
+
+
+def test_no_proc_kb_guard_must_match_original_private_directory(tmp_path, no_proc, monkeypatch):
+    pool = UserKBConnectionPool(tmp_path)
+    leaf = tmp_path / "private-agents" / OWNER
+    held = leaf.with_name("held")
+    original = kb_module._ControlPathGuard
+
+    def substitute(path):
+        leaf.rename(held)
+        leaf.mkdir(mode=0o700)
+        return original(path)
+
+    try:
+        with pool.acquire(OWNER):
+            pass
+        pool.evict(OWNER)
+        monkeypatch.setattr(kb_module, "_ControlPathGuard", substitute)
+        with pytest.raises(OwnerMismatchError, match="directory replaced"):
+            with pool.acquire(OWNER):
+                pytest.fail("guard for a different private directory accepted")
+        assert not (leaf / "agent_kb.sqlite3").exists()
+        assert not pool._entries
+    finally:
+        pool.close_all()
+        if held.exists():
+            leaf.rmdir()
+            held.rename(leaf)
+
+
+def test_no_proc_validation_never_opens_auxiliary_sqlite_fds(tmp_path, no_proc, monkeypatch):
+    path = tmp_path / "workbench.sqlite3"
+    baseline(path)
+    path.chmod(0o600)
+    migrate_control_plane_to_v4(path)
+    pools = [UserKBConnectionPool(tmp_path), UserKBConnectionPool(tmp_path)]
+    original = os.open
+
+    def guarded(path, flags, *args, **kwargs):
+        if os.path.basename(os.fspath(path)).startswith(("workbench.sqlite3", "agent_kb.sqlite3")):
+            pytest.fail("validation opened an auxiliary SQLite descriptor")
+        return original(path, flags, *args, **kwargs)
+
+    try:
+        with pools[0].acquire(OWNER):
+            pass
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "open", guarded)
+            verify_control_plane_v4(path)
+            with pools[0].acquire(OWNER), pools[1].acquire(OWNER):
+                pass
+    finally:
+        for pool in pools:
+            pool.close_all()
+
+
+@pytest.mark.parametrize("stage", ["connect", "schema", "replay", "dup"])
+def test_no_proc_kb_failed_open_releases_all_guards(tmp_path, no_proc, monkeypatch, stage):
+    pool = UserKBConnectionPool(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected open failure")
+
+    class FailedSchema(sqlite3.Connection):
+        def execute(self, statement, *args, **kwargs):
+            if statement == "PRAGMA schema_version":
+                fail()
+            return super().execute(statement, *args, **kwargs)
+
+    original = sqlite3.connect
+    with monkeypatch.context() as patch:
+        if stage == "connect":
+            patch.setattr(sqlite3, "connect", fail)
+        elif stage == "schema":
+            patch.setattr(
+                sqlite3, "connect", lambda *a, **kw: original(*a, **kw, factory=FailedSchema)
+            )
+        elif stage == "replay":
+            patch.setattr(pool, "_replay", fail)
+        else:
+            patch.setattr(os, "dup", fail)
+        with pytest.raises(RuntimeError, match="open failure"):
+            with pool.acquire(OWNER):
+                pass
+    assert not pool._entries and not pool._opening
+    pool.close_all()

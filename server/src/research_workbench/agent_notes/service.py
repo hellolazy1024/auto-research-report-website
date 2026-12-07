@@ -293,7 +293,9 @@ class NotesService:
                     if not allowed:
                         raise NotesError(429, "rate_limited", retry_after=retry)
 
-    def record_bypass_revocation(self, *, kind, owner_user_id, target_id, min_version=1):
+    def record_bypass_revocation(
+        self, *, kind, owner_user_id, target_id, min_version=1, identity_aliases=(), now_ns=None
+    ):
         """Record erasures that bypass the storage layer's public deletion methods."""
         recorder = self.revocation_recorder
         identity_keyword = "target_id"
@@ -314,10 +316,10 @@ class NotesService:
             owner_user_id=owner_user_id,
             **{identity_keyword: target_id},
             min_version=min_version,
-            identity_aliases=(),
+            identity_aliases=identity_aliases,
             revocation_dir=getattr(self.kb, "revocation_dir", None)
             or getattr(self.auth_config, "revocation_dir", None),
-            now_ns=None,
+            now_ns=now_ns,
         )
 
     def _pat(self, token, method):

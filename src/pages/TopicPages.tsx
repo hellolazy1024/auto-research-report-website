@@ -18,7 +18,9 @@ import SloExecutionTopic, { SloExecutionCard } from "./SloExecutionTopic";
 import SpecDecTopic, { SpecDecTopicCard } from "./SpecDecTopic";
 import KvQuantizationTopic, { KvQuantizationTopicCard, kvQuantizationStats } from "./KvQuantizationTopic";
 import EngineeringTopicWorkbench, { EngineeringTopicCard } from "./EngineeringTopicWorkbench";
+import PdDisaggregationTopic, { PdDisaggregationTopicCard, pdStats } from "./PdDisaggregationTopic";
 import InferenceDiagnosisTopic, { InferenceDiagnosisTopicCard } from "./InferenceDiagnosisTopic";
+import DistributedParallelTopic, { DistributedParallelTopicCard } from "./DistributedParallelTopic";
 
 export type Entry = {
   workId: string;
@@ -76,6 +78,7 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
     if (t.id === "aclgraph") return sum + getAclGraphAnalysisStats().prs;
     if (t.id === "operator-optimization") return sum + operatorStats.prs;
     if (t.id === "kv-quantization") return sum + kvQuantizationStats.prs;
+    if (t.id === "pd-disaggregation") return sum + pdStats.prs;
     return sum + (t.counts?.total ?? 0);
   }, pipelineStats.prs);
 
@@ -83,7 +86,9 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
     <div className="topic-page">
       {topic && <RelatedGroupMods topicId={topic.id} />}
       {topic ? (
-        topic.id === "inference-diagnosis" ? (
+        topic.id === "distributed-parallel-optimization" ? (
+          <DistributedParallelTopic />
+        ) : topic.id === "inference-diagnosis" ? (
           <InferenceDiagnosisTopic />
         ) : topic.id === "distributed-inference-control-plane" ? (
           <ControlPlaneTopic topic={topic} />
@@ -95,6 +100,8 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
           <SloExecutionTopic topic={topic} />
         ) : topic.id === "kv-quantization" ? (
           <KvQuantizationTopic topic={topic} />
+        ) : topic.id === "pd-disaggregation" ? (
+          <PdDisaggregationTopic topic={topic} />
         ) : topic.id === "operator-optimization" ? (
           <OperatorOptimizationTopic topic={topic} />
         ) : topic.academicPaper && (view !== "report" || !topic.report) ? (
@@ -128,7 +135,9 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
 
           <ul className="topic-directory">
             {publishedTopics.map((row) =>
-              row.id === "inference-diagnosis" ? (
+              row.id === "distributed-parallel-optimization" ? (
+                <DistributedParallelTopicCard key={row.id} />
+              ) : row.id === "inference-diagnosis" ? (
                 <InferenceDiagnosisTopicCard key={row.id} />
               ) : row.id === "distributed-inference-control-plane" ? (
                 <ControlPlaneCard key={row.id} topic={row} />
@@ -140,6 +149,8 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
                 <SloExecutionCard key={row.id} topic={row} />
               ) : row.id === "kv-quantization" ? (
                 <KvQuantizationTopicCard key={row.id} topic={row} />
+              ) : row.id === "pd-disaggregation" ? (
+                <PdDisaggregationTopicCard key={row.id} topic={row} />
               ) : row.id === "operator-optimization" ? (
                 <Fragment key={row.id}>
                   <PipelineReorderingTopicCard />

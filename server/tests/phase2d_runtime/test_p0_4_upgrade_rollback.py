@@ -10,6 +10,7 @@ import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "server/src"))
 
 from scripts.phase2d import _common as c  # noqa: E402
-from scripts.phase2d import rollback, verify_candidate  # noqa: E402
+from scripts.phase2d import rollback, upgrade, verify_candidate  # noqa: E402
 
 from research_workbench.agent_storage import UserKBStore  # noqa: E402
 from research_workbench.agent_storage import control_schema as schema  # noqa: E402
@@ -1399,3 +1400,289 @@ def test_portable_rollback_merges_external_native_memory_revocation(state, tmp_p
     cli("rollback", state, "--preserve-revocations-from", extra)
     with sql(state["data"] / "private-agents" / OWNER / "agent_kb.sqlite3") as db:
         assert db.execute("SELECT body,state FROM agent_memories").fetchone() == ("", "retracted")
+
+
+def test_runtime_ownership_nonroot_is_a_clean_noop(monkeypatch):
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("non-root ownership repair touched the filesystem")
+
+    for name in ("chown", "fchown", "open"):
+        monkeypatch.setattr(os, name, forbidden, raising=False)
+    c.inherit_runtime_ownership([(Path("unused"), 1, 2, (3, 4))])
+
+
+@pytest.fixture
+def root_runtime():
+    if sys.platform != "linux" or os.geteuid() != 0:
+        pytest.skip("Linux root ownership drill required")
+
+
+def ownership_target(root):
+    info = root.stat(follow_symlinks=False)
+    return root, info.st_uid, info.st_gid, (info.st_dev, info.st_ino)
+
+
+def assert_runtime_owner(root, uid, gid, *, exclude=()):
+    for item in (root, *root.rglob("*")):
+        if any(item == other or other in item.parents for other in exclude):
+            continue
+        info = item.stat(follow_symlinks=False)
+        assert (info.st_uid, info.st_gid) == (uid, gid), item
+        assert stat.S_IMODE(info.st_mode) == (0o700 if item.is_dir() else 0o600), item
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_runtime_ownership_distinct_and_nested_roots(tmp_path, root_runtime, nested):
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    revocations = (data if nested else tmp_path) / "revocations"
+    artifacts = (revocations if nested else tmp_path) / "artifacts"
+    rules = []
+    for index, root in enumerate((data, revocations, artifacts)):
+        root.mkdir(mode=0o700, exist_ok=True)
+        os.chown(root, 61001 + index, 62001 + index)
+        rules.append(ownership_target(root))
+        child = root / "new-directory"
+        child.mkdir(mode=0o755)
+        (child / "new-stream.jsonl").write_bytes(b"stream\n")
+        (root / "new.lock").write_bytes(b"")
+    # Apply descendants first: a later parent repair must preserve their rules.
+    c.inherit_runtime_ownership(list(reversed(rules)))
+    for index, (root, uid, gid, _) in enumerate(rules):
+        assert_runtime_owner(root, uid, gid, exclude=[r[0] for r in rules[index + 1 :]])
+
+
+@pytest.mark.parametrize(
+    "attack",
+    [
+        "root_symlink",
+        "ancestor_symlink",
+        "root_identity",
+        "leaf_symlink",
+        "leaf_hardlink",
+        "leaf_fifo",
+        "stat_open_symlink",
+    ],
+)
+def test_runtime_ownership_rejects_substitution_without_touching_sentinel(
+    tmp_path, root_runtime, monkeypatch, attack
+):
+    parent = tmp_path / "parent"
+    root = parent / "data"
+    root.mkdir(parents=True, mode=0o700)
+    sentinel = tmp_path / "outside" / "sentinel"
+    sentinel.parent.mkdir(mode=0o700)
+    sentinel.write_bytes(b"external sentinel")
+    sentinel.chmod(0o640)
+    before = (
+        sentinel.read_bytes(),
+        sentinel.stat().st_uid,
+        sentinel.stat().st_gid,
+        sentinel.stat().st_mode,
+    )
+    target = ownership_target(root)
+    leaf = root / "payload"
+    if attack == "root_symlink":
+        root.rename(parent / "held")
+        root.symlink_to(sentinel.parent, target_is_directory=True)
+    elif attack == "ancestor_symlink":
+        parent.rename(tmp_path / "held-parent")
+        parent.symlink_to(sentinel.parent, target_is_directory=True)
+    elif attack == "root_identity":
+        root.rename(parent / "held")
+        root.mkdir(mode=0o700)
+    elif attack == "leaf_symlink":
+        leaf.symlink_to(sentinel)
+    elif attack == "leaf_hardlink":
+        os.link(sentinel, leaf)
+    elif attack == "leaf_fifo":
+        os.mkfifo(leaf, mode=0o600)
+    else:
+        leaf.write_bytes(b"private")
+        original = os.open
+
+        def race(name, flags, *args, **kwargs):
+            if name == "payload":
+                leaf.unlink()
+                leaf.symlink_to(sentinel)
+            return original(name, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", race)
+    with pytest.raises((c.Refused, OSError)):
+        c.inherit_runtime_ownership([target])
+    assert (
+        sentinel.read_bytes(),
+        sentinel.stat().st_uid,
+        sentinel.stat().st_gid,
+        sentinel.stat().st_mode,
+    ) == before
+
+
+def runtime_upgrade_args(state, *, dry_run=False):
+    return SimpleNamespace(
+        data_dir=state["data"],
+        config=state["config"],
+        revocation_dir=state["revocations"],
+        artifact_root=None,
+        backup_dir=state["backup"],
+        receipt=None,
+        dry_run=dry_run,
+        skip_service_control=True,
+        service_cmd=None,
+        release_dir=None,
+        python=None,
+        source_commit="a" * 40,
+    )
+
+
+@pytest.mark.parametrize("dry", [False, True])
+@pytest.mark.parametrize("bound_layout", [False, True])
+def test_root_native_upgrade_repairs_runtime_ownership_after_final_replay(
+    state, tmp_path, root_runtime, monkeypatch, dry, bound_layout
+):
+    artifacts = c.private_dir(tmp_path / "artifacts")
+    if bound_layout:
+        enroll_native_fixture(state, artifacts)
+    else:
+        settings = c.read_json(state["config"])
+        settings["WORKBENCH_ARTIFACT_ROOT"] = str(artifacts)
+        c.write_json(state["config"], settings)
+    # Force a retained legacy journal, in addition to native recovery files.
+    c.atomic(state["revocations"] / "research-deletions.jsonl", b"")
+    for index, root in enumerate((state["data"], state["revocations"], artifacts)):
+        for item in (root, *root.rglob("*")):
+            os.chown(item, 61001 + index, 62001 + index)
+    config_parent = state["config"].parent
+    config_parent.chmod(0o710)
+    acl = {name: os.getxattr(config_parent, name) for name in os.listxattr(config_parent)}
+
+    def config_snapshot():
+        return [
+            (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode)
+            for info in (config_parent.stat(), state["config"].stat())
+        ], state["config"].read_bytes()
+
+    config_before = config_snapshot()
+    original_roots = (state["data"], state["revocations"], artifacts)
+    before = {
+        str(p): (
+            p.stat().st_uid,
+            p.stat().st_gid,
+            p.stat().st_mode,
+            p.read_bytes() if p.is_file() else None,
+        )
+        for root in original_roots
+        for p in (root, *root.rglob("*"))
+    }
+    original_command, original_repair = c.target_command, c.inherit_runtime_ownership
+    repaired, order = [], []
+
+    def final_replay(args, command):
+        result = original_command(args, command)
+        if command and str(command[0]).endswith("verify_candidate.py"):
+            order.append("verify")
+            selected_data = Path(command[command.index("--data-dir") + 1])
+            layout = c.read_json(selected_data / "recovery-layout.json")
+            # Model files first created by the verifier's final --replay.
+            for root in dict.fromkeys(
+                (
+                    selected_data,
+                    Path(layout["revocation_dir"]),
+                    Path(layout["artifact_root"]),
+                    selected_data / "revocations",
+                    selected_data / "report-artifacts",
+                )
+            ):
+                root.mkdir(mode=0o700, exist_ok=True)
+                late = root / "late-replay"
+                late.mkdir(mode=0o700)
+                (late / "stream.jsonl").write_bytes(b"")
+                (late / "cursor.lock").write_bytes(b"")
+        return result
+
+    def repair(roots):
+        order.append("repair")
+        repaired.extend(roots)
+        original_repair(roots)
+
+    def service(args, action):
+        order.append(action)
+        return {"service_control": "offline"}
+
+    monkeypatch.setattr(c, "target_command", final_replay)
+    monkeypatch.setattr(c, "inherit_runtime_ownership", repair)
+    monkeypatch.setattr(c, "service", service)
+    args = runtime_upgrade_args(state, dry_run=dry)
+    if bound_layout:
+        args.revocation_dir = None  # Resolve both external roots from the binding.
+    receipt = upgrade.run(args)
+    assert receipt["ok"], receipt
+    assert order == ["stop", "verify", "repair", "start"]
+    for root, uid, gid, _ in repaired:
+        assert_runtime_owner(
+            root,
+            uid,
+            gid,
+            exclude=[
+                other[0] for other in repaired if other[0] != root and root in other[0].parents
+            ],
+        )
+    selected_data = Path(receipt["staging_directory"]) / "data" if dry else state["data"]
+    assert list(selected_data.glob("retained-*.deletions.jsonl"))
+    assert (selected_data / "recovery-layout.json").exists()
+    assert not (selected_data / c.BLOCK).exists()
+    assert config_before == config_snapshot()
+    assert acl == {name: os.getxattr(config_parent, name) for name in os.listxattr(config_parent)}
+    if dry:
+        assert before == {
+            str(p): (
+                p.stat().st_uid,
+                p.stat().st_gid,
+                p.stat().st_mode,
+                p.read_bytes() if p.is_file() else None,
+            )
+            for root in original_roots
+            for p in (root, *root.rglob("*"))
+        }
+
+
+@pytest.mark.parametrize("failure_mode", ["fchown", "file_fsync"])
+def test_upgrade_ownership_repair_failure_keeps_block_and_refuses_start(
+    state, monkeypatch, failure_mode
+):
+    service_calls = []
+    synced_files = []
+    original = c.inherit_runtime_ownership
+    original_fsync = os.fsync
+
+    def failed_chown(*args):
+        raise PermissionError("injected runtime ownership failure")
+
+    def tracked_or_failed_fsync(fd):
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            synced_files.append(fd)
+            if failure_mode == "file_fsync":
+                raise OSError("injected regular file fsync failure")
+        return original_fsync(fd)
+
+    def repair(roots):
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "geteuid", lambda: 0)
+            if failure_mode == "fchown":
+                patch.setattr(os, "fchown", failed_chown)
+            else:
+                patch.setattr(os, "fchown", lambda *args: None)
+                patch.setattr(os, "fsync", tracked_or_failed_fsync)
+            original(roots)
+
+    monkeypatch.setattr(c, "inherit_runtime_ownership", repair)
+    monkeypatch.setattr(c, "service", lambda args, action: service_calls.append(action) or {})
+    receipt = upgrade.run(runtime_upgrade_args(state))
+    assert not receipt["ok"]
+    assert receipt["steps"][-1]["status"] == "failed"
+    assert (state["data"] / c.BLOCK).exists()
+    assert service_calls == ["stop"]
+    if failure_mode == "file_fsync":
+        assert synced_files

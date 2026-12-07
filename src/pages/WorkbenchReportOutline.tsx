@@ -54,8 +54,8 @@ function OutlineActions({ target, noteCount, canAskAgent, canDeriveResearch, onJ
       if (target.blockPointer === undefined) onJumpToSection?.(target.sectionId);
       else onJumpToSection?.(target.sectionId, target.blockPointer);
     }}>定位原文</button>
-    {onAskSection && canAskAgent !== false && <button type="button" onClick={() => onAskSection(target)}>向 Agent 追问此节</button>}
-    {onDeriveResearch && canDeriveResearch !== false && <button type="button" onClick={() => onDeriveResearch(target)}>衍生子调研</button>}
+    {onAskSection && canAskAgent !== false && <button type="button" onClick={() => onAskSection(target)}>就这节提问</button>}
+    {onDeriveResearch && canDeriveResearch !== false && <button type="button" onClick={() => onDeriveResearch(target)}>基于此节再做深度研究</button>}
     {onOpenSectionNotes && <button type="button" onClick={() => onOpenSectionNotes(target.sectionId)}>关联笔记 ({noteCount ?? 0})</button>}
   </div>;
 }
@@ -118,17 +118,17 @@ export function WorkbenchReportOutline({
     ["singletonSections", report.singletonSections],
   ];
 
-  return <section className="wb-outline-panel" aria-label="大纲与 Claims">
+  return <section className="wb-outline-panel" aria-label="要点">
     <header>
-      <h2>大纲与 Claims</h2>
+      <h2>要点</h2>
       <p>{report.title}</p>
       <div className="wb-outline-actions" aria-label="报告指标">
         <span className="wb-retention-badge">目录章节 {report.toc.length}</span>
-        <span className="wb-retention-badge">派生 Claims {report.claims.length}</span>
+        <span className="wb-retention-badge">报告要点 {report.claims.length}</span>
         <span className="wb-retention-badge">目录来源 {Object.keys(report.knownSources).length}</span>
         <span className="wb-retention-badge">未解析来源 {report.unresolvedSourceIds.length}</span>
       </div>
-      <div className="wb-outline-actions" aria-label="报告元数据">
+      <details><summary>报告信息</summary><div className="wb-outline-actions" aria-label="报告元数据">
         {report.version !== undefined && <span className="wb-retention-badge">版本 {report.version}</span>}
         {report.asOf !== undefined && <span>asOf: {report.asOf}</span>}
         {report.day !== undefined && <span>day: {report.day}</span>}
@@ -136,10 +136,11 @@ export function WorkbenchReportOutline({
         {report.status !== undefined && <span>status: {report.status}</span>}
       </div>
       <ReportMetadataSummary report={report} />
+      </details>
       <ReportUnresolvedSourceNotice report={report} />
     </header>
 
-    <div className="wb-note-editor" role="search" aria-label="筛选目录与 Claims">
+    <div className="wb-note-editor" role="search" aria-label="筛选报告要点">
       <div className="wb-view-switch" role="group" aria-label="筛选范围">
         {FILTERS.map((option) => <button
           key={option.value}
@@ -167,7 +168,7 @@ export function WorkbenchReportOutline({
               <span className="wb-retention-badge">条目 {entry.itemCount}</span>
               <span className="wb-retention-badge">来源 {entry.sourceIds.length}</span>
               <span className="wb-retention-badge">关联笔记 ({noteCount})</span>
-              {entry.unresolvedCount > 0 && <span className="wb-source-chip wb-source-chip-unresolved">unresolved ({entry.unresolvedCount})</span>}
+              {entry.unresolvedCount > 0 && <span className="wb-source-chip wb-source-chip-unresolved">来源待核对 ({entry.unresolvedCount})</span>}
               {entry.isHypothesis && <span className="wb-badge-hypothesis">假设/空白</span>}
             </div>
             <ReportSourceChips report={report} sourceIds={entry.sourceIds} />
@@ -179,22 +180,22 @@ export function WorkbenchReportOutline({
       {visibleToc.length === 0 && <p>没有符合筛选条件的目录条目。</p>}
     </section>
 
-    <section aria-label="派生 Claims 投影">
-      <h3>派生 Claims 投影</h3>
-      <p className="wb-reader-archived" role="note">派生阅读投影：以下条目由报告段落与结构化字段确定性投影生成，逐字保留 sourceIds；未在报告文献/PR 目录中登记的编号明确标记为 unresolved，绝不编造来源。</p>
-      <p role="status">显示 {visibleClaims.length} / {report.claims.length} 条 Claims</p>
+    <section aria-label="报告要点">
+      <h3>报告要点</h3>
+      <p className="wb-reader-archived" role="note">以下要点整理自报告正文，未核对的来源已单独标注。</p>
+      <p role="status">显示 {visibleClaims.length} / {report.claims.length} 条要点</p>
       {visibleClaims.map((claim) => <article className="wb-outline-claim" key={claim.claimId}>
         <div className="wb-outline-actions">
-          <span className="wb-badge-projection">{claim.projectionBadge}</span>
+          <span className="wb-badge-projection">报告要点</span>
           {claim.isHypothesis && <span className="wb-badge-hypothesis">假设 / 研究空白</span>}
         </div>
         <h4>{claim.sectionTitle}</h4>
-        <p><code>{claim.pointer}</code></p>
+        <details><summary>报告信息</summary><code>{claim.pointer}</code></details>
         <p>{claim.text}</p>
         <ReportSourceChips report={report} sourceIds={claim.sources.map((source) => source.id)} />
         <OutlineActions {...actions} target={claimTarget(claim)} />
       </article>)}
-      {visibleClaims.length === 0 && <p>没有符合筛选条件的 Claims。</p>}
+      {visibleClaims.length === 0 && <p>没有符合筛选条件的要点。</p>}
     </section>
 
     <section aria-label="报告结构化目录快览">

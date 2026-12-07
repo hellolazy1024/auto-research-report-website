@@ -1,4 +1,4 @@
-const repo = "https://github.com/vLLM-HUST/vllm-hust-benchmark/blob/";
+const repo = "https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/";
 const pool = repo + "f60e4b15eb8224fbbe26c93bca9faee1dba524d7/reports/instance-controller-scaling-20261120/README.md";
 const routing = repo + "e0f197a285a0b30bbcf413ecd6ed302004ef0fdf/reports/kv-controller-routing-20261119/README.md";
 

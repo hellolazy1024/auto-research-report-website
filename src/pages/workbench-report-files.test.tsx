@@ -24,30 +24,30 @@ describe("single-format report reading with owner deadline",()=>{
     reader.mockResolvedValue(original);
     render(display());await settle();
     expect((createUrl.mock.calls[0][0] as Blob).type).toBe("text/html;charset=utf-8");
-    fireEvent.click(screen.getByRole("button",{name:"下载 HTML"}));await settle();
+    fireEvent.click(screen.getByText("更多报告操作", { selector: "summary" }));fireEvent.click(screen.getByRole("button",{name:"下载 HTML"}));await settle();
     expect(createUrl.mock.calls.at(-1)?.[0]).toBe(original);
     expect(await original.text()).toBe(source);
   });
   it("opens only HTML and reads JSON or PDF only after explicit download",async()=>{
     render(display());await settle();expect(reader.mock.calls.map(call=>call[0])).toEqual(["html"]);expect(screen.getByTitle("当前报告预览")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button",{name:"下载 JSON"}));await settle();expect(reader.mock.calls.map(call=>call[0])).toEqual(["html","json"]);
+    fireEvent.click(screen.getByText("更多报告操作", { selector: "summary" }));fireEvent.click(screen.getByRole("button",{name:"下载 JSON"}));await settle();expect(reader.mock.calls.map(call=>call[0])).toEqual(["html","json"]);
     expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce();
   });
   it("clears an open preview, revokes its blob and removes downloads exactly at expiry",async()=>{
     vi.useFakeTimers(); vi.setSystemTime(Date.parse(deadline)-1);render(display({ actions: <button>返回研究</button> }));await settle();expect(screen.getByTitle("当前报告预览")).toBeTruthy();
     await act(async()=>{await vi.advanceTimersByTimeAsync(1);});expect(screen.queryByTitle("当前报告预览")).toBeNull();expect(screen.queryByRole("button",{name:/下载/})).toBeNull();expect(revokeUrl).toHaveBeenCalledWith("blob:controlled");
-    expect(screen.getByText(/报告已到期并存档/)).toBeTruthy();expect(screen.getByRole("button",{name:"返回研究"})).toBeTruthy();
+    expect(screen.getByText("这份报告已超过 30 天，原文不再在线提供；摘要和你的笔记仍保留")).toBeTruthy();expect(screen.getByRole("button",{name:"返回研究"})).toBeTruthy();
   });
   it("does not restore a late HTML response or finish an in-flight download after expiry",async()=>{
     const pending:((blob:Blob)=>void)[]=[];reader.mockImplementation(()=>new Promise<Blob>(done=>pending.push(done)));
-    vi.useFakeTimers(); vi.setSystemTime(Date.parse(deadline)-1);render(display());fireEvent.click(screen.getByRole("button",{name:"下载 PDF"}));
+    vi.useFakeTimers(); vi.setSystemTime(Date.parse(deadline)-1);render(display());fireEvent.click(screen.getByText("更多报告操作", { selector: "summary" }));fireEvent.click(screen.getByRole("button",{name:"下载 PDF"}));
     await act(async()=>{await vi.advanceTimersByTimeAsync(1);});await act(async()=>{pending.forEach(done=>done(new Blob(["late"])));});
     expect(createUrl).not.toHaveBeenCalled();expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();expect(screen.queryByTitle("当前报告预览")).toBeNull();
   });
   it("honors an authoritative archived response before the local clock reaches the cutoff",async()=>{
     render(display());await settle();expect(screen.getByTitle("当前报告预览")).toBeTruthy();
-    reader.mockRejectedValueOnce(new WorkbenchError("报告已归档。","report_archived",410));fireEvent.click(screen.getByRole("button",{name:"下载 PDF"}));await settle();
-    expect(screen.queryByTitle("当前报告预览")).toBeNull();expect(screen.queryByRole("button",{name:/下载/})).toBeNull();expect(screen.getByText(/报告已到期并存档/)).toBeTruthy();
+    reader.mockRejectedValueOnce(new WorkbenchError("报告已归档。","report_archived",410));fireEvent.click(screen.getByText("更多报告操作", { selector: "summary" }));fireEvent.click(screen.getByRole("button",{name:"下载 PDF"}));await settle();
+    expect(screen.queryByTitle("当前报告预览")).toBeNull();expect(screen.queryByRole("button",{name:/下载/})).toBeNull();expect(screen.getByText("这份报告已超过 30 天，原文不再在线提供；摘要和你的笔记仍保留")).toBeTruthy();
   });
   it("does not carry an authoritative expiry into another report's reader", async () => {
     reader.mockRejectedValueOnce(new WorkbenchError("报告已归档。", "report_archived", 410));
@@ -87,17 +87,17 @@ describe("visible file deadline recovery", () => {
     vi.useFakeTimers(); await useTimedApiReader(stall, "html"); render(display()); await settle();
     expect(screen.getByText("正在读取报告正文…")).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-    expect(screen.queryByText("正在读取报告正文…")).toBeNull(); expect(screen.getByRole("alert").textContent).toContain("读取报告文件超时");
+    expect(screen.queryByText("正在读取报告正文…")).toBeNull(); expect(screen.getByRole("alert").textContent).toContain("加载失败，请稍后重试");
     reader.mockResolvedValueOnce(await new Response("recovered").blob());
     fireEvent.click(screen.getByRole("button", { name: "重新读取报告" })); await settle();
     expect(screen.getByTitle("当前报告预览")).toBeTruthy(); expect(reader.mock.calls.map(call => call[0])).toEqual(["html", "html"]);
   });
   it.each(["fetch", "blob"] as const)("ends a %s download timeout, retains HTML and directly retries the failed format", async stall => {
     vi.useFakeTimers(); await useTimedApiReader(stall, "pdf"); render(display()); await settle();
-    const preview = screen.getByTitle("当前报告预览"); fireEvent.click(screen.getByRole("button", { name: "下载 PDF" })); await settle();
+    const preview = screen.getByTitle("当前报告预览"); fireEvent.click(screen.getByText("更多报告操作", { selector: "summary" })); fireEvent.click(screen.getByRole("button", { name: "下载 PDF" })); await settle();
     expect((screen.getByRole("button", { name: "下载 PDF" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-    expect(screen.getByTitle("当前报告预览")).toBe(preview); expect(screen.getByRole("button", { name: "重新读取报告" })).toBeTruthy();
+    expect(screen.getByTitle("当前报告预览")).toBe(preview); expect(screen.getByRole("button", { name: "重试下载 PDF" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "下载 PDF" }) as HTMLButtonElement).disabled).toBe(false);
     reader.mockResolvedValueOnce(await new Response("pdf").blob());
     fireEvent.click(screen.getByRole("button", { name: "重试下载 PDF" })); await settle();

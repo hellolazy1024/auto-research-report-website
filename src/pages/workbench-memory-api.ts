@@ -5,12 +5,15 @@ import {
 } from "./workbench-agent-contracts";
 
 export class WorkbenchMemoryApi extends AgentHttpClient implements MemoryClientLike {
+  getMemory(memoryId: string, signal?: AbortSignal): Promise<AgentMemoryItem> {
+    return this.request(`/api/agent/memories/${agentPathId(memoryId)}`, { signal });
+  }
   listMemories(params: MemoryListParams = {}, signal?: AbortSignal): Promise<AgentMemoryListPage> {
     if (params.studyId !== undefined && params.projectId !== undefined) {
       throw new AgentApiError("Supply studyId or projectId, not both.", "validation_failed", 422, { dispatched: false });
     }
-    const { status, studyId, projectId, limit, offset } = params;
-    return this.request(`/api/agent/memories${agentQuery({ status, study_id: studyId, project_id: projectId, limit, offset })}`, { signal });
+    const { status, studyId, projectId, limit, offset, q, kind } = params;
+    return this.request(`/api/agent/memories${agentQuery({ status, study_id: studyId, project_id: projectId, limit, offset, q, kind })}`, { signal });
   }
   confirmMemory(memoryId: string, signal?: AbortSignal): Promise<AgentMemoryItem> {
     return this.request(`/api/agent/memories/${agentPathId(memoryId)}/confirm`, { method: "POST", signal });

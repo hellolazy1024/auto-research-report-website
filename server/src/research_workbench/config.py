@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .agent_runtime.answer_llm import AnswerLLMConfig
+from .agent_runtime.memory_extraction import MemoryExtractionConfig
 from .archive_contract import ARTIFACT_DIRECTORY, ONLINE_REPORT_DAYS
 from .engine_protocol import EngineConfig
 from .retrieval.systemone_client import (
@@ -24,6 +25,7 @@ from .retrieval.transport_security import (
     validate_endpoint,
 )
 from .runner import read_private_file
+from .site_budget import SiteBudgetConfig, usd_to_nusd
 
 
 def absolute_path(value, label):
@@ -57,8 +59,36 @@ class AgentConfig:
     tree_cache_max_bytes: int = 512 * 1024 * 1024
     tree_cache_max_entries: int = 64
     seed_default_quotas: bool = True
+    default_turn_limit: int = 100
+    default_token_limit: int = 1_000_000
+    default_usd_limit: str = "5"
+    default_execution_limit: int = 1
+    default_stream_limit: int = 2
+    default_burst_60s_limit: int = 30
+
+    def quota_defaults(self):
+        from .agent_storage.control_schema import AgentQuotaDefaults
+
+        return AgentQuotaDefaults(
+            self.default_turn_limit,
+            self.default_token_limit,
+            usd_to_nusd(self.default_usd_limit),
+            self.default_execution_limit,
+            self.default_stream_limit,
+            self.default_burst_60s_limit,
+        )
 
     def __post_init__(self):
+        usd_to_nusd(self.default_usd_limit)
+        for name in (
+            "default_turn_limit",
+            "default_token_limit",
+            "default_execution_limit",
+            "default_stream_limit",
+            "default_burst_60s_limit",
+        ):
+            minimum = 0 if name in {"default_turn_limit", "default_token_limit"} else 1
+            object.__setattr__(self, name, bounded_integer(getattr(self, name), minimum, 10**15))
         for name in ("enabled", "seed_default_quotas"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError("invalid agent flag")
@@ -301,9 +331,11 @@ class WorkbenchConfig:
     artifact_root: Path | None = None
     reports_dir: Path | None = None
     research_strict_artifact_verification: bool = False
+    site_budget: SiteBudgetConfig = field(default_factory=SiteBudgetConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
     systemone: SystemOneSettings = field(default_factory=SystemOneSettings)
     answer_llm: AnswerLLMConfig = field(default_factory=AnswerLLMConfig)
+    memory_extraction: MemoryExtractionConfig = field(default_factory=MemoryExtractionConfig)
     notes: NotesConfig = field(default_factory=NotesConfig)
     cold_retention: ColdRetentionConfig = field(default_factory=ColdRetentionConfig)
 
@@ -399,6 +431,10 @@ class WorkbenchConfig:
                 raise ValueError(f"{key} must be 0 or 1")
             flags[key] = value == "1"
         return cls(
+            memory_extraction=_section(
+                env, MemoryExtractionConfig, "WORKBENCH_MEMORY_EXTRACTION_", flags=("enabled",)
+            ),
+            site_budget=_section(env, SiteBudgetConfig, "WORKBENCH_SITE_"),
             agent=_section(
                 env, AgentConfig, "WORKBENCH_AGENT_", flags=("enabled", "seed_default_quotas")
             ),
@@ -430,6 +466,8 @@ class WorkbenchConfig:
                     "proxy",
                     "timeout_s",
                     "max_tokens",
+                    "history_max_turns",
+                    "history_max_tokens",
                     "strict_zdr",
                     "allow_private_http",
                 ),

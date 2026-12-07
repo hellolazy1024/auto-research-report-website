@@ -18,6 +18,7 @@ export default function TopicDirectoryCard({
 }: Props) {
   const vllmCount = repositories?.vllm ?? 0;
   const ascendCount = repositories?.["vllm-ascend"] ?? 0;
+  const otherRepositories = Object.entries(repositories ?? {}).filter(([repository, count]) => !["vllm", "vllm-ascend"].includes(repository) && count > 0);
   return (
     <li className="topic-directory-card">
       <div className="topic-directory-card-top">
@@ -36,10 +37,12 @@ export default function TopicDirectoryCard({
           <div className="topic-directory-ratio" aria-hidden="true">
             {vllmCount > 0 && <span className="topic-directory-vllm" style={{ flex: vllmCount }} />}
             {ascendCount > 0 && <span className="topic-directory-ascend" style={{ flex: ascendCount }} />}
+            {otherRepositories.map(([repository, count]) => <span key={repository} className="topic-directory-other" style={{ flex: count }} />)}
           </div>
           <div className="topic-directory-counts">
             <span><i className="topic-directory-vllm" /> vLLM <strong>{vllmCount}</strong></span>
             <span><i className="topic-directory-ascend" /> vLLM Ascend <strong>{ascendCount}</strong></span>
+            {otherRepositories.map(([repository, count]) => <span key={repository}><i className="topic-directory-other" /> {repository} <strong>{count}</strong></span>)}
           </div>
         </div>
       )}

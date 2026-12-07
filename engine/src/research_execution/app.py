@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
+from .budget_recovery import BudgetClient, BudgetJournal
 from .producer import producer_classes
 from .storage import EngineError, EngineStore
 
@@ -111,15 +112,34 @@ class ServerBoundary:
                 await error(503, "engine_unavailable")
 
 
-def _query(text, *, days, progress):
+def _query(text, *, days, progress, journal, execution_id, budget_origin, budget_token):
+    from dataclasses import replace
+
+    from sage_vllm_daily.agents.harness import LLMClient
+    from sage_vllm_daily.config import ModelConfig
     from sage_vllm_daily.topics.query import run_query
 
-    return run_query(
-        text,
-        days=days,
-        backend=os.getenv("RESEARCH_MODEL_BACKEND") or None,
-        progress=progress,
+    from .site_budget import BudgetTransport
+
+    config = replace(
+        ModelConfig.for_report(os.getenv("RESEARCH_MODEL_BACKEND") or None),
+        timeout_seconds=65,
+        max_tokens=5000,
     )
+    transport = BudgetTransport(
+        config,
+        origin=budget_origin,
+        token=budget_token,
+        progress=progress,
+        journal=journal,
+        execution_id=execution_id,
+    )
+    try:
+        with LLMClient(config, transport=transport) as model:
+            return run_query(text, days=days, model=model, progress=progress)
+    finally:
+        if transport.exhausted:
+            progress("site_budget_exhausted")
 
 
 def _pdf(report, output):
@@ -166,20 +186,54 @@ def create_app(
                 clock=clock,
             )
             store.recover_interrupted()
+            journal = BudgetJournal(store)
+            journal.recover_interrupted()
+            budget_origin = os.environ.get("ENGINE_SITE_BUDGET_ORIGIN", "http://127.0.0.1:8767")
+            callbacks = BudgetClient(budget_origin, token)
+            stopping = asyncio.Event()
+
+            def budgeted_query(text, *, days, progress):
+                return _query(
+                    text,
+                    days=days,
+                    progress=progress,
+                    journal=journal,
+                    execution_id=store.execution_context.identity,
+                    budget_origin=budget_origin,
+                    budget_token=token,
+                )
+
+            async def reconcile_budget():
+                while True:
+                    try:
+                        await asyncio.to_thread(callbacks.replay, journal)
+                    except Exception as exc:
+                        LOG.error("Budget reconciliation deferred (%s)", type(exc).__name__)
+                    if stopping.is_set():
+                        return
+                    try:
+                        await asyncio.wait_for(stopping.wait(), timeout=5)
+                    except TimeoutError:
+                        continue
+
             worker = ResearchWorker(
                 store,
-                query or _query,
+                query or budgeted_query,
                 pdf_renderer or _pdf,
                 model_identity=lambda: {"generationConfig": generation_config},
             )
             application.state.engine_store = store
             application.state.engine_worker = worker
+            recovery = asyncio.create_task(reconcile_budget())
             worker.start()
             try:
                 yield
             finally:
                 await asyncio.to_thread(worker.stop)
                 application.state.engine_worker = None
+                stopping.set()
+                await recovery
+                callbacks.close()
 
     app = FastAPI(
         title="Internal research engine",
