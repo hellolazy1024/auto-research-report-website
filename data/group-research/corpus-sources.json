@@ -30,7 +30,8 @@
       "src/pages/pipeline-reordering-data.json",
       "src/pages/inference-diagnosis-data/problems.json",
       "topics/slo-inference-execution/problems.json",
-      "src/pages/distributed-parallel-data/problems.json"
+      "src/pages/distributed-parallel-data/problems.json",
+      "src/pages/operator-optimization-problems.json"
     ],
     "globs": [
       {
@@ -44,6 +45,14 @@
     ]
   },
   "topicSources": [
+    {
+      "id": "operator-optimization-analysis",
+      "path": "src/pages/operator-optimization-problems.json",
+      "adapter": "aclgraph_analysis",
+      "topicId": "operator-optimization",
+      "include": ["problems[*].prs"],
+      "boundary": "Index explicit PR cards with their problem and evidence. Papers and PR links cited as background are context only."
+    },
     {
       "id": "distributed-parallel-analysis",
       "path": "src/pages/distributed-parallel-data/problems.json",

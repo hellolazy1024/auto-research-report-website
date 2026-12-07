@@ -83,7 +83,7 @@
       {
         "id": "vllm-remove-cascade",
         "kind": "pr",
-        "prId": "vllm-61126",
+        "prId": "github:vllm-project/vllm#61126",
         "repository": "vllm-project/vllm",
         "number": 61126,
         "title": "[Attention] Remove cascade attention",
