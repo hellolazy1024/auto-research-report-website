@@ -1,11 +1,15 @@
 """Owner-private session DTOs and coordinated deletion, without Track 1 mutations."""
 
 import asyncio
+import base64
+import binascii
 import inspect
 import json
+import math
 import os
 import re
 from contextlib import ExitStack, contextmanager
+from heapq import nlargest
 
 from ..agent_storage.cold_retention import (
     _COLD_KEY,
@@ -23,11 +27,13 @@ from ..agent_storage.cold_retention import (
 )
 from ..agent_storage.user_kb_store import _regular_file
 from ..retrieval.tree_builder import build_search_text
+from .reference_contract import uuid_id
 from .sse import fail, utc_iso
 from .workers import optional_attribute
 
 _DELETE_INTENT = "@session-v1:delete:"
 _REWRITE_INTENT = "@session-v1:rewrite:"
+_UNSPECIFIED_PROJECT = object()
 
 
 def _save_intent(db, key, value, now):
@@ -70,6 +76,46 @@ def session_query(params):
             raise fail("invalid_request")
         values[key] = int(value)
     return values
+
+
+def turns_query(params):
+    pairs = list(params.multi_items())
+    values = dict(pairs)
+    if len(values) != len(pairs) or values.keys() - {"turns_cursor", "turns_limit"}:
+        raise fail("invalid_request")
+    limit = values.get("turns_limit", "50")
+    if not re.fullmatch(r"[0-9]{1,7}", limit) or int(limit) < 1:
+        raise fail("invalid_request")
+    return dict(turns_cursor=values.get("turns_cursor"), turns_limit=min(int(limit), 100))
+
+
+def _turn_cursor(session_id, after, pinned):
+    raw = json.dumps([session_id, after, pinned], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _read_turn_cursor(session_id, cursor):
+    if cursor is None:
+        return None, None
+    try:
+        if not isinstance(cursor, str) or not 1 <= len(cursor) <= 512:
+            raise ValueError()
+        raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
+        identity, after, pinned = json.loads(raw)
+        if identity != session_id:
+            raise ValueError()
+        if after is not None:
+            created, turn = after
+            if type(created) not in (int, float) or not math.isfinite(created):
+                raise ValueError()
+            uuid_id(turn)
+        if pinned is not None:
+            uuid_id(pinned)
+        if after is None and pinned is None:
+            raise ValueError()
+        return after, pinned
+    except (ValueError, TypeError, binascii.Error):
+        raise fail("invalid_request") from None
 
 
 @contextmanager
@@ -158,6 +204,63 @@ class SessionService:
     def summary(self, owner, session_id):
         return self.runtime.session_detail(owner, session_id, include_messages=False)
 
+    def turn_page(self, owner, session_id, *, turns_cursor=None, turns_limit=50, records=None):
+        if type(turns_limit) is not int or turns_limit < 1:
+            raise fail("invalid_request")
+        limit = min(turns_limit, 100)
+        after, pinned = _read_turn_cursor(session_id, turns_cursor)
+        if records is None:
+            with self.runtime.kb_store.connection(owner) as db:
+                where, args = "session_id=?", [session_id]
+                if after is not None:
+                    where += " AND (created_at,turn_id)<(?,?)"
+                    args.extend(after)
+                if pinned:
+                    where += " AND turn_id!=?"
+                    args.append(pinned)
+                rows = [
+                    dict(row)
+                    for row in db.execute(
+                        f"SELECT * FROM agent_turns WHERE {where} ORDER BY created_at DESC,turn_id DESC LIMIT ?",
+                        (*args, limit + 1),
+                    )
+                ]
+                active = (
+                    db.execute(
+                        "SELECT * FROM agent_turns WHERE session_id=? AND state IN ('prepared','running') ORDER BY created_at DESC,turn_id DESC LIMIT 1",
+                        (session_id,),
+                    ).fetchone()
+                    if turns_cursor is None
+                    else None
+                )
+        else:
+            rows = nlargest(
+                limit + 1,
+                (
+                    record["row"]
+                    for record in records
+                    if record["table"] == "agent_turns"
+                    and record["row"]["turn_id"] != pinned
+                    and (
+                        after is None
+                        or (record["row"]["created_at"], record["row"]["turn_id"]) < tuple(after)
+                    )
+                ),
+                key=lambda row: (row["created_at"], row["turn_id"]),
+            )
+            active = None  # Cold archival excludes sessions with active turns.
+        injected = active is not None and active["turn_id"] not in {
+            row["turn_id"] for row in rows[:limit]
+        }
+        normal = rows[: limit - int(injected)]
+        if injected:
+            pinned = active["turn_id"]
+        boundary = [normal[-1]["created_at"], normal[-1]["turn_id"]] if normal else after
+        next_cursor = (
+            _turn_cursor(session_id, boundary, pinned) if len(rows) > len(normal) else None
+        )
+        return ([dict(active)] if injected else []) + normal, next_cursor
+
     def rename(self, owner, session_id, title, epoch, session_hash):
         if (
             not isinstance(title, str)
@@ -177,7 +280,7 @@ class SessionService:
                     raise fail("state_conflict")
                 now = service.clock()
                 db.execute(
-                    "UPDATE agent_sessions SET title=?,last_active_at=? WHERE session_id=?",
+                    "UPDATE agent_sessions SET title=?,title_origin='manual',last_active_at=? WHERE session_id=?",
                     (title, now, session_id),
                 )
                 key = "session:" + session_id
@@ -195,6 +298,84 @@ class SessionService:
                     )
                 if roots:
                     db.execute("INSERT INTO kb_nodes_fts(kb_nodes_fts) VALUES('rebuild')")
+                service.ledger.authorize(
+                    owner, epoch, write=True, auth_session_hash=session_hash, db=control
+                )
+                service.kb_store._bump(db)
+                return self.summary(owner, session_id)
+
+    def move(
+        self,
+        owner,
+        session_id,
+        study_id,
+        epoch,
+        session_hash,
+        *,
+        expected_study_id=_UNSPECIFIED_PROJECT,
+    ):
+        # Explicit null with an expected scope moves the session out of a project.
+        if study_id is not None or expected_study_id is _UNSPECIFIED_PROJECT:
+            study_id = uuid_id(study_id)
+        if expected_study_id is not _UNSPECIFIED_PROJECT and expected_study_id is not None:
+            expected_study_id = uuid_id(expected_study_id)
+        service = self.runtime
+        # Use the same control -> private writer order as turn reservation and deletion.
+        # Holding both writers prevents a turn or project deletion racing the move.
+        with service.control_store.transaction() as control:
+            service.ledger.authorize(
+                owner, epoch, write=True, auth_session_hash=session_hash, db=control
+            )
+            if (
+                study_id is not None
+                and not control.execute(
+                    "SELECT 1 FROM wb_research_studies WHERE id=? AND owner_user_id=?",
+                    (study_id, owner),
+                ).fetchone()
+            ):
+                raise fail("not_found")
+            with service.kb_store.transaction(owner) as db:
+                session = service.live_session(owner, session_id)
+                if session["archived_at"] is not None:
+                    raise fail("state_conflict")
+                if session["study_id"] == study_id:
+                    return self.summary(owner, session_id)
+                if (
+                    expected_study_id is not _UNSPECIFIED_PROJECT
+                    and session["study_id"] != expected_study_id
+                ):
+                    raise fail("state_conflict")
+                if (
+                    control.execute(
+                        "SELECT 1 FROM wb_agent_usage_ledger WHERE owner_user_id=? AND session_id=? AND state IN ('reserved','running')",
+                        (owner, session_id),
+                    ).fetchone()
+                    or db.execute(
+                        "SELECT 1 FROM agent_turns WHERE session_id=? AND state IN ('prepared','running')",
+                        (session_id,),
+                    ).fetchone()
+                ):
+                    raise fail("state_conflict")
+                now = service.clock()
+                db.execute(
+                    "UPDATE agent_sessions SET study_id=?,last_active_at=?,notepad_json='{}' WHERE session_id=?",
+                    (study_id, now, session_id),
+                )
+                db.execute(
+                    "DELETE FROM agent_source_refs WHERE target_type='notepad' AND target_id=?",
+                    (session_id,),
+                )
+                # Move only the session's history index. Reports, notes, memories and
+                # source edges keep their original provenance and retention policy.
+                source_key = "session:" + session_id
+                db.execute(
+                    "UPDATE kb_sources SET study_id=?,updated_at=? WHERE source_key=?",
+                    (study_id, now, source_key),
+                )
+                db.execute(
+                    "UPDATE kb_nodes SET study_id=?,updated_at=? WHERE source_id=?",
+                    (study_id, now, source_key),
+                )
                 service.ledger.authorize(
                     owner, epoch, write=True, auth_session_hash=session_hash, db=control
                 )

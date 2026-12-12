@@ -1,4 +1,5 @@
 import type { WorkbenchApi } from "./workbench-api";
+import { normalizeRequestedSkill } from "./workbench-agent-skills";
 import {
   AGENT_SSE_EVENT_TYPES, AgentApiError, isAgentAbortError,
   type AgentClientAuthProvider, type AgentSSEEvent, type AgentTurn,
@@ -28,6 +29,7 @@ export interface AgentStreamOptions extends AgentClientOptions {
   onStateChange?: (state: AgentStreamState) => void;
   onError?: (error: AgentApiError) => void;
   reconnectWindowMs?: number;
+  initialConnectTimeoutMs?: number;
   sleep?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
   now?: () => number;
 }
@@ -84,7 +86,10 @@ export function parseAgentSSEFrame(frame: string, turnId: string): AgentSSEEvent
     || !["completed", "cancelled", "failed"].includes(String(payload.status))
     || !["pending", "settled"].includes(String(payload.settlementState)))) throw invalidFrame();
   if (event === "message.delta" && (typeof payload.messageId !== "string" || typeof payload.text !== "string")) throw invalidFrame();
+  if ((event === "message.delta" || event === "citation.attached") && payload.paragraphIndex !== undefined
+    && (!Number.isSafeInteger(payload.paragraphIndex) || Number(payload.paragraphIndex) < 0)) throw invalidFrame();
   if (event === "error" && (typeof payload.code !== "string" || typeof payload.message !== "string")) throw invalidFrame();
+  if (event === "turn.started" && payload.requestedSkill !== undefined) payload.requestedSkill = normalizeRequestedSkill(payload.requestedSkill);
   return { id, event, v: 1, turnId, seq: envelope.seq, at: envelope.at, payload } as AgentSSEEvent;
 }
 
@@ -188,6 +193,8 @@ function startStream(auth: AgentClientAuthProvider, options: AgentStreamOptions,
   const now = options.now ?? Date.now, sleep = options.sleep ?? sleepWithAbort;
   const reconnectWindow = Math.min(15_000, Math.max(0, options.reconnectWindowMs ?? 15_000));
   if (!Number.isFinite(reconnectWindow)) throw new AgentApiError("Invalid reconnect window.", "invalid_request", 400, { dispatched: false });
+  const initialConnectTimeout = Math.min(60_000, Math.max(1, options.initialConnectTimeoutMs ?? 15_000));
+  if (!Number.isFinite(initialConnectTimeout)) throw new AgentApiError("Invalid initial connect timeout.", "invalid_request", 400, { dispatched: false });
   const api = cancellationApi ?? new WorkbenchAgentApi(auth, options);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let completion: Extract<AgentSSEEvent, { event: "turn.completed" }> | undefined;
@@ -210,10 +217,17 @@ function startStream(auth: AgentClientAuthProvider, options: AgentStreamOptions,
     try { auth.onAuthLost?.(error); }
     finally { if (options.onAuthLost !== auth.onAuthLost) options.onAuthLost?.(error); }
   };
-  const consume = (frame: string): void => {
+  const consume = (frame: string, recovered: () => void): void => {
     check();
     const event = parseAgentSSEFrame(frame, options.turnId);
-    if (!event || completion || event.seq <= lastSeq) return;
+    if (!event) {
+      // Only a complete server heartbeat proves recovery; id-only or partial
+      // frames must not extend the reconnect budget or advance the cursor.
+      if (/^: ping(?:\r\n|\r|\n){2}$/.test(frame)) recovered();
+      return;
+    }
+    if (completion || event.seq <= lastSeq) return;
+    recovered();
     lastSeq = event.seq;
     lastEventId = event.id;
     if (event.event === "error" && ["unauthenticated", "authz_stale", "forbidden"].includes(event.payload.code)) {
@@ -234,16 +248,22 @@ function startStream(auth: AgentClientAuthProvider, options: AgentStreamOptions,
         const connection = new AbortController();
         const abortConnection = () => connection.abort();
         controller.signal.addEventListener("abort", abortConnection, { once: true });
-        let connectTimer: ReturnType<typeof setTimeout> | undefined;
-        if (disconnectAt !== undefined) connectTimer = setTimeout(abortConnection, Math.max(0, reconnectWindow - (now() - disconnectAt)));
+        let timedOut = false;
+        const connectTimer = setTimeout(() => { timedOut = true; abortConnection(); },
+          disconnectAt === undefined ? initialConnectTimeout : Math.max(0, reconnectWindow - (now() - disconnectAt)));
+        const recovered = () => { disconnectAt = undefined; retry = 0; clearTimeout(connectTimer); };
         let failure: unknown;
         try {
           const headers: Record<string, string> = { Accept: "text/event-stream", "X-CSRF-Token": csrf };
           if (lastEventId) headers["Last-Event-ID"] = lastEventId;
           const response = await agentAbortable(fetchImpl(url, {
-            method: "GET", headers, signal: connection.signal, credentials: "include", cache: "no-store", redirect: "error",
+            method: "POST", headers, signal: connection.signal, credentials: "include", cache: "no-store", redirect: "error",
           }), connection.signal);
           check();
+          // Initial headers have their own deadline. A reconnect must still
+          // deliver an event/heartbeat; HTTP 200 alone cannot reset its budget.
+          // Auth errors retain their separate bounded diagnostic-body timeout.
+          if (disconnectAt === undefined || response.status === 401 || response.status === 403) clearTimeout(connectTimer);
           if (response.status !== 200) {
             let body: unknown;
             if (response.status === 401 || response.status === 403) {
@@ -258,20 +278,19 @@ function startStream(auth: AgentClientAuthProvider, options: AgentStreamOptions,
             }
             throw error;
           }
-          clearTimeout(connectTimer);
           if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("text/event-stream") || !response.body) throw invalidFrame();
           reader = response.body.getReader();
           changeState("connected");
           const parser = new AgentSSEFrameParser();
           while (!completion) {
             check();
-            const chunk = await agentAbortable(reader.read(), controller.signal);
+            const chunk = await agentAbortable(reader.read(), connection.signal);
             check();
             if (chunk.done) {
-              for (const frame of parser.finish()) { consume(frame); if (completion) break; }
+              for (const frame of parser.finish()) { consume(frame, recovered); if (completion) break; }
               break;
             }
-            for (const frame of parser.push(chunk.value)) { consume(frame); if (completion) break; }
+            for (const frame of parser.push(chunk.value)) { consume(frame, recovered); if (completion) break; }
           }
         } catch (error) { failure = error; }
         finally {
@@ -286,6 +305,7 @@ function startStream(auth: AgentClientAuthProvider, options: AgentStreamOptions,
           || failure.code === "frame_too_large" || failure.code === "invalid_response"
           || (failure.status > 0 && failure.status < 500 && failure.status !== 429))) throw failure;
         if (completion) break;
+        if (timedOut) throw disconnected();
         if (failure && !(failure instanceof AgentApiError) && !(failure instanceof TypeError) && !isAgentAbortError(failure)) {
           throw new AgentApiError("The stream could not be processed.", "stream_failed", 0, { failureCategory: "status_unknown", retryable: false });
         }

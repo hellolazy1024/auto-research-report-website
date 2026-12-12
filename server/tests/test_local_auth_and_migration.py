@@ -763,7 +763,13 @@ def test_admin_member_updates_mixed_last_admin_and_audit_filters(site):
     login(admin, site.github, "admin")
     listed = admin.get("/api/admin/members").json()["members"]
     item = next(m for m in listed if m["user_id"] == member["user_id"])
-    assert item == {**member, "created_at": site.clock[0], "last_login_at": site.clock[0]}
+    assert item == {
+        **member,
+        "created_at": site.clock[0],
+        "last_login_at": site.clock[0],
+        "local_file_bytes_limit": 200 * 1048576,
+        "local_file_count_limit": 100,
+    }
     path = "/api/admin/members/" + member["user_id"]
     assert (
         admin.patch(

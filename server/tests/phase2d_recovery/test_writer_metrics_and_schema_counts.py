@@ -40,6 +40,8 @@ agent_kb_meta agent_sessions agent_turns agent_messages agent_turn_events
 agent_tool_calls agent_memories agent_memory_schema agent_memory_meta
 agent_memory_runs agent_memory_suppressions kb_sources kb_nodes highlight_notes
 agent_source_refs kb_ingest_outbox kb_tombstones note_sync_cursors note_write_receipts
+local_files local_file_bindings local_file_uploads local_file_jobs local_file_locations local_file_versions
+local_file_pages local_file_storage_schema
 """.split()
 )
 PRIVATE_FTS_TABLES = {
@@ -48,6 +50,18 @@ PRIVATE_FTS_TABLES = {
     "kb_nodes_fts_idx",
     "kb_nodes_fts_docsize",
     "kb_nodes_fts_config",
+}
+RESEARCH_TABLES = {
+    "agent_research_schema",
+    "agent_skill_stage_attempts",
+    "agent_skill_run_events",
+    "agent_project_evidence",
+    "agent_material_manifests",
+    "agent_skill_runs",
+    "agent_skill_artifacts",
+    "agent_research_judgments",
+    "agent_mechanism_entries",
+    "agent_research_dependencies",
 }
 
 
@@ -162,7 +176,7 @@ def test_reset_generation_excludes_a_real_pre_reset_transaction(tmp_path):
 
 def test_exact_control_private_and_fts_tables_match_documented_contract(control, private):
     private.create_session(OWNER)
-    assert len(CONTROL_TABLES) == 36 and len(PRIVATE_BUSINESS_TABLES) == 19
+    assert len(CONTROL_TABLES) == 36 and len(PRIVATE_BUSINESS_TABLES) == 27
     assert set(EXPECTED_WEBSITE_V4_TABLES) == CONTROL_TABLES
     with control.connection() as db:
         assert {
@@ -181,7 +195,9 @@ def test_exact_control_private_and_fts_tables_match_documented_contract(control,
     with private.connection(OWNER) as db:
         assert {
             row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        } == PRIVATE_BUSINESS_TABLES | PRIVATE_FTS_TABLES
+        } == PRIVATE_BUSINESS_TABLES | PRIVATE_FTS_TABLES | RESEARCH_TABLES
+        assert len(RESEARCH_TABLES) == 10
+        assert tuple(db.execute("SELECT * FROM agent_research_schema").fetchone()) == (1, 2)
         assert tuple(
             db.execute("SELECT owner_user_id,schema_version FROM agent_kb_meta").fetchone()
         ) == (OWNER, 1)

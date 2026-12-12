@@ -1,0 +1,181 @@
+.public-content-selection { position: relative; min-width: 0; }
+.public-selection-body { min-width: 0; }
+/* Keep the report's original width and position at every viewport size. */
+.public-selection-rail { min-width: 0; }
+.public-selection-rail[data-present="false"] { display: none; }
+.public-selection-tools {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--header-height, 72px) - 40px);
+  margin: 0;
+  color: var(--ink-primary, CanvasText);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
+}
+.public-selection-tools[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition-delay: 0s;
+  animation: public-selection-enter 180ms ease;
+}
+@keyframes public-selection-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.public-selection-tools blockquote {
+  box-sizing: content-box;
+  min-height: 0;
+  max-height: min(427px, 64dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border-default, #8093a3);
+  border-radius: 12px;
+  background: var(--bg-surface, Canvas);
+  box-shadow: var(--shadow-md, 0 4px 18px #0002);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.public-selection-footer {
+  flex-shrink: 0;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-default, #8093a3);
+  border-radius: 8px;
+  background: var(--bg-surface, Canvas);
+}
+.public-selection-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(44px, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.public-selection-actions > .selection-feedback { display: contents; }
+.public-selection-tools button,
+.public-selection-trigger {
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-default, #8093a3);
+  border-radius: 8px;
+  background: var(--bg-subtle, Canvas);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.public-selection-actions > button,
+.public-selection-actions > .selection-feedback > button {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 6px;
+  line-height: 16px;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.public-selection-tools button:hover { background: var(--bg-hover, #edf1f6); }
+.public-selection-tools :focus-visible,
+.public-selection-trigger:focus-visible { outline: 2px solid var(--brand-primary, #496cb5); outline-offset: 2px; }
+.public-selection-tools button:disabled { cursor: default; opacity: 0.6; }
+.public-selection-tools p { margin: 6px 0 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.public-selection-tools p:empty { display: none; }
+.public-content-selection [data-report-pointer] { white-space: pre-wrap; }
+
+/* Use only measured outer whitespace, without reserving an internal column. */
+.public-selection-rail[data-placement="right"] {
+  display: block;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(100% + 12px);
+}
+.public-selection-rail[data-placement="right"] .public-selection-tools {
+  position: sticky;
+  top: calc(var(--header-height, 72px) + 20px);
+}
+
+/* A user-opened panel keeps actions reachable without changing report geometry. */
+.public-selection-trigger {
+  position: fixed;
+  top: calc(var(--header-height, 72px) + 20px);
+  right: 48px;
+  z-index: 81;
+  background: var(--bg-surface, Canvas);
+  color: var(--ink-primary, CanvasText);
+  box-shadow: var(--shadow-md, 0 4px 18px #0002);
+}
+.public-selection-rail[data-placement="compact"] .public-selection-tools {
+  position: fixed;
+  top: calc(var(--header-height, 72px) + 60px);
+  right: 48px;
+  width: min(320px, calc(100vw - 60px));
+  max-height: calc(100dvh - var(--header-height, 72px) - 80px);
+  z-index: 80;
+  overflow-y: auto;
+}
+@media (pointer: coarse) {
+  .public-selection-tools button, .public-selection-trigger { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-selection-tools { transition: none; animation: none; transform: none; }
+}
+
+/* Source adapters reuse the same rail without wrapping or resizing the public reader. */
+.public-content-selection--external { display: contents; }
+.public-content-selection--external .public-selection-rail[data-placement="right"] {
+  position: fixed;
+  inset-inline-start: auto;
+  inset-block: auto;
+  top: calc(var(--header-height, 72px) + 20px);
+  z-index: 80;
+}
+.public-selection-context { display: block; margin-bottom: 6px; white-space: normal; }
+.public-selection-image { display: block; max-width: 100%; height: auto; margin-bottom: 8px; }
+.public-selection-footer { min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; }
+
+/* Overlay coordinates stay relative to the unchanged reading body. */
+.public-selection-body { position: relative; }
+
+/* The arrow keeps the previous cancel behavior outside the action grid. */
+.public-selection-tools .public-selection-dismiss {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 0 0 auto;
+  margin-top: 4px;
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-secondary, CanvasText);
+}
+
+/* Indent each excerpt paragraph visually; retain the exact original text/line breaks. */
+.public-selection-excerpt { display: block; white-space: normal; }
+.public-selection-paragraph {
+  display: block;
+  min-height: 1.65em;
+  white-space: pre-wrap;
+  text-indent: 2em;
+}
+
+/* Collapse blank display rows without removing whitespace from the source string. */
+.public-selection-paragraph[data-empty="true"] {
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+}

@@ -3,7 +3,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import AclGraphAnalysis from "./AclGraphAnalysis";
 import { resolveAclGraphSearch } from "./AclGraphTopic";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import type { Topic } from "./TopicPages";
 import { getAclGraphAnalysisStats, type AclGraphProblem } from "./aclgraph-analysis";
 import { kvFp8Benchmark, kvQuantizationProblems } from "./kv-quantization-data";
@@ -47,18 +46,7 @@ function ProgressLinks(problem: AclGraphProblem) {
   </ul>;
 }
 
-export function KvQuantizationTopicCard({ topic }: { topic: Topic }) {
-  const { problems, papers, prs, upstreamPrs, ascendPrs } = kvQuantizationStats;
-  return <TopicDirectoryCard
-    title={topic.title}
-    description={topic.description}
-    path={path}
-    summary={`${problems} 个技术问题 · ${prs} 条工程 PR`}
-    detail={`${papers} 篇论文`}
-    repositories={{ vllm: upstreamPrs, "vllm-ascend": ascendPrs }}
-    sections={sections}
-  />;
-}
+export { KvQuantizationTopicCard } from "./TopicDirectoryCards";
 
 function cacheSizeLabel(gib: number) {
   return gib < 1

@@ -3,14 +3,14 @@
     "id": "p5",
     "index": 5,
     "slug": "lifecycle-compile-recovery",
-    "title": "静态编译、捕获预热与冷启动 / 故障恢复的全生命周期摊销",
-    "shortTitle": "冷启动、复用与恢复",
-    "priorityBadge": "P1 · 弹性与冷启",
+    "title": "准备、恢复和回收，什么时候划算？",
+    "shortTitle": "启动、恢复与回收",
+    "priorityBadge": "阅读主题 · 生命周期",
     "gap": {
-      "background": "在弹性扩缩容、Serverless 冷启动、同进程引擎重启与故障恢复场景下，编译、捕获、状态恢复及销毁会有准备成本难以摊销、恢复依赖不完整和资源残留的问题。离线产物可跨实例保存，内核地址却随进程变化；图池、库工作区、KV Cache 与模型持久状态还具有不同所有者和寿命。图加载成功因而不足以证明服务已就绪。本题关注启动、重启、恢复与销毁的生命周期，在线运行期固定 HBM 内的图与 KV 分配由 P1 讨论。",
-      "existingLimitations": "虽然当前现有的工作（如 Medusa、Foundry、GCR、Breaking the Ice，以及 #21921、#22754、#67279、#67583）都尝试从离线物化、模板复用、增量检查点、阶段归因与生命周期接口角度缓解或解决这一问题，但是因为计时边界、可复用状态与恢复完成条件尚未统一，仍然没有彻底解决。Medusa 加速加载阶段恢复，其应用评测采用暖运行环境，在线计时不含离线物化，跨 GPU 与分布式状态恢复仍在边界之外；Foundry 依赖暖编译缓存和预先生成的 NVMe 归档，排除权重加载与完整容器冷启动，跨 rank 复用还要求执行流等价。GCR 将驱动控制状态与数据路径分离，以影子执行识别增量脏缓冲，但未闭合图模板、版本兼容、多 rank 通信及销毁回收的联合恢复过程；Breaking the Ice 提供 vLLM 引擎启动的分阶段诊断，却没有跨进程恢复机制，也未建立面向 MoE 等非线性行为的摊销控制。工程上，#21921 的静态编译需分钟级准备，相邻 #22631 另记录系统集成测试编译超时；#22754 的运行包缓存仍是已关闭未合并提案；#67279 揭示 cuBLAS 隐藏工作区会在图释放后继续占住图池；#67583 仍是开放的堆叠草稿，尚无树内模型采用。将这些局部机制并置，仍不能证明恢复提交时所有依赖共同有效，或反复启停后资源返回同一基线。",
-      "researchOpportunity": "因此我们从启动、重启、恢复与销毁的全生命周期计量及状态闭包方向出发，有机会在明确的负载与后端约束下缓解此问题，并检验收益能否覆盖新增成本。将离线准备、加载、编译、捕获或恢复、首请求和销毁放在同一时间线，以版本、模型、形状及并行拓扑校验恢复单元，只有依赖有效且资源归属清楚时才提交，失败则回滚回收。可检验假设是：依据实例寿命与复用量选择准备范围，能在强缓存和最佳静态方案之上获得持续净收益。用冷暖缓存、进程内外重启、版本变化与故障注入验证，联合报告输出一致性、首请求尾延迟、资源时间、残留、失败率及摊销临界点；简单缓存已足够时收缩主张。",
-      "keyTakeaway": "恢复的终点是依赖一致且可服务，优化的依据是计入准备与销毁后的累计净收益。"
+      "background": "冷启动、进程内重启和恢复涉及模板、内核、地址、数据及库持有者。图加载成功不等于服务就绪；释放图对象也不等于库工作区已归还。",
+      "existingLimitations": "已有物化、缓存和特定原址恢复方案。#20427 仍 OPEN，作者历史测试早于最新 main 同步；#67279 是 GB200/cuBLAS 清理案例，不能外推为 Ascend 同类泄漏。",
+      "researchOpportunity": "提前捕获与启动成本应在同环境核算回本点。排空（drain）先作为通用正确性约束；本题缺直接材料，不独立包装研究机会。",
+      "keyTakeaway": "计时边界、恢复依赖和资源所有者分开记录，累计净收益须实测。"
     },
     "papers": [
       {
@@ -470,33 +470,27 @@
         "vllmStatus": "merged_recent",
         "ascendApplicability": "cuda_specific_needs_port",
         "displayTitle": "关闭引擎时释放隐藏库工作区",
-        "summaryLine": "将线性代数库缓存工作区纳入引擎关闭流程，解除隐藏的图池引用，修复同进程再次捕获时的分配器断言。",
+        "summaryLine": "图对象释放后，ATen/cuBLAS 工作区仍可能持有池块；GB200 进程内关闭案例，不外推 Ascend。",
         "problem": "图捕获期间延迟分配的 cuBLAS 工作区来自全局图内存池，却由库缓存持续持有。即使模型和图对象已经释放，旧池仍有活跃分配，同进程下一个引擎再次捕获时会触发引用计数断言。",
         "optimization": "在 GPU 模型执行器的进程内关闭流程中，显式清理框架缓存的 cuBLAS 工作区，使库持有的隐藏引用随引擎销毁一并解除，从而允许图池实际回收。",
         "effectsAndLimits": {
           "resultSummary": "未提供端到端吞吐/延迟基准。作者复现主干连续测试中一项通过、一项失败的回归，修复后相关组合通过，加入捕获前内存预热提交用例后共三项通过。分配器快照显示，多词元预测与自适应验证配置在引擎关闭后残留的一个 32 MiB 活跃块降为零；证据支持故障修复和资源回收。",
-          "experimentalConditions": "作者在 GB200、CUDA、PyTorch 2.14.0 上使用 Qwen3.5-0.8B 验证同进程连续引擎测试，并通过带分配栈的设备内存快照比较关闭后的图池残留；主干持续集成亦出现相同失败。",
-          "limitations": "已于 2026 年 11 月 12 日合入上游 vLLM。仅多词元预测配置也观察到 32 MiB 残留，但修改后未重跑该配置；ROCm 未测试。同一设备上另有仍存活的进程内引擎不在支持范围。该修复不能推出跨进程恢复加速或长期故障循环的完整资源稳定性。"
+          "experimentalConditions": "GB200、torch 2.14.0、Qwen/Qwen3.5-0.8B；作者使用进程内引擎关闭与再次捕获测试及 allocator snapshot。",
+          "limitations": "释放图对象与清理库 workspace 是两个动作；清理还影响池外 cuBLAS 工作区。不支持同设备另一进程内引擎仍活跃的关闭场景；ROCm 未测试且未改动，没有 Ascend 同类泄漏证明。"
         },
         "ascendEvidence": "直接证据来自 CUDA 与 cuBLAS，未验证昇腾支持。迁移这一清理原则需确认 CANN 算子库工作区的所有权和释放接口，并验证反复启停后的 NPU 驻留内存。",
         "hardwareDependency": "已测平台为 GB200、CUDA 与 PyTorch 2.14.0；修复依赖框架提供的 cuBLAS 工作区清理能力，不能直接替代其他设备后端的释放机制。",
         "evidenceRefs": [
           {
-            "refId": "pr67279-root-cause",
-            "section": "PR 正文 · 问题与生命周期机制",
-            "quoteExcerpt": "A workspace created during CUDA Graph capture is allocated from the global graph pool and otherwise keeps that pool alive after its graphs are freed",
+            "refId": "ev-1",
+            "section": "PR 正文：库持有者与池回收（中文核验摘要）",
+            "quoteExcerpt": "图释放后，ATen 缓存的 cuBLAS workspace 可继续持有图池块；关闭时清工作区是独立动作。",
             "metrics": [],
-            "sourceUrl": "https://github.com/vllm-project/vllm/pull/67279"
-          },
-          {
-            "refId": "pr67279-memory",
-            "section": "PR 正文 · 资源回收与功能验证",
-            "quoteExcerpt": "Frees the 32 MiB workspace that was otherwise left in the graph pool after each such engine shuts down.",
-            "metrics": [
-              "32 MiB",
-              "3 passed"
-            ],
-            "sourceUrl": "https://github.com/vllm-project/vllm/pull/67279"
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/67279",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "5ce48661190f5af01d734dda28fcd8059b328f74",
+            "applicability": "GB200、torch 2.14.0、Qwen/Qwen3.5-0.8B；作者使用进程内引擎关闭与再次捕获测试及 allocator snapshot。"
           }
         ]
       },
@@ -554,21 +548,102 @@
             "sourceUrl": "https://github.com/vllm-project/vllm/pull/67583"
           }
         ]
+      },
+      {
+        "id": "pr-vllm-ascend-20427",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#20427",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 20427,
+        "title": "[Feature] Restore A5 MRV2 ACL graphs in place across sleep",
+        "displayTitle": "sleep 后原址恢复 A5 MRV2 图（开放 PR）",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/20427",
+        "state": "open",
+        "vllmStatus": "open_pr",
+        "ascendApplicability": "ascend_pr_available",
+        "ascendEvidence": "作者历史测试：950DT/A5，Qwen2.5-0.5B BF16、TP1，L1/L2 各十周期；测试在最新 main 同步前。",
+        "hardwareDependency": "作者历史测试：950DT/A5，Qwen2.5-0.5B BF16、TP1，L1/L2 各十周期；测试在最新 main 同步前。",
+        "summaryLine": "原 VA 恢复和保留图已有方案；仍 OPEN，历史测试早于最新 main 同步。",
+        "problem": "sleep 释放设备物理内存后，图仍绑定原地址，恢复需满足原址和状态依赖。",
+        "optimization": "在特定 A5 MRV2/CaMem 池上保留图并在 sleep/wake 后恢复原 VA 与设备数据，按资格检查约束组合。",
+        "effectsAndLimits": {
+          "resultSummary": "OPEN。存在原址恢复实现与作者历史测试记录；不能声称当前 head 已全量重测。",
+          "experimentalConditions": "作者历史测试：950DT/A5，Qwen2.5-0.5B BF16、TP1，L1/L2 各十周期；测试在最新 main 同步前。",
+          "limitations": "固定 head 575000fda83cf9c261aceeeecef589bf33b7cbf7；main df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab 的专家卸载仍拒绝 sleep。不得混称专家卸载 + sleep + PD/多卡已支持。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "PR 正文与固定 head（中文核验摘要）",
+            "quoteExcerpt": "在特定 A5 MRV2/CaMem 池上保留图并在 sleep/wake 后恢复原 VA 与设备数据，按资格检查约束组合。 OPEN。存在原址恢复实现与作者历史测试记录；不能声称当前 head 已全量重测。 固定 head 575000fda83cf9c261aceeeecef589bf33b7cbf7；main df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab 的专家卸载仍拒绝 sleep。不得混称专家卸载 + sleep + PD/多卡已支持。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/20427",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "575000fda83cf9c261aceeeecef589bf33b7cbf7",
+            "applicability": "作者历史测试：950DT/A5，Qwen2.5-0.5B BF16、TP1，L1/L2 各十周期；测试在最新 main 同步前。"
+          }
+        ]
       }
-    ]
+    ],
+    "definition": {
+      "scenario": "冷启动、短寿命实例、进程内重启与故障恢复。",
+      "trigger": "首次请求、缓存失配、恢复或关闭。",
+      "object": "模板、内核、VA、设备数据、图对象与库持有者。",
+      "currentBehavior": "离线物化、缓存、重绑定、特定 sleep 恢复与工作区清理已有方案。",
+      "impact": "准备开销与资源残留可能影响服务；不能跨环境相除求回本点。",
+      "constraints": "区分冷暖缓存及进程内外；多 rank 与专家卸载组合另验。",
+      "priorWorkBoundary": "强缓存和已有恢复先作基线；drain 缺直接本题证据。"
+    },
+    "assessment": {
+      "status": "needs_validation",
+      "reason": "统一摊销与联合恢复闭包只是候选，真实回本点属于 C 类待测。",
+      "observations": [
+        "Medusa、Foundry、GCR、Breaking the Ice 分别覆盖物化、模板、检查点与启动归因，计时边界不相同；#22754 为关闭未合并提案，#67583 为开放草稿。",
+        "Ascend #20427 OPEN：特定 A5 MRV2 的 CaMem 池原 VA 恢复与保留图；作者 950DT、Qwen2.5-0.5B BF16 TP1、L1/L2 各十周期测试在最新 main 同步前。",
+        "vLLM #67279 MERGED：GB200、torch 2.14.0、Qwen3.5-0.8B 进程内关闭时，图对象释放后仍可被 ATen/cuBLAS workspace 持有；清工作区是另一动作。"
+      ],
+      "inference": "排空是释放前需满足的通用正确性约束，本题没有直接关闭协议材料；WiSP drained barrier 只作相邻机制。两个分别可用的恢复/卸载机制不能推出组合可用。",
+      "validation": "同软硬件测离线准备、启动增量、单请求净节省、图命中率和实例寿命；反复启停/sleep-wake 后核对输出、活跃块与 allocator 快照，再求提前捕获的回本点和多 rank 恢复边界。",
+      "stopCondition": "简单缓存已足够或累计净收益不正时收缩主张；取得同环境测量后再重开。",
+      "sourceRefs": [
+        {
+          "refId": "pr-20427",
+          "section": "PR #20427（中文核验摘要）",
+          "quoteExcerpt": "OPEN；作者历史 sleep/wake 测试在最新 main 同步前，不能当当前 head 重测。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/20427",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "575000fda83cf9c261aceeeecef589bf33b7cbf7",
+          "applicability": "截至 2026-12-09 的 PR 正文与固定 head，未由本棒复现"
+        },
+        {
+          "refId": "pr-67279",
+          "section": "PR #67279（中文核验摘要）",
+          "quoteExcerpt": "图对象与 ATen/cuBLAS workspace 是不同持有者；仅 CUDA/GB200 进程内关闭案例。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm/pull/67279",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "5ce48661190f5af01d734dda28fcd8059b328f74",
+          "applicability": "截至 2026-12-09 的 PR 正文与固定 head，未由本棒复现"
+        }
+      ]
+    }
   },
   {
     "id": "p6",
     "index": 6,
     "slug": "heterogeneous-workflow-orchestration",
-    "title": "多模态、投机解码与 Agent 复杂工作流下的异构子图编排与端到端归因",
-    "shortTitle": "复杂工作流与子图编排",
-    "priorityBadge": "P1 · 前沿工作流",
+    "title": "多个子任务怎样交接、取消和算总收益？",
+    "shortTitle": "子任务交接与总收益",
+    "priorityBadge": "阅读主题 · 编排边界",
     "gap": {
-      "background": "在视觉与音频编码、草稿生成与目标验证、多分支 Agent 工具调用交织的服务场景下，跨子图依赖、请求分支与外部工具会有状态寿命和提交边界错位的问题。工具异步返回可能改变分支身份，请求取消也未必立即停止已提交的设备任务；迟到结果与仍被占用的缓存须按完成关系隔离。本题把后端、图模式及推测长度作为编排层实验变量，检查提交、取消及服务反馈；单次设备重放的地址和状态消费安全由 P2 讨论，局部资源争用模型由 P3 讨论。",
-      "existingLimitations": "虽然当前现有的工作（如 SGLang、SpecInfer、Taskflow、ACRoBat，以及 #22172、#22217、#66067、#68831）都尝试从结构化程序执行、树形验证、异构任务调度、编译与运行时分工及编码器或草稿图接入角度缓解或解决这一问题，但是因为这些机制承担变化的层次和保证的语义不同，仍然没有彻底解决。SGLang 处理模型程序及前缀复用，其程序图并非设备重放图；SpecInfer 并行验证候选树，尚未统一动态候选拓扑与静态图变体的组合；Taskflow 已能编排 CPU/GPU 主机与设备任务，却未验证语言模型 Agent 的外部工具提交和取消事务；ACRoBat 分担编译期分析与运行时自动组批，未统一异构捕获子图的生命周期。工程上，#22172 打通本地草稿与预填充、解码服务，但生产比较同时改变草稿方法、投机长度及相关执行路径；#22217 分别改进音频图、外围同步和位置查表，仍缺完整服务消融；#66067 统一视觉编码器接入协议，提供的是行为保持证据；#68831 已给出同后端音频图对照，却仍限于特定子链，输出与调度反馈也未被固定。所选证据尚未共同验证跨请求分支、模型状态、设备完成和外部操作提交的组合语义，也未充分解释局部收益如何经过这些反馈转化为服务收益。",
-      "researchOpportunity": "因此我们从跨子图、请求分支与外部工具的提交和取消契约方向出发，有机会在明确的负载与后端约束下缓解此问题，并检验收益能否覆盖新增成本。区分设备提交、完成与对外提交，按分支身份隔离迟到结果，以工具声明的幂等或补偿语义约束重试。将后端、图模式和推测长度作为编排层实验变量，局部争用建模交由 P3。先固定输入、工具响应、分支和验证轨迹作同后端图开关对照，再允许排队、组批和接受率反馈。在未参与建模与调参的留出测试负载上，比较最佳静态配置、有限图族及已有控制器，检验决策损失能否预测并改善；计入启动、切换和协调成本，报告输出质量、取消回收、成功提交词元成本、端到端尾延迟及达标吞吐。",
-      "keyTakeaway": "异构子图的价值，取决于跨层提交语义是否一致，以及局部节省能否兑现为服务达标收益。"
+      "background": "编码器、草稿和目标模型可以分别使用设备图。程序分支、请求取消与外部工具提交属于更上层语义，不能直接等同于设备图重放。",
+      "existingLimitations": "SGLang、SpecInfer、Taskflow、ACRoBat 与附卡 PR 已覆盖不同层次的编排和图接入。已有控制器、静态配置和有限图族应先作为方案；外部工具语义单列。",
+      "researchOpportunity": "",
+      "keyTakeaway": "设备图 ≠ 程序图。当前暂无明确独立图研究候选；缺组合测试不等于缺通用解决办法。"
     },
     "papers": [
       {
@@ -1100,6 +1175,40 @@
           }
         ]
       }
-    ]
+    ],
+    "definition": {
+      "scenario": "编码器、草稿、目标模型与外部工具协作。",
+      "trigger": "分支变化、迟到结果、取消或后端/推测长度变化。",
+      "object": "子图、请求身份、完成与对外提交边界。",
+      "currentBehavior": "已有 graph 接口、任务控制器和有限图族负责不同层次。",
+      "impact": "需分开判断状态隔离与端到端总成本。",
+      "constraints": "P2 负责单次设备重放；工具幂等、补偿与事务语义单列。",
+      "priorWorkBoundary": "现有方案可能足够，暂不强立独立图候选。"
+    },
+    "assessment": {
+      "status": "no_candidate",
+      "reason": "暂无明确独立图研究候选；先使用已有控制器、静态配置与有限图族。",
+      "observations": [
+        "SGLang 的程序图不是设备重放图；Taskflow 的任务依赖不能直接证明外部工具事务。附卡 #22172/#22217/#66067/#68831 各自只覆盖其子链。",
+        "FreeToken 的图兼容缓存可交叉参见 P1；CCAMoE v1 提供分段图与专家调度近邻，不能据此验证工具取消。",
+        "Ascend #21680 改变 DSpark suffix 专家选择；它不是原路由不变的精确卸载基线。"
+      ],
+      "inference": "当前材料不足以支持把跨层取消另立为 ACL Graph 科研缺口；外部工具问题需要独立领域证据。",
+      "validation": "需要时先固定输入、工具响应、分支与验证轨迹做同后端图开关对照，再放开排队/组批/接受率反馈，分层测取消回收、输出质量、端到端尾延迟与 SLO goodput。",
+      "stopCondition": "只有发现现有控制器与有限图族无法解释的可重复设备图损失，并有同语义证据，才重开候选。",
+      "sourceRefs": [
+        {
+          "refId": "pr-21680",
+          "section": "PR #21680（中文核验摘要）",
+          "quoteExcerpt": "DSpark expert-pool routing 改变 suffix 专家选择，不能作为原路由不变的精确卸载基线。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/21680",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "4a7e0cd6ac1ebff7798c3095159a58c4203c0f81",
+          "applicability": "截至 2026-12-09 的 PR 正文与固定 head，未由本棒复现"
+        }
+      ]
+    }
   }
 ]

@@ -1,0 +1,358 @@
+{
+  "abstract": "",
+  "asOf": "2000-01-01T00:00:00Z",
+  "coverage": {
+    "endDate": "2000-01-01T00:00:00Z",
+    "startDate": "2000-01-01T00:00:00Z",
+    "searchTerms": [
+      "synthetic KV cache eviction",
+      "synthetic batched inference"
+    ],
+    "sources": [
+      {
+        "note": "合成论文检索为空。",
+        "queries": [
+          {
+            "query": "synthetic cache paper",
+            "returned": 0,
+            "status": "complete"
+          }
+        ],
+        "returned": 0,
+        "source": "fixture-papers",
+        "status": "complete",
+        "total": 0
+      },
+      {
+        "note": "合成 PR 检索只返回示例条目。",
+        "queries": [
+          {
+            "query": "fixture cache eviction",
+            "returned": 1,
+            "status": "complete"
+          },
+          {
+            "query": "fixture memory tradeoff",
+            "returned": 0,
+            "status": "complete"
+          }
+        ],
+        "repository": "org/repo",
+        "returned": 1,
+        "source": "fixture-prs",
+        "status": "complete"
+      },
+      {
+        "note": "另一组合成检索不返回条目。",
+        "queries": [
+          {
+            "query": "fixture throughput",
+            "returned": 0,
+            "status": "complete"
+          },
+          {
+            "query": "fixture cache block size",
+            "returned": 0,
+            "status": "complete"
+          }
+        ],
+        "repository": "org/empty-fixture",
+        "returned": 0,
+        "source": "fixture-extra",
+        "status": "complete"
+      }
+    ]
+  },
+  "gaps": [
+    {
+      "id": "fixture-gap-1",
+      "observation": "合成示例只列出两类缓存策略，未提供真实基准结果。",
+      "question": "长短请求混合时，两类策略的显存峰值如何变化？",
+      "sourceIds": [
+        "fixture-pr-1"
+      ],
+      "status": "待验证假设",
+      "title": "混合请求的显存权衡",
+      "validation": "在固定合成请求序列上记录缓存占用与淘汰次数。"
+    },
+    {
+      "id": "fixture-gap-2",
+      "observation": "合成示例不包含跨设备测量。",
+      "question": "缓存块大小是否会改变两类策略的吞吐排序？",
+      "sourceIds": [
+        "fixture-pr-1"
+      ],
+      "status": "待验证假设",
+      "title": "块大小与吞吐的关系",
+      "validation": "使用相同合成负载，逐档调整块大小并记录吞吐。"
+    }
+  ],
+  "generation": {
+    "capturedAt": "2000-01-01T00:00:00Z",
+    "evidenceVersion": "fixture-evidence-v1",
+    "model": "synthetic-model",
+    "provider": "fixture-provider",
+    "status": "synthetic"
+  },
+  "limitations": [
+    "本报告完全由合成数据组成，仅用于测试稀疏报告阅读。",
+    "示例 PR 不对应任何真实工程变更。",
+    "未提供论文、完整摘要或正文章节。",
+    "显存与吞吐关系均为待验证问题，不能用作性能结论。"
+  ],
+  "methodology": {
+    "exclusionCriteria": [
+      "排除任何真实个人记录与未提供来源的性能结论。"
+    ],
+    "inclusionCriteria": [
+      "仅纳入本文件内明确标识的合成条目。"
+    ],
+    "scope": "批量推理中的合成 KV 缓存淘汰示例。",
+    "searchDate": "2000-01-01T00:00:00Z",
+    "searchStrategy": "使用固定合成检索词构造一个 PR 与两个待验证问题。",
+    "synthesis": "对比按访问频率与缓存年龄淘汰的概念差异，不推断真实性能。",
+    "type": "synthetic-fixture"
+  },
+  "papers": [],
+  "pendingPRIds": [],
+  "prCoverage": {
+    "direct": 1,
+    "excluded": 0,
+    "fetched": 1,
+    "pending": 0,
+    "related": 0,
+    "screened": 1,
+    "summarized": 1
+  },
+  "prDecisions": [
+    {
+      "reason": "合成条目直接描述缓存淘汰策略。",
+      "relevance": "direct",
+      "sourceId": "fixture-pr-1"
+    }
+  ],
+  "prProgress": [
+    {
+      "effects_and_limits": "合成测量示例不提供真实性能提升；仅展示缓存占用与吞吐的权衡。",
+      "evidenceLevel": "合成示例，无真实测量证据。",
+      "number": 101,
+      "optimization": "分别按访问频率与缓存年龄选择待淘汰的 KV 块。",
+      "problem": "固定显存预算下如何保留适合长上下文请求的缓存块？",
+      "relevance": "direct",
+      "relevanceReason": "合成内容直接讨论批量推理的缓存管理。",
+      "repository": "org/repo",
+      "sourceId": "fixture-pr-1",
+      "sourceIds": [
+        "fixture-pr-1"
+      ],
+      "status": "open",
+      "title": "合成示例：按访问频率与按缓存年龄淘汰 KV 块",
+      "url": "https://example.org/org/repo/pull/101",
+      "workId": "fixture-pr-1"
+    }
+  ],
+  "publication": {
+    "notice": "完全合成的公开测试样本，不包含真实研究结论。",
+    "stage": "fixture"
+  },
+  "pullRequests": [
+    {
+      "closedAt": null,
+      "createdAt": "2000-01-01T00:00:00Z",
+      "event": "updated",
+      "eventAt": "2000-01-01T00:00:00Z",
+      "evidenceLevel": "synthetic",
+      "id": "fixture-pr-1",
+      "mergedAt": null,
+      "number": 101,
+      "repository": "org/repo",
+      "state": "open",
+      "summary": "用两类合成缓存淘汰策略说明待验证的工程权衡。",
+      "title": "合成示例：按访问频率与按缓存年龄淘汰 KV 块",
+      "updatedAt": "2000-01-01T00:00:00Z",
+      "url": "https://example.org/org/repo/pull/101",
+      "workId": "fixture-pr-1"
+    }
+  ],
+  "query": "比较批量推理的两类 KV 缓存淘汰策略在长上下文场景下的显存与吞吐权衡，并整理公开工程材料中的待验证问题",
+  "references": [
+    {
+      "evidenceLevel": "synthetic",
+      "id": "fixture-pr-1",
+      "kind": "pr",
+      "title": "合成示例：按访问频率与按缓存年龄淘汰 KV 块",
+      "url": "https://example.org/org/repo/pull/101",
+      "workId": "fixture-pr-1",
+      "year": "2000"
+    }
+  ],
+  "requestedDays": 30,
+  "researchProcess": {
+    "deadlineSeconds": 10,
+    "elapsedSeconds": 1.0,
+    "modelCalls": [
+      {
+        "elapsedSeconds": 0.25,
+        "role": "fixture-plan",
+        "status": "synthetic",
+        "tokens": 10,
+        "usageEstimated": true
+      },
+      {
+        "elapsedSeconds": 0.25,
+        "role": "fixture-retrieve",
+        "status": "synthetic",
+        "tokens": 10,
+        "usageEstimated": true
+      },
+      {
+        "elapsedSeconds": 0.25,
+        "role": "fixture-synthesize",
+        "status": "synthetic",
+        "tokens": 10,
+        "usageEstimated": true
+      },
+      {
+        "elapsedSeconds": 0.25,
+        "role": "fixture-review",
+        "status": "synthetic",
+        "tokens": 10,
+        "usageEstimated": true
+      }
+    ],
+    "prBatches": [
+      {
+        "sourceIds": [
+          "fixture-pr-1"
+        ],
+        "status": "synthetic"
+      }
+    ],
+    "stopReason": "synthetic-fixture-complete",
+    "supplementRounds": [],
+    "version": 1
+  },
+  "researchQuestions": [],
+  "review": {
+    "checks": [
+      {
+        "approved": true,
+        "citationCheck": {
+          "checkedStatements": 1,
+          "sourceIds": [
+            "fixture-pr-1"
+          ]
+        },
+        "evidenceIds": [
+          "fixture-pr-1"
+        ],
+        "formatAttempts": 1,
+        "gapAssessments": [
+          {
+            "gapId": "fixture-gap-1",
+            "reason": "合成问题仅用于展示待验证假设，不代表已发现研究空白。",
+            "sourceIds": [
+              "fixture-pr-1"
+            ],
+            "verdict": "hypothesis"
+          },
+          {
+            "gapId": "fixture-gap-2",
+            "reason": "合成问题仅用于展示待验证假设，不代表已发现研究空白。",
+            "sourceIds": [
+              "fixture-pr-1"
+            ],
+            "verdict": "hypothesis"
+          }
+        ],
+        "issues": [],
+        "pass": 1,
+        "prAssessments": [
+          {
+            "reason": "来源是保留域名上的合成缓存示例。",
+            "relevanceSupported": true,
+            "sourceId": "fixture-pr-1",
+            "sourceIds": [
+              "fixture-pr-1"
+            ],
+            "verdict": "direct"
+          }
+        ],
+        "reviewBatches": [
+          {
+            "formatAttempts": 1,
+            "gapIds": [],
+            "kind": "pr",
+            "sourceIds": [
+              "fixture-pr-1"
+            ],
+            "status": "synthetic"
+          },
+          {
+            "formatAttempts": 1,
+            "gapIds": [
+              "fixture-gap-1",
+              "fixture-gap-2"
+            ],
+            "kind": "gaps",
+            "sourceIds": [],
+            "status": "synthetic"
+          }
+        ],
+        "reviewedGapCount": 2
+      }
+    ],
+    "diagnostics": [],
+    "evidenceIds": [
+      "fixture-pr-1"
+    ],
+    "gapAssessments": [
+      {
+        "gapId": "fixture-gap-1",
+        "reason": "合成问题仅用于展示待验证假设，不代表已发现研究空白。",
+        "sourceIds": [
+          "fixture-pr-1"
+        ],
+        "verdict": "hypothesis"
+      },
+      {
+        "gapId": "fixture-gap-2",
+        "reason": "合成问题仅用于展示待验证假设，不代表已发现研究空白。",
+        "sourceIds": [
+          "fixture-pr-1"
+        ],
+        "verdict": "hypothesis"
+      }
+    ],
+    "issues": [],
+    "notice": "合成审阅记录仅验证测试样本的来源引用自洽。",
+    "prAssessments": [
+      {
+        "reason": "来源是保留域名上的合成缓存示例。",
+        "relevanceSupported": true,
+        "sourceId": "fixture-pr-1",
+        "sourceIds": [
+          "fixture-pr-1"
+        ],
+        "verdict": "direct"
+      }
+    ],
+    "publicationCitationCheck": {
+      "checkedStatements": 1,
+      "sourceIds": [
+        "fixture-pr-1"
+      ]
+    },
+    "reviewedGapCount": 2,
+    "revisionUsed": false,
+    "roundsUsed": 1,
+    "status": "synthetic"
+  },
+  "revision": 1,
+  "sections": [],
+  "status": "synthetic",
+  "synthesisStatus": "sparse-fixture",
+  "taxonomy": [],
+  "title": "比较批量推理的两类 KV 缓存淘汰策略在长上下文场景下的显存与吞吐权衡，并整理公开工程材料中的待验证问题",
+  "version": "synthetic-sparse-v1"
+}

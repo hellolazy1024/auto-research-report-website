@@ -4,21 +4,24 @@ import type { Entry, Topic } from "./TopicPages";
 import { evidenceTimeline, safeTopicSource, type ResearchReport } from "./topic-report";
 import "./topic-research-report.css";
 
-export function EvidenceTimeline({ topic, report }: { topic: Topic; report?: ResearchReport }) {
+export function EvidenceTimeline({ topic, report, scrollable = false }: { topic: Topic; report?: ResearchReport; scrollable?: boolean }) {
   const rows = evidenceTimeline(topic, report);
   if (!rows.length) return report ? null : <p className="survey-muted">当前筛选下没有 PR 收录记录。</p>;
   const maximum = Math.max(1, ...rows.map((row) => row.synthesized + row.pending));
-  const cell = 640 / rows.length;
+  const chartWidth = scrollable ? Math.max(680, 40 + rows.length * 64) : 680;
+  const cell = (chartWidth - 40) / rows.length;
+  const multiYear = rows[0].day.slice(0, 4) !== rows[rows.length - 1].day.slice(0, 4);
   const title = report ? "工程证据的持续积累" : "PR 收录趋势";
   return <figure className="survey-trend">
     <div className="survey-chart-heading"><h3>{title}</h3><div className="survey-chart-legend">
       {report ? <><span><i className="synthesized" />已综合</span><span><i className="pending" />待研究</span></>
         : <span><i className="synthesized" />收录 PR</span>}
     </div></div>
-    <svg viewBox="0 0 680 185" role="img" aria-label={report
+    <div className={scrollable ? "specdec-trend-scroll" : undefined} tabIndex={scrollable ? 0 : undefined} role={scrollable ? "region" : undefined} aria-label={scrollable ? "PR 收录趋势，可横向滚动查看全部日期" : undefined}>
+    <svg viewBox={`0 0 ${chartWidth} 185`} style={scrollable ? { minWidth: chartWidth } : undefined} role="img" aria-label={report
       ? "按日报收录日统计的专题 PR 证据数量，区分已综合和待研究"
       : "按日报收录日统计的专题去重 PR 数量"}>
-      <line x1="25" y1="145" x2="665" y2="145" stroke="#dbe5df" />
+      <line x1="25" y1="145" x2={chartWidth - 15} y2="145" stroke="#dbe5df" />
       {rows.map((row, index) => {
         const total = row.synthesized + row.pending;
         const height = total / maximum * 130;
@@ -29,12 +32,13 @@ export function EvidenceTimeline({ topic, report }: { topic: Topic; report?: Res
           <title>{description}</title>
           <rect x={x} y={145 - height} width={cell * .64} height={height} rx="2" fill="#e0e9e2" />
           <rect x={x} y={145 - reviewed} width={cell * .64} height={reviewed} rx="2" fill="#367b61" />
-          {(index === 0 || index === rows.length - 1 || index % Math.max(1, Math.ceil(rows.length / 6)) === 0) &&
-            <text x={x + cell * .32} y="165" textAnchor="middle" fill="#6b7d72" fontSize="10">{row.day.slice(5)}</text>}
+          {(scrollable || index === 0 || index === rows.length - 1 || index % Math.max(1, Math.ceil(rows.length / 6)) === 0) &&
+            <text x={x + cell * .32} y="165" textAnchor="middle" fill="#6b7d72" fontSize="10">{scrollable && multiYear ? row.day : row.day.slice(5)}</text>}
         </g>;
       })}
       <text x="21" y="12" fill="#6b7d72" fontSize="10">{maximum} 条</text>
     </svg>
+    </div>
     <figcaption>{report
       ? "数量来自日报取材索引，反映证据积累与研究进度；不用于比较技术性能或判断领域热度。"
       : "按 PR 身份去重，日期为日报收录日，仅展示所选社区和子方向下有收录记录的日期。"}</figcaption>

@@ -1,0 +1,5 @@
+.wb-feedback-query-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; min-width: 0; margin: 8px 0; }
+.wb-feedback-query-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wb-feedback-query-filters input, .wb-feedback-query-filters select { width: 100%; min-width: 0; box-sizing: border-box; }
+.wb-feedback-query-filters p { grid-column: 1 / -1; }
+.wb-agent-note-results article { overflow-wrap: anywhere; }

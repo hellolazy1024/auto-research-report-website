@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import json
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from threading import Event, get_ident
@@ -110,7 +111,18 @@ def test_admin_worker_health_is_safe_and_member_denied(env):
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     health = response.json()
     assert health["v4"] is True
-    assert set(health["workers"]) == {"outbox", "coldRetention", "notesPullSync"}
+    assert set(health["workers"]) == {
+        "outbox",
+        "coldRetention",
+        "notesPullSync",
+        "unstartedTurns",
+        "feedbackAI",
+    }
+    unstarted = health["workers"]["unstartedTurns"]
+    assert unstarted["enabled"] and unstarted["running"]
+    assert unstarted["interval_seconds"] == 15
+    assert unstarted["pending_backlog"] == 0
+    assert not health["workers"]["feedbackAI"]["enabled"]
     assert not health["workers"]["notesPullSync"]["enabled"]
     assert health["retrievalCache"]["max_bytes"] <= 512 * 1024 * 1024
     metrics = health["sqliteWriter"]
@@ -139,6 +151,54 @@ def test_readyz_v3_contract_and_failed_critical_worker(worlds):
     current.client.portal.call(current.app.state.agent_cold_retention.stop)
     response = current.client.get("/readyz")
     assert response.status_code == 503 and response.json()["status"] == "degraded"
+
+
+def test_readyz_primed_no_proc_watch_survives_exhaustion(env, monkeypatch):
+    from research_workbench.agent_storage import control_schema as control
+
+    monkeypatch.setattr(control, "_proc_fd_available", lambda: False)
+    assert env.client.get("/readyz").status_code == 200
+
+    def forbidden():
+        raise AssertionError("primed control watch must not allocate another instance")
+
+    monkeypatch.setattr(control, "_inotify_functions", forbidden)
+    worker = AgentOutboxWorker(env.control, env.kb, env.research, clock=env.clock)
+    for _ in range(10):
+        assert env.client.get("/readyz").status_code == 200
+        worker.run_once()
+    assert worker.health()["consecutive_failures"] == 0
+
+
+def test_b2_real_lifespan_restart_reaps_without_request_and_stops_worker(env):
+    turn = env.reserve()
+    old_worker = env.app.state.agent_unstarted_reconciler
+    assert old_worker.health()["running"]
+    env.client.__exit__(None, None, None)
+    assert not old_worker.health()["running"]
+    assert env.app.state.agent_unstarted_reconciler is None
+    env.clock.value += 60
+    env.client.__enter__()
+    runtime = env.app.state.agent_runtime
+    worker = env.app.state.agent_unstarted_reconciler
+    until = time.monotonic() + 5
+    while worker.health()["processed_total"] != 1 and time.monotonic() < until:
+        time.sleep(0.01)
+    assert worker.health()["processed_total"] == 1
+    assert runtime.states == {}  # No HTTP status read, connect or execution was needed.
+    row = runtime.ledger.turn(turn["turnId"])
+    assert (row["state"], row["charged_turn"], row["error_code"]) == (
+        "released",
+        0,
+        "stream_start_timeout",
+    )
+    with runtime.kb_store.connection(OWNER) as db:
+        assert (
+            db.execute(
+                "SELECT state FROM agent_turns WHERE turn_id=?", (turn["turnId"],)
+            ).fetchone()[0]
+            == "cancelled"
+        )
 
 
 def test_notes_runner_lifecycle_and_health_projection(worlds):
@@ -597,3 +657,32 @@ def test_crashed_delivery_reclaim_does_not_exceed_attempt_budget(env, monkeypatc
     monkeypatch.setattr(worker, "_prepare", lambda _: pytest.fail("retry budget exhausted"))
     assert worker.run_once()["results"][0]["state"] == "quarantined"
     assert worker.health()["quarantined_count"] == 1
+
+
+def test_feedback_worker_is_hosted_and_appears_in_admin_health(worlds, monkeypatch):
+    from functools import partial
+
+    from research_workbench.config import FeedbackCycleConfig
+
+    monkeypatch.setattr(
+        matrix,
+        "WorkbenchConfig",
+        partial(
+            matrix.WorkbenchConfig,
+            feedback_reviewer_ids=frozenset({OWNER}),
+            feedback_cycle=FeedbackCycleConfig(
+                enabled=True, reviewer_id=OWNER, first_due="2099-01-01T03:00:00+08:00"
+            ),
+        ),
+    )
+    api = worlds()
+    worker = api.app.state.feedback_scheduler
+    assert worker is not None and worker.task is not None
+    result = api.request("GET", "/api/admin/workers/health", owner=ADMIN)
+    assert result.status_code == 200
+    assert result.json()["workers"]["feedbackAI"]["enabled"]
+    assert result.json()["workers"]["feedbackAI"]["running"]
+    api.client.portal.call(worker.stop)
+    assert api.client.get("/readyz").status_code == 503
+    api.client.portal.call(worker.start)
+    assert api.client.get("/readyz").status_code == 200

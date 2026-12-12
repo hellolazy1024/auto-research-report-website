@@ -1,3 +1,6 @@
+import flowIndex from "../../public/word-reports/flow-index.json";
+import { uniquePRs } from "../pages/ReportTrends";
+import type { IndexedPR } from "../pages/InferenceMap";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
@@ -54,6 +57,27 @@ describe("command search loaded topics and fallback", () => {
 });
 
 describe("pure command search query filtering", () => {
+  it.each(["OPset", "SwiGLU", "冗余清零", "Hydragen", "FlashAttention", "级联注意力"])("finds the operator topic for %s before and after loading", query => {
+    for (const source of [topics, undefined]) {
+      const results = computeCommandSearchResults({ ...inputs, topics: source, query, category: "topic" });
+      expect(results.find(row => row.id === "topic-operator-optimization")?.to).toBe("/topics/operator-optimization");
+    }
+  });
+
+  it.each([
+    ["EngineTailor", "engine-architecture", "enginetailor"],
+    ["2611.37129", "engine-architecture", "enginetailor"],
+    ["https://arxiv.org/pdf/2611.37129", "engine-architecture", "enginetailor"],
+    ["Atrex-Bench", "kernel-integration", "atrex"],
+    ["AKA", "kernel-integration", "atrex"],
+  ])("opens the RSI paper for %s", (query, problem, card) => {
+    for (const source of [topics, undefined]) {
+      const results = computeCommandSearchResults({ ...inputs, topics: source, query, category: "topic" });
+      const paper = results.find(row => row.id === `topic-rsi-card-${card}`);
+      expect(paper?.to).toBe(`/topics/rsi?view=analysis&problem=${problem}&card=${card}`);
+    }
+  });
+
   it.each(["loaded", "fallback"])("finds distributed parallel entry points and source cards with %s topics", mode => {
     const source = mode === "loaded" ? topics : undefined;
     for (const query of ["分布式并行计算优化", "PCP", "tensor parallelism", "data parallelism", "expert parallelism"]) {
@@ -143,5 +167,74 @@ describe("pure command search query filtering", () => {
     expect(computeCommandSearchResults({ ...source, query: "Alice", category: "mod" }).map(row => row.to)).toEqual(["/group-mods/engine-mod"]);
     expect(computeCommandSearchResults({ ...source, query: "decode", category: "topic" }).some(row => row.to === "/?stage=decode")).toBe(true);
     for (const [category, kind] of [["report", "report"], ["pr", "pr"], ["mod", "mod"]] as const) expect(computeCommandSearchResults({ ...source, query: "", category }).every(row => row.kind === kind)).toBe(true);
+  });
+});
+
+
+describe("published bilingual daily PR search (#240)", () => {
+  const prs = uniquePRs(flowIndex.entries);
+  const search = (query: string, entries = prs) => computeCommandSearchResults({ ...inputs, category: "pr", query, deduplicatedPRs: entries });
+  it.each([
+    ["sleep", "vllm-ascend", "20427"], ["SLEEP", "vllm-ascend", "20427"],
+    ["offload", "vllm-ascend", "18604"], ["offload", "vllm-ascend", "21256"],
+    ["workspace", "vllm", "67279"], ["workspaces", "vllm", "67279"],
+    ["in process shutdown", "vllm", "67279"], ["in-process shutdown", "vllm", "67279"],
+    ["exact-expert offload", "vllm-ascend", "18604"], ["休眠", "vllm-ascend", "20427"],
+    ["卸载", "vllm-ascend", "18604"], ["工作区", "vllm", "67279"], ["#20427", "vllm-ascend", "20427"],
+  ])("finds daily %s -> %s #%s with its pinned destination", (query, repo, number) => {
+    const workId = `github:vllm-project/${repo}#${number}`;
+    const row = prs.find(item => item.workId === workId)!;
+    const result = search(query).find(item => item.id === `pr-${workId}`);
+    expect(result?.to).toBe(`/reports/${row.day}?section=${row.number}&version=${row.version}`);
+    expect(result?.title).toBe(row.title);
+  });
+  it("retains date, repository and stage searches and keeps topics distinct from daily reports", () => {
+    const row = prs.find(item => item.workId.endsWith("#67279"))!;
+    for (const query of [row.day, "vllm", "资源回收", "67279"]) expect(search(query, [row]).some(item => item.id === `pr-${row.workId}`)).toBe(true);
+    const results = search("workspace");
+    expect(results.some(item => item.id.startsWith("topic-pr-"))).toBe(true);
+    expect(results.some(item => item.id === `pr-${row.workId}`)).toBe(true);
+    expect(search("unrelated-zebra-submarine-999999")).toEqual([]);
+  });
+  it("merges later English and Chinese aliases without changing the first fixed link or source inputs", () => {
+    const first = { day: "2026-11-20", version: "first", stage: "decode", number: "A2", workId: "github:vllm-project/vllm-ascend#99999", title: "新中文标题" };
+    const later = { ...first, day: "2026-11-18", version: "older", number: "A7", stage: "prefill", title: "旧中文标题", originalTitle: "Expert offload", searchText: "paged-workspaces" };
+    const snapshots = JSON.stringify([first, later]);
+    const merged = uniquePRs([first, later]);
+    expect(merged[0]).toMatchObject({ ...first, stage: "classification_conflict" });
+    for (const query of ["offload", "paged workspaces", "旧中文标题", "新中文标题"]) expect(search(query, merged).find(item => item.id === `pr-${first.workId}`)?.to).toBe("/reports/2026-11-20?section=A2&version=first");
+    expect(JSON.stringify([first, later])).toBe(snapshots);
+  });
+  it("searches actual flow_index output when the latest report omits the optional originalTitle", async () => {
+    // The browser TS config has no Node globals; keep these test-only imports dynamic.
+    const childProcessModule = "node:child_process", processModule = "node:process";
+    const [{ execFileSync }, { default: process }] = await Promise.all([import(childProcessModule), import(processModule)]);
+    const python = process.env.RESEARCH_WORKBENCH_PYTHON || process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+    const index: { entries: IndexedPR[] } = JSON.parse(execFileSync(python, ["scripts/pr_search_fixture.py"], { encoding: "utf8" }));
+    const snapshots = structuredClone(index.entries);
+    const workId = "github:vllm-project/vllm-ascend#20427";
+    const observations = index.entries.filter(item => item.workId === workId);
+    expect(observations).toHaveLength(2);
+    const [first, older] = observations;
+    expect(first.day > older.day).toBe(true);
+    expect(first).not.toHaveProperty("originalTitle");
+    expect(first.searchText?.toLowerCase()).not.toContain("sleep");
+    expect(older.originalTitle?.toLowerCase()).toContain("sleep");
+
+    const merged = uniquePRs(index.entries);
+    expect(merged).toHaveLength(2);
+    for (const query of ["sleep", "SLEEP", "Older display title"]) {
+      expect(search(query, merged).filter(item => item.id === `pr-${workId}`)).toEqual([
+        expect.objectContaining({ title: first.title, to: `/reports/${first.day}?section=${first.number}&version=${first.version}` }),
+      ]);
+      expect(search(query, merged).some(item => item.id === "pr-github:vllm-project/vllm#20427")).toBe(false);
+    }
+    const sameNumber = search("20427", merged).filter(item => item.id.startsWith("pr-github:"));
+    expect(sameNumber.map(item => item.id)).toEqual([`pr-${workId}`, "pr-github:vllm-project/vllm#20427"]);
+    expect(sameNumber.map(item => item.to)).toEqual([
+      `/reports/${first.day}?section=A2&version=${first.version}`,
+      `/reports/${first.day}?section=V1&version=${first.version}`,
+    ]);
+    expect(index.entries).toEqual(snapshots);
   });
 });

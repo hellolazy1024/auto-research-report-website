@@ -1,26 +1,28 @@
-import { Fragment } from "react";
-import OperatorOptimizationTopic, { OperatorOptimizationTopicCard, operatorStats } from "./OperatorOptimizationTopic";
-import { BookOpen } from "lucide-react";
-import PipelineReorderingTopic, { PipelineReorderingTopicCard } from "./PipelineReorderingTopic";
-import { pipelineStats } from "./pipeline-reordering";
+import TopicDirectory from "./TopicDirectory";
+import PipelineReorderingTopic from "./PipelineReorderingTopic";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import "./topics.css";
 import RelatedGroupMods from "../features/group-mods/RelatedGroupMods";
-import TopicResearchReport, { TopicReportCard } from "./TopicResearchReport";
+import TopicResearchReport from "./TopicResearchReport";
+import { PinnedAnalysis } from "./AnalysisSelection";
+import PublicTopicVersion from "./PublicTopicVersion";
 import type { ResearchReport } from "./topic-report";
-import TopicAcademicPaper, { AcademicPaperCard } from "./TopicAcademicPaper";
+import TopicAcademicPaper from "./TopicAcademicPaper";
 import type { AcademicPaper } from "./academic-paper";
 import type { TopicSurvey } from "./topic-survey";
-import ControlPlaneTopic, { ControlPlaneCard } from "./ControlPlaneTopic";
-import AclGraphTopic, { AclGraphTopicCard } from "./AclGraphTopic";
-import { getAclGraphAnalysisStats } from "./aclgraph-analysis";
-import SloExecutionTopic, { SloExecutionCard } from "./SloExecutionTopic";
-import SpecDecTopic, { SpecDecTopicCard } from "./SpecDecTopic";
-import KvQuantizationTopic, { KvQuantizationTopicCard, kvQuantizationStats } from "./KvQuantizationTopic";
-import EngineeringTopicWorkbench, { EngineeringTopicCard } from "./EngineeringTopicWorkbench";
-import PdDisaggregationTopic, { PdDisaggregationTopicCard, pdStats } from "./PdDisaggregationTopic";
-import InferenceDiagnosisTopic, { InferenceDiagnosisTopicCard } from "./InferenceDiagnosisTopic";
-import DistributedParallelTopic, { DistributedParallelTopicCard } from "./DistributedParallelTopic";
+import ControlPlaneTopic from "./ControlPlaneTopic";
+import AclGraphTopic from "./AclGraphTopic";
+import SloExecutionTopic from "./SloExecutionTopic";
+import SpecDecTopic from "./SpecDecTopic";
+import KvQuantizationTopic from "./KvQuantizationTopic";
+import KvEvictionTopic from "./KvEvictionTopic";
+import EngineeringTopicWorkbench from "./EngineeringTopicWorkbench";
+import PdDisaggregationTopic from "./PdDisaggregationTopic";
+import InferenceDiagnosisTopic from "./InferenceDiagnosisTopic";
+import DistributedParallelTopic from "./DistributedParallelTopic";
+import RsiTopic from "./RsiTopic";
+import SparseKvTopic from "./SparseKvTopic";
+import OperatorOptimizationTopic from "./OperatorOptimizationTopic";
 
 export type Entry = {
   workId: string;
@@ -45,6 +47,9 @@ export type Topic = {
   coverage: { firstDay: string; lastDay: string; days: number; prs: number };
   counts: { total: number; byRepository: Record<string, number> };
   entries: Entry[];
+  candidateBaseline?: string[];
+  /** Editorial context for an explicitly pinned retired report, not a live publication. */
+  archivedSurvey?: TopicSurvey;
   report?: ResearchReport;
   academicPaper?: AcademicPaper;
   survey?: TopicSurvey;
@@ -56,6 +61,7 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
   const { topicId } = useParams();
   const [query] = useSearchParams();
   const view = query.get("view");
+  if (!topicId) return <TopicDirectory index={index} error={error} />;
 
   if (topicId === "pipeline-reordering") return <div className="topic-page"><PipelineReorderingTopic /></div>;
   const validIndex = index && [1, 2].includes(index.schemaVersion) && Array.isArray(index.topics);
@@ -73,20 +79,15 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
     );
   }
 
-  const operatorTopic = publishedTopics.find(row => row.id === "operator-optimization");
-  const totalTopicPRs = publishedTopics.reduce((sum, t) => {
-    if (t.id === "aclgraph") return sum + getAclGraphAnalysisStats().prs;
-    if (t.id === "operator-optimization") return sum + operatorStats.prs;
-    if (t.id === "kv-quantization") return sum + kvQuantizationStats.prs;
-    if (t.id === "pd-disaggregation") return sum + pdStats.prs;
-    return sum + (t.counts?.total ?? 0);
-  }, pipelineStats.prs);
-
   return (
     <div className="topic-page">
-      {topic && <RelatedGroupMods topicId={topic.id} />}
+      {topic && <RelatedGroupMods topicId={topic.id} hideEmpty={topic.id === "rsi" || topic.id === "operator-optimization"} />}
       {topic ? (
-        topic.id === "distributed-parallel-optimization" ? (
+        view === "analysis-source" ? (
+          <PinnedAnalysis topic={topic.id} version={query.get("version") ?? ""} />
+        ) : view === "report" && query.has("version") ? (
+          <PublicTopicVersion topic={topic} version={query.get("version")!} />
+        ) : topic.id === "distributed-parallel-optimization" ? (
           <DistributedParallelTopic />
         ) : topic.id === "inference-diagnosis" ? (
           <InferenceDiagnosisTopic />
@@ -100,8 +101,14 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
           <SloExecutionTopic topic={topic} />
         ) : topic.id === "kv-quantization" ? (
           <KvQuantizationTopic topic={topic} />
+        ) : topic.id === "kv-eviction" ? (
+          <KvEvictionTopic />
         ) : topic.id === "pd-disaggregation" ? (
           <PdDisaggregationTopic topic={topic} />
+        ) : topic.id === "rsi" ? (
+          <RsiTopic topic={topic} />
+        ) : topic.id === "sparse-kv" ? (
+          <SparseKvTopic topic={topic} />
         ) : topic.id === "operator-optimization" ? (
           <OperatorOptimizationTopic topic={topic} />
         ) : topic.academicPaper && (view !== "report" || !topic.report) ? (
@@ -111,66 +118,7 @@ export default function TopicPages({ index, error }: { index?: TopicIndex; error
         ) : (
           <EngineeringTopicWorkbench key={topic.id} topic={topic} />
         )
-      ) : (
-        <>
-          <header className="topic-heading topic-dir-hero">
-            <div>
-              <span className="docx-eyebrow">
-                <BookOpen size={14} aria-hidden /> TECHNICAL TOPICS
-              </span>
-              <h1>技术专题</h1>
-              <p>综合前沿论文与多期社区工程证据，深入理解关键推理技术机制、优化路线与适用边界。</p>
-            </div>
-            <div className="topic-dir-summary">
-              <div>
-                <strong>{publishedTopics.length + 1}</strong>
-                <span>核心专题</span>
-              </div>
-              <div>
-                <strong>{totalTopicPRs}</strong>
-                <span>专题工程证据</span>
-              </div>
-            </div>
-          </header>
-
-          <ul className="topic-directory">
-            {publishedTopics.map((row) =>
-              row.id === "distributed-parallel-optimization" ? (
-                <DistributedParallelTopicCard key={row.id} />
-              ) : row.id === "inference-diagnosis" ? (
-                <InferenceDiagnosisTopicCard key={row.id} />
-              ) : row.id === "distributed-inference-control-plane" ? (
-                <ControlPlaneCard key={row.id} topic={row} />
-              ) : row.id === "aclgraph" ? (
-                <AclGraphTopicCard key={row.id} />
-              ) : row.id === "speculative-decoding" ? (
-                <SpecDecTopicCard key={row.id} topic={row} />
-              ) : row.id === "slo-inference-execution" ? (
-                <SloExecutionCard key={row.id} topic={row} />
-              ) : row.id === "kv-quantization" ? (
-                <KvQuantizationTopicCard key={row.id} topic={row} />
-              ) : row.id === "pd-disaggregation" ? (
-                <PdDisaggregationTopicCard key={row.id} topic={row} />
-              ) : row.id === "operator-optimization" ? (
-                <Fragment key={row.id}>
-                  <PipelineReorderingTopicCard />
-                  <OperatorOptimizationTopicCard topic={row} />
-                </Fragment>
-              ) : row.academicPaper ? (
-                <AcademicPaperCard key={row.id} topic={row} paper={row.academicPaper} />
-              ) : row.report && index?.schemaVersion === 2 ? (
-                <TopicReportCard key={row.id} topic={row} report={row.report} />
-              ) : (
-                <EngineeringTopicCard key={row.id} topic={row} />
-              ),
-            )}
-            {!operatorTopic && <PipelineReorderingTopicCard />}
-          </ul>
-          {error && <p className="overview-status-card error" role="alert">专题索引暂不可用。</p>}
-          {!error && !index && <p className="overview-status-card" role="status">正在加载专题…</p>}
-          {!error && index && !validIndex && <p className="overview-status-card error" role="alert">专题索引格式不受支持。</p>}
-        </>
-      )}
+      ) : null}
     </div>
   );
 }

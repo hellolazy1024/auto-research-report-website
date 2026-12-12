@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+from public_reader_notes import clean_reader_notes, is_internal_review, reader_summary
 from report_archive import CHAPTERS, project_opening_intro, write_flow_index, write_json
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -87,7 +88,8 @@ def identify(entry, warnings):
                     candidates[f"github:{match[1].lower()}#{match[2]}"] = part["url"]
     if len(candidates) > 1 and not paper:
         candidates = {
-            key: url for key, url in candidates.items()
+            key: url
+            for key, url in candidates.items()
             if not re.search(r"前置\s*#" + key.split("#")[-1] + r"(?!\d)", text)
         }
     if len(candidates) == 1:
@@ -104,8 +106,15 @@ def parse(name, raw):
     day = date(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:])).isoformat()
     digest = hashlib.sha256(raw).hexdigest()
     warnings = []
-    report = {"schemaVersion": 1, "day": day, "sha256": digest, "originalName": name,
-              "title": "", "intro": [], "sections": []}
+    report = {
+        "schemaVersion": 1,
+        "day": day,
+        "sha256": digest,
+        "originalName": name,
+        "title": "",
+        "intro": [],
+        "sections": [],
+    }
     section = None
     entry = None
     subtitle = None
@@ -131,7 +140,12 @@ def parse(name, raw):
             parts, figures = paragraph(node, relations, warnings)
             text = "".join(part["text"] for part in parts).strip()
             if figures:
-                if not section or section["key"] != "flow" or figure_data is not None or len(figures) != 1:
+                if (
+                    not section
+                    or section["key"] != "flow"
+                    or figure_data is not None
+                    or len(figures) != 1
+                ):
                     raise ValueError("流程图位置或数量与模板不一致")
                 figure_data = doc.read(figures[0])
                 if not figure_data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -156,7 +170,12 @@ def parse(name, raw):
                 match = ENTRY.fullmatch(text)
                 paper_section = section["key"] == "papers"
                 if match and (match[1].startswith("P") == paper_section):
-                    entry = {"kind": "entry", "number": match[1], "title": match[2], "paragraphs": []}
+                    entry = {
+                        "kind": "entry",
+                        "number": match[1],
+                        "title": match[2],
+                        "paragraphs": [],
+                    }
                     section["blocks"].append(entry)
                 elif style == "heading 2" and not paper_section and not match:
                     entry = None
@@ -186,8 +205,19 @@ def parse(name, raw):
             identify(entry, warnings)
             counts[{"A": "ascend", "V": "upstream", "P": "papers"}[number[0]]] += 1
     report["counts"] = counts
-    report["warnings"] = warnings
+    sanitize_public_notes(report)
+    report["warnings"] = clean_reader_notes(warnings)
     return report, figure_data
+
+
+def sanitize_public_notes(report):
+    intro = report["intro"]
+    # A Word paragraph can include embedded newlines and the entire review queue.
+    if not intro or any(is_internal_review("".join(p["text"] for p in parts)) for parts in intro):
+        pending = any(b.get("needsReview") for s in report["sections"] for b in s["blocks"]) or any(
+            is_internal_review("".join(p["text"] for p in parts)) for parts in intro
+        )
+        report["intro"] = [[{"text": reader_summary(report["counts"], pending)}]]
 
 
 def inputs(path):
@@ -214,6 +244,8 @@ def refresh_stored_intro(root, day, digest):
         raise ValueError("日报日期或版本与目录不一致")
     for section in report["sections"]:
         project_opening_intro(section)
+    sanitize_public_notes(report)
+    report["warnings"] = clean_reader_notes(report.get("warnings"))
     write_json(path, report)
 
 
@@ -227,8 +259,11 @@ def refresh_intros(root):
 
 def run(source, root, *, web_only=False):
     index_path = root / "catalog.json"
-    index = (json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists()
-             else {"schemaVersion": 1, "days": {}})
+    index = (
+        json.loads(index_path.read_text(encoding="utf-8"))
+        if index_path.exists()
+        else {"schemaVersion": 1, "days": {}}
+    )
     parsed = []
     for name, raw in inputs(source):
         try:
@@ -259,8 +294,9 @@ def run(source, root, *, web_only=False):
             (output / "original.docx").write_bytes(raw)
         (output / "flow.png").write_bytes(figure)
         write_json(output / "report.json", report)
-        record["versions"].append({"sha256": digest, "path": f"{prefix}/report.json",
-                                   "counts": report["counts"]})
+        record["versions"].append(
+            {"sha256": digest, "path": f"{prefix}/report.json", "counts": report["counts"]}
+        )
         record["current"] = digest
         print(f"{day} 导入完成 {report['counts']}")
         for warning in report["warnings"]:
@@ -273,13 +309,21 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("source", type=Path, nargs="?")
     cli.add_argument("--output", type=Path)
-    cli.add_argument("--refresh-intros", action="store_true", help="Refresh intros from existing archived paragraphs without importing a new report")
-    cli.add_argument("--web-only", action="store_true", help="Export site data without copying Word originals")
+    cli.add_argument(
+        "--refresh-intros",
+        action="store_true",
+        help="Refresh intros from existing archived paragraphs without importing a new report",
+    )
+    cli.add_argument(
+        "--web-only", action="store_true", help="Export site data without copying Word originals"
+    )
     args = cli.parse_args()
     if args.web_only and not args.output:
         cli.error("--web-only requires a separate --output directory")
     if args.refresh_intros and (args.source or args.web_only or not args.output):
-        cli.error("--refresh-intros requires --output and cannot be combined with a source or --web-only")
+        cli.error(
+            "--refresh-intros requires --output and cannot be combined with a source or --web-only"
+        )
     if not args.refresh_intros and not args.source:
         cli.error("source is required unless --refresh-intros is used")
     output = args.output or Path(__file__).resolve().parents[2] / "work" / "docx-preview"

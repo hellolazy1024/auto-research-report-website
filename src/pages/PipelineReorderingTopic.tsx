@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import AclGraphAnalysis from "./AclGraphAnalysis";
 import PipelineReorderingGuide from "./PipelineReorderingGuide";
 import {
@@ -12,18 +11,7 @@ import "./pipeline-reordering.css";
 
 const analysisProblems = PIPELINE_PROBLEMS.map((problem, index) => ({ ...problem, index: index + 1 }));
 
-export function PipelineReorderingTopicCard() {
-  return <TopicDirectoryCard
-    title={PIPELINE_TITLE}
-    description={PIPELINE_DESCRIPTION}
-    path={PIPELINE_PATH}
-    status="技术专题 · 持续整理"
-    summary={pipelineStats.problems + " 个问题 · " + pipelineStats.totalCards + " 份材料"}
-    detail={pipelineStats.papers + " 篇论文 · " + pipelineStats.prs + " 条 PR · 连续导引与问题剖析"}
-    repositories={{ vllm: pipelineStats.upstreamPrs, "vllm-ascend": pipelineStats.ascendPrs }}
-    sections={pipelineSections}
-  />;
-}
+export { PipelineReorderingTopicCard } from "./TopicDirectoryCards";
 
 export default function PipelineReorderingTopic() {
   const [query, setQuery] = useSearchParams();

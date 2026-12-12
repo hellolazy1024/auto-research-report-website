@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { specDecProblems, specDecBaselineSources, specDecRelevance, type SpecDecEvidence, type SpecDecProblem } from "./specdec-analysis";
+import { AnalysisSelection } from "./AnalysisSelection";
+import { analysisPointer, specSections } from "./analysis-text";
 import "./aclgraph-analysis.css";
 import "./specdec-analysis.css";
 
 export type EvidenceFilter = "all" | "paper" | "pr";
 type Entry = { problem: SpecDecProblem; card: SpecDecEvidence };
 
+const analysisSections = specSections(specDecProblems);
 const allEntries: Entry[] = specDecProblems.flatMap(problem => problem.evidence.map(card => ({ problem, card })));
 const cardId = (card: SpecDecEvidence) => card.id ?? card.href;
 
@@ -195,7 +198,7 @@ export default function SpecDecAnalysis() {
     window.requestAnimationFrame(() => document.getElementById("sd-problem-" + problem.id)?.scrollIntoView({ block: "start" }));
   }
 
-  return <article className="specdec-analysis acl-analysis">
+  return <AnalysisSelection topic="speculative-decoding" sections={analysisSections}><article className="specdec-analysis acl-analysis">
     <header className="sd-analysis-intro">
       <p className="specdec-guide-eyebrow">PROBLEM-DRIVEN ANALYSIS</p>
       <h2>推测解码的关键技术问题与进展</h2>
@@ -218,11 +221,11 @@ export default function SpecDecAnalysis() {
     <p role="status" className="sd-filter-count">显示 {rows.length} 个问题 · {visible} 次资源关联</p>
     {rows.length === 0 && <button type="button" onClick={() => { setKind("all"); setQuery(""); }}>没有匹配结果，重置筛选</button>}
     {rows.map(({ problem, evidence }) => <section key={problem.id} id={"sd-problem-" + problem.id} className="sd-analysis-problem" aria-labelledby={"sd-heading-" + problem.id}>
-      <h2 id={"sd-heading-" + problem.id}><span>{String(specDecProblems.indexOf(problem) + 1).padStart(2, "0")}</span> {problem.title}</h2>
+      <h2 id={"sd-heading-" + problem.id}><span>{String(specDecProblems.indexOf(problem) + 1).padStart(2, "0")}</span> <span data-report-pointer={analysisPointer(specDecProblems.indexOf(problem))}>{problem.title}</span></h2>
       <div className="sd-analysis-gap">{([["背景（痛点与场景）", problem.background], ["现有工作与进展", problem.limitations], ["研究机会", problem.opportunity]] as const).map(([title, body], index) =>
-        <div key={title}><p className="specdec-guide-eyebrow">0{index + 1}</p><h3>{title}</h3>{body.split("\n\n").map((paragraph, i) => <p key={i}>{referencedParagraph(paragraph, problem.evidence)}</p>)}</div>)}</div>
+        <div key={title}><p className="specdec-guide-eyebrow">0{index + 1}</p><h3 data-report-pointer={analysisPointer(specDecProblems.indexOf(problem), index)}>{title}</h3>{body.split("\n\n").map((paragraph, i) => <p key={i} data-report-pointer={analysisPointer(specDecProblems.indexOf(problem), index, i)}>{referencedParagraph(paragraph, problem.evidence)}</p>)}</div>)}</div>
       {problem.id === "history" && <p><Link to="/group-mods/diffspec?view=compare">相关 MOD：DiffSpec ↗</Link></p>}
-      <details className="sd-baselines"><summary>官方文档与公开实现（{specDecBaselineSources[problem.id]?.length ?? 0}）</summary>
+      <details className="sd-baselines" data-selection-barrier><summary>官方文档与公开实现（{specDecBaselineSources[problem.id]?.length ?? 0}）</summary>
         {(specDecBaselineSources[problem.id] ?? []).map(source => <div key={source.href}><a href={source.href} target="_blank" rel="noreferrer">{source.title} ↗</a><p>{source.note}</p></div>)}
       </details>
       {(["paper", "pr"] as const).map(value => {
@@ -241,7 +244,7 @@ export default function SpecDecAnalysis() {
         </div>;
       })}
     </section>)}
-    <footer className="sd-analysis-archive"><Link to={{search:"view=paper"}}>学术综述</Link><Link to={{search:"view=report"}}>社区报告档案</Link></footer>
+    <footer className="sd-analysis-archive"><Link to={{search:"view=evidence"}}>PR 与趋势 →</Link></footer>
     {active && <EvidenceDialog entry={active} scope={scope} setScope={setScope} position={position} total={sequence.length} previous={sequence[position - 1]} next={sequence[position + 1]} onSelect={selectEntry} onClose={closeEntry}/>}
-  </article>;
+  </article></AnalysisSelection>;
 }

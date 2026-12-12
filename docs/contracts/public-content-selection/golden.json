@@ -1,0 +1,68 @@
+{
+  "projectionVersion": "public-text-v1",
+  "daily": {
+    "title": "选区测试日报", "day": "2026-12-02",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "counts": {"upstream": 1, "ascend": 0, "papers": 0}, "warnings": [],
+    "intro": [[{"text": "简介\n保留换行"}]],
+    "sections": [{"key": "decode", "title": "解码", "blocks": [
+      {"kind": "paragraph", "parts": [{"text": "普通段落"}]},
+      {"kind": "entry", "number": "1", "title": "样例", "workId": "vllm#1", "paragraphs": [
+        [{"text": "问题：　甲😀é乙 "}, {"text": "重复", "url": "https://example.org"}, {"text": " 重复"}],
+        [{"text": "来源： "}, {"text": "原始来源", "url": "https://example.org"}],
+        [{"text": "方法：\t保留 "}, {"text": " 空格\n换行"}],
+        [{"text": "来源：链接本身", "url": "https://example.org"}],
+        [{"text": "效果与边界：\ufeff边界"}]
+      ]}
+    ]}]
+  },
+  "dailyBlocks": {
+    "/intro/0": "简介\n保留换行",
+    "/sections/0/blocks/0/parts": "普通段落",
+    "/sections/0/blocks/1/paragraphs/0": "甲😀é乙 重复 重复",
+    "/sections/0/blocks/1/paragraphs/1": "原始来源",
+    "/sections/0/blocks/1/paragraphs/2": "保留  空格\n换行",
+    "/sections/0/blocks/1/paragraphs/3": "来源：链接本身",
+    "/sections/0/blocks/1/paragraphs/4": "边界"
+  },
+  "topic": {
+    "title": "测试专题", "abstract": "摘要😀", "researchQuestions": [],
+    "version": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "revision": 1, "asOf": "2026-12-02", "status": "reviewed",
+    "methodology": [], "taxonomy": [], "gaps": [], "references": [], "changelog": [],
+    "sections": [{"id": "intro", "title": "正文", "paragraphs": ["重复 重复", "第一行\n第二行"], "sourceIds": [],
+      "subsections": [{"title": "子节", "paragraphs": ["组合 é"], "sourceIds": []}], "conclusion": "结论"}],
+    "limitations": ["适用边界"]
+  },
+  "topicBlocks": {
+    "/abstract": "摘要😀", "/sections/0/paragraphs/0": "重复 重复",
+    "/sections/0/paragraphs/1": "第一行\n第二行", "/sections/0/subsections/0/paragraphs/0": "组合 é",
+    "/sections/0/conclusion": "结论", "/limitations/0": "适用边界"
+  },
+  "ranges": [
+    {"kind":"daily","first":"/sections/0/blocks/1/paragraphs/0","start":1,"last":"/sections/0/blocks/1/paragraphs/4","end":1,"exact":"😀é乙 重复 重复\n保留  空格\n换行\n来源：链接本身\n边"},
+    {"kind":"topic","first":"/abstract","start":2,"last":"/sections/0/paragraphs/1","end":3,"exact":"😀\n重复 重复\n第一行"}
+  ],
+  "invalidAnchors": [
+    "pub-sel:v2?ptr=%2Fabstract&s=0&to=%2Fabstract&e=2",
+    "pub-sel:v2?ptr=%2Fabstract&s=00&to=%2Flimitations%2F0&e=1",
+    "pub-sel:v2?ptr=%2Fabstract&s=0&to=%2Flimitations%2F0&e=1&exact=secret",
+    "pub-sel:v1?ptr=%2Fabstract&s=0&e=1\n",
+    "pub-sel:v1?ptr=%FF&s=0&e=1",
+    "pub-sel:v1?ptr=%2fabstract&s=0&e=1",
+    "pub-sel:v1?ptr=%2Fabstract&s=1&e=1",
+    "pub-sel:v1?ptr=%2Fabstract&s=0&e=9007199254740992",
+    "pub-sel:v1?ptr=%2Fabstract&s=0&e=1&pre=secret"
+  ],
+  "invalidSources": [
+    "daily:0000-01-01@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "topic:sample@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+  ],
+  "selections": [
+    {"kind": "daily", "pointer": "/sections/0/blocks/1/paragraphs/0", "start": 1, "end": 2, "exact": "😀"},
+    {"kind": "daily", "pointer": "/sections/0/blocks/1/paragraphs/0", "start": 2, "end": 4, "exact": "é"},
+    {"kind": "daily", "pointer": "/sections/0/blocks/1/paragraphs/0", "start": 9, "end": 11, "exact": "重复"},
+    {"kind": "daily", "pointer": "/sections/0/blocks/1/paragraphs/2", "start": 0, "end": 9, "exact": "保留  空格\n换行"},
+    {"kind": "topic", "pointer": "/sections/0/paragraphs/0", "start": 3, "end": 5, "exact": "重复"}
+  ]
+}

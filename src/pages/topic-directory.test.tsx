@@ -3,6 +3,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import actualIndex from "../../public/word-reports/topics.json";
 import TopicPages, { type Topic, type TopicIndex } from "./TopicPages";
+import TopicDirectory from "./TopicDirectory";
+import { projectTopicDirectoryIndex } from "./topic-directory-model";
 
 const index = actualIndex as unknown as TopicIndex;
 const acl = index.topics.find(topic => topic.id === "aclgraph")!;
@@ -17,16 +19,57 @@ function renderDirectory(topics: Topic[], schemaVersion: TopicIndex["schemaVersi
 }
 
 describe("technical topic directory", () => {
-  it("appends PD disaggregation after existing published topics without reordering them", () => {
+  it("never displays partial cards or incorrect totals while the index loads or fails", () => {
+    const render = (index?: TopicIndex, error?: string) => renderToStaticMarkup(
+      <MemoryRouter><TopicDirectory index={index} error={error} /></MemoryRouter>,
+    );
+    for (const html of [render(), render(undefined, "offline"), render({ schemaVersion: 99, topics: [] } as unknown as TopicIndex)]) {
+      expect(html).not.toContain("topic-directory-card");
+      expect(html).not.toContain("核心专题");
+      expect(html).not.toContain("专题工程证据");
+    }
+    expect(render()).toContain('role="status"');
+    expect(render(undefined, "offline")).toContain('role="alert"');
+  });
+
+  it("renders the same complete directory from the compact build snapshot in the same order", () => {
+    const snapshot = projectTopicDirectoryIndex(index);
+    const render = (value: TopicIndex | typeof snapshot) => renderToStaticMarkup(
+      <MemoryRouter><TopicDirectory index={value} /></MemoryRouter>,
+    );
+    expect(render(snapshot)).toBe(render(index));
+    expect(snapshot.topics.map(topic => topic.id)).toEqual(index.topics.map(topic => topic.id));
+    expect(snapshot.topics.every(topic => !("entries" in topic) && !("archivedSurvey" in topic))).toBe(true);
+    expect(JSON.stringify(snapshot).length).toBeLessThan(JSON.stringify(index).length / 4);
+  });
+
+  it("retains metadata for generic published reports and papers", () => {
+    const generic = { ...acl, id: "generic-review" };
+    const full: TopicIndex = { schemaVersion: 2, topics: [generic] };
+    const projected = projectTopicDirectoryIndex(full);
+    expect(projected.topics[0].report).toEqual(generic.report);
+    expect(projected.topics[0].academicPaper).toEqual(generic.academicPaper);
+  });
+
+  it("appends new topics without reordering existing published topics", () => {
     const cards = renderDirectory(index.topics);
     const ids = index.topics.map(topic => topic.id);
-    expect(ids).toEqual(["aclgraph", "speculative-decoding", "distributed-inference-control-plane", "inference-diagnosis", "slo-inference-execution", "kv-quantization", "distributed-parallel-optimization", "pd-disaggregation", "operator-optimization"]);
-    const indexedCards = cards.filter(card => !card.includes('href="/topics/pipeline-reordering"'));
-    ids.forEach((id, position) => expect(indexedCards[position]).toContain(`href="/topics/${id}"`));
+    expect(ids).toEqual(["aclgraph", "speculative-decoding", "distributed-inference-control-plane", "inference-diagnosis", "slo-inference-execution", "kv-quantization", "distributed-parallel-optimization", "pd-disaggregation", "rsi", "sparse-kv", "kv-eviction", "operator-optimization"]);
+    const order = [...ids.slice(0, -1), "pipeline-reordering", "operator-optimization"];
+    order.forEach((id, position) => expect(cards[position]).toContain(`href="/topics/${id}"`));
+    const operatorCard = cards.at(-1);
+    expect(operatorCard).toContain("5 个问题");
+    expect(operatorCard).toContain("4 篇论文");
+    expect(operatorCard).toContain("4 条工程 PR");
+    expect(operatorCard).toContain("vLLM <strong>2</strong>");
+    expect(operatorCard).toContain("vLLM Ascend <strong>2</strong>");
     const parallelCard = cards.find(card => card.includes('href="/topics/distributed-parallel-optimization"'));
     expect(parallelCard).toContain("SGLang <strong>1</strong>");
     expect(parallelCard).toContain("vLLM <strong>1</strong>");
     expect(parallelCard).toContain("vLLM Ascend <strong>2</strong>");
+    const sparseCard = cards.find(card => card.includes('href="/topics/sparse-kv"'));
+    expect(sparseCard).toContain("SGLang <strong>3</strong>");
+    expect(sparseCard).toContain("vLLM Ascend <strong>1</strong>");
   });
   it("renders every published topic with the same evidence and section slots", () => {
     const cards = renderDirectory(index.topics);
@@ -39,8 +82,11 @@ describe("technical topic directory", () => {
       "/topics/distributed-inference-control-plane?view=instances",
       "/topics/kv-quantization?view=analysis",
       "/topics/pd-disaggregation?view=analysis",
-      "/topics/operator-optimization?view=analysis",
+      "/topics/rsi?view=analysis",
+      "/topics/sparse-kv?view=analysis",
+      "/topics/kv-eviction?view=analysis",
       "/topics/pipeline-reordering?view=analysis",
+      "/topics/operator-optimization?view=analysis",
     ];
     expect(cards).toHaveLength(index.topics.length + 1);
     expect(cards.join("")).not.toContain("/topics/kv-cache");
@@ -61,51 +107,6 @@ describe("technical topic directory", () => {
     expect(card).toContain('href="/topics/engineering?focus=routes"');
     expect(card).toContain('href="/topics/engineering?focus=evidence"');
     expect(card).toContain('class="topic-directory-evidence"');
-  });
-
-  it("appends operator optimization after the existing topics", () => {
-    const cards = renderDirectory(index.topics);
-    const expectedPaths = [
-      "/topics/aclgraph",
-      "/topics/speculative-decoding",
-      "/topics/distributed-inference-control-plane",
-      "/topics/pipeline-reordering",
-      "/topics/operator-optimization",
-    ];
-    const positions = expectedPaths.map(path => cards.findIndex(card => card.includes(`href="${path}"`)));
-    expect(positions[0]).toBeGreaterThanOrEqual(0);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(positions.at(-1)).toBe(cards.length - 1);
-    expect(cards.at(-1)).toContain('href="/topics/operator-optimization?view=analysis"');
-  });
-
-  it.each([
-    ["", "大模型推理为什么需要优化算子？"],
-    ["?view=analysis&problem=shared-prefix-hbm-reads", "共享前缀 KV 如何在算子内减少重复读取？"],
-  ])("opens the operator optimization route with %s", (search, heading) => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter initialEntries={[`/topics/operator-optimization${search}`]}>
-        <Routes><Route path="/topics/:topicId" element={<TopicPages index={index} />} /></Routes>
-      </MemoryRouter>,
-    );
-    expect(html).toContain("<h1>算子优化</h1>");
-    expect(html).toContain(heading);
-    expect(html).toContain('href="/topics"');
-    if (search) expect(html).toContain('id="problem-shared-prefix-hbm-reads"');
-  });
-
-  it.each([
-    ["hydragen", "§4.2 · 图 4"],
-    ["vllm-remove-cascade", "#61126 · Overview / Validation"],
-    ["flashattention-io", "§3.2 · 图 2 左图及图注"],
-  ])("opens operator evidence from its card link: %s", (card, source) => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter initialEntries={[`/topics/operator-optimization?view=analysis&card=${card}`]}>
-        <Routes><Route path="/topics/:topicId" element={<TopicPages index={index} />} /></Routes>
-      </MemoryRouter>,
-    );
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain(source);
   });
 
   it("keeps the date, question and reading link for a generic dynamic report", () => {

@@ -29,6 +29,7 @@ MESSAGES = {
     "timestamp_out_of_window": "Timestamp is outside the allowed window.",
     "authz_stale": "Authentication authorization is stale.",
     "forbidden": "Operation is forbidden.",
+    "read_only_account": "This account can read but cannot change notes.",
     "scope_denied": "Required scope is missing.",
     "origin_rejected": "Origin is not allowed.",
     "csrf_invalid": "Invalid CSRF token.",
@@ -37,6 +38,7 @@ MESSAGES = {
     "replay_detected": "Nonce has already been used.",
     "idempotency_conflict": "Idempotency key has different request content.",
     "version_conflict": "Version has different note content.",
+    "note_limit_reached": "Maximum 1000 active notes reached. Delete a note before creating another.",
     "source_deleted": "Source was permanently deleted.",
     "report_archived": "Archived reports only accept note text without a highlight.",
     "cursor_expired": "Cursor is unavailable or expired.",
@@ -232,6 +234,10 @@ def validate_identity(identity):
 
 
 def validate_target(target):
+    if isinstance(target, dict) and "fileId" in target:
+        from ..local_files.notes import validate_target as validate_file_target
+
+        return validate_file_target(target)
     fields(
         target,
         (

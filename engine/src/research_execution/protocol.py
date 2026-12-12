@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+GENERATION_CONFIG = "research-v1-bounded-82f280ce"
+
 FORMATS = {
     "html": "text/html; charset=utf-8",
     "json": "application/json",

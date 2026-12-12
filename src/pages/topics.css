@@ -221,6 +221,14 @@
   background: var(--ink-secondary);
 }
 
+.topic-directory-paper {
+  background: var(--color-paper);
+}
+
+.topic-directory-blue {
+  background: #3a75bf;
+}
+
 .topic-directory-counts {
   display: flex;
   flex-wrap: wrap;

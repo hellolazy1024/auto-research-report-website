@@ -20,6 +20,7 @@ from ..agent_storage.user_kb_store import (
 )
 from ..research.common import _field
 from ..research.errors import ResearchError
+from ..research.quality import quality_projection, short_title
 from ..research.storage import ResearchStore
 
 MESSAGES = {
@@ -577,6 +578,7 @@ class ResearchSkillBridge:
         if status == "complete":
             if job.get("reportArchived") or job.get("reportExpired"):
                 return "archived"
+            # Delivery phase only. qualityStatus separately describes question coverage.
             return "ready" if ready else "rendering"
         if isinstance(stage, str) and stage.startswith("supplementing_"):
             return "supplementing"
@@ -644,10 +646,13 @@ class ResearchSkillBridge:
             and job.get("deleteState") is None
         )
         if not ready:
-            job.update(report={}, hasPdf=False)
+            job.update(report={}, hasPdf=False, quality=None, **quality_projection(None))
+            job["title"] = short_title(None, args["query"])
             if job.get("status") == "complete" and not readable:
                 job.update(reportExpired=True, reportArchived=True)
         card.update(
+            title=short_title(job.get("title"), args["query"]),
+            **quality_projection(job if ready else None),
             job=job,
             jobStatus=job.get("status"),
             stage=job.get("stage"),
@@ -664,6 +669,37 @@ class ResearchSkillBridge:
             kbIndexed=indexed,
         )
         return card
+
+    def report_origin(self, user, study_id, job_id):
+        """Resolve the confirmed research call without exposing other owners' sessions."""
+        owner, _ = self._authz(user)
+        _identifier(study_id)
+        _identifier(job_id)
+        job = self.research_store.get_job(user, study_id, job_id)
+        if job.get("deleteState") not in (None, "none") or job.get("status") == "deleted":
+            raise ResearchSkillError("not_found", status=404)
+        with self.kb_store.connection(owner) as db:
+            rows = db.execute(
+                """SELECT c.call_id,s.session_id,s.study_id FROM agent_tool_calls c
+                   JOIN agent_turns t USING(turn_id) JOIN agent_sessions s USING(session_id)
+                   WHERE c.tool_name='research_query'
+                     AND s.deleted_at IS NULL AND s.archived_at IS NULL
+                     AND json_extract(c.output_json,'$.status')='confirmed'
+                     AND json_extract(c.output_json,'$.jobId')=?
+                     AND json_extract(c.output_json,'$.studyId')=?
+                     AND json_extract(c.input_json,'$.projectId')=?
+                   LIMIT 2""",
+                (job_id, study_id, study_id),
+            ).fetchall()
+        # Never guess in the event of ambiguous or scrubbed historical data.
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        return {
+            "sessionId": row["session_id"],
+            "projectId": row["study_id"],
+            "callId": row["call_id"],
+        }
 
     def list_session_research_cards(self, user, session_id):
         owner, _ = self._authz(user)

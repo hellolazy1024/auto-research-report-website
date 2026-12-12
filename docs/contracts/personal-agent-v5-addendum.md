@@ -136,8 +136,9 @@ Control-Plane v4 的当前精确集合为 **36 表**。
 | Workspace（4） | `wb_workspace_meta`, `wb_research_independent_roots`, `wb_research_conversations`, `wb_research_conversation_jobs` |
 | Agent / integration（12） | `wb_agent_meta`, `wb_project_settings`, `wb_agent_usage_ledger`, `wb_agent_calls`, `wb_agent_stream_leases`, `wb_agent_stream_attempts`, `wb_agent_outbox`, `wb_external_integrations`, `wb_integration_bindings`, `wb_notes_tokens`, `wb_integration_nonces`, `wb_integration_receipts` |
 
-每个 owner 的 Private KB 为 **19 个业务表 + 1 个 FTS5 虚拟表 + 4 个 FTS5 shadow 表**（原 15 个业务表加静默记忆 v2 的 4 个辅助表），
-共 20 个 SQLite table entries；不计入 36 个 Control-Plane 表：
+每个 owner 的 Private KB 当前为 **27 个业务表 + 1 个 FTS5 虚拟表 + 4 个 FTS5 shadow 表**，
+共 32 个 SQLite table entries；不计入 36 个 Control-Plane 表。历史基线为 19 个业务表
+（原 15 个加静默记忆 v2 的 4 个辅助表）；#174 本地文献增加 8 个独立表：
 
 ```text
 agent_kb_meta
@@ -159,6 +160,14 @@ kb_ingest_outbox
 kb_tombstones
 note_sync_cursors
 note_write_receipts
+local_files
+local_file_bindings
+local_file_uploads
+local_file_jobs
+local_file_locations
+local_file_versions
+local_file_pages
+local_file_storage_schema
 ```
 
 FTS5 虚拟表为 `kb_nodes_fts`；四个 shadow 表为 `kb_nodes_fts_data`、
@@ -340,3 +349,89 @@ memory consent/undo；notes version/tombstones；30d cutoff 与主动删除全�
 ## 静默记忆 v2 补充
 
 当前自动提炼使用独立的 `silent_auto_v2` 验证提交入口；上述 `memory_mode` / consent 接口保留兼容，不再控制自动提炼。新增表通过 `agent_memory_schema` 独立版本化，`agent_memories.write_policy` 区分旧记录；缺少 v2 元数据时拒绝读取 v2 记忆。控制库与 private KB 原有版本号不改。迁移、来源门禁、默认开启与回滚边界见 [静默记忆 v2 说明](../silent-auto-memory-v2.md)。
+
+
+## #174 本地文献的增量契约
+
+Control-Plane 保持 36 表，站点上传限额保存在 `wb_runtime_meta` 的
+`@local-files:limits:v1`。Private KB 仍使用 schema v1 标记；本地文件子系统由
+`local_file_storage_schema` 标记存储版本 2，首次访问时事务安装或迁移上述八个独立表。
+离线验证分别接收完整的旧版 19 表基线、旧本地文件 25 表结构和精简后的 27 表结构；
+不修改正在验证的备份，不接收缺少部分扩展表的数据库。
+
+`local_files` 保存所有者库内的稳定文件身份、原始字节数与摘要、当前版本和状态；
+完整覆盖与诊断只保存在 `local_file_versions.coverage_json`，当前文件按 parse_version 关联。
+`local_file_bindings` 表示 session/study/global 三种范围；来源引用不授予读取范围。
+`local_file_uploads` 保存幂等接收、受理时限额快照和并发预留，失败与零关联原件仍占额。
+`local_file_jobs` 使用可恢复租约及领取令牌，发布前重新核对文件与任务。
+`local_file_locations` 为每个版本的片段保存稳定 location_id/node_id、原文顺序、
+段落坐标、表示类型和复核状态；正文与标题以既有 `kb_nodes.body/title` 为权威，
+不再在定位表复制。`local_file_pages` 按 file_id/parse_version/物理页共用页宽、页高
+和旋转。字段掩码保留原位置中属性的缺省与 null，个别旧位置的不同属性保留为逐段覆盖。
+TXT/MD/HTML 的行号、标题和选区仍逐段保留。`local_files_read` 与
+`local_file_locations_read` 视图还原既有完整读取字段，外部契约不变。
+普通检索使用当前版本；历史选择及回跳固定到原版本。知识树、位置、页信息、覆盖、
+FTS 与 ready 状态在同一个事务发布；派生 search_text 和 external-content FTS 保留。
+
+旧库迁移先核对两份正文/标题及当前 coverage 的一致性，补入缺失的当前版本记录，
+再拆分共用页信息并删除重复字段；所有 ID、版本、顺序和来源关系保持不变。
+安装使用 savepoint，不隐式提交外层事务；数据差异或 SQL 失败回滚整笔迁移后可重试，
+不会静默选取并丢弃另一份内容。重复安装不改变已迁移数据。备份验证接受旧格式，
+恢复后的 live owner 在普通打开门禁迁移。部署前应按既有完整备份/恢复流程在副本演练，
+结构迁移不自动 VACUUM，也不改变按原件 byte_length 计量的配额。
+
+`local_file` 来源的每次直接或传递读取都核对当前真实会话及其项目范围；树缓存和磁盘
+FTS 使用同一策略。本轮 excludedFileIds 持久保存，检索、历史及重试不会重新纳入它们。
+文件依赖的笔记在外部同步/导出/PAT 路径不可读；相关研究回答不自动形成长期记忆。
+
+删除通过新增的 local_file 撤销事实写入既有持久日志，再清理所有版本、原件、临时页图、
+树、FTS 和派生摘录，重放旧备份仍执行删除。`sourceNotices` 仅保存无原文的删除提示。
+v4 备份清单使用 `local_file_original`，仅接受指定 owner 下以 UUID 命名、摘要与大小匹配
+的私有原件。未发布的上传和解析暂存不进入备份。
+
+
+### #174 固定成员额度与按范围补解析
+
+控制库的 `wb_auth_members` 增加 `local_file_bytes_limit`、
+`local_file_count_limit` 两列。`@local-files:member-limits:v2` 迁移一次性补齐存量
+空分量并保留正整数；创建触发器在成员插入事务中保存当时站点初始值，更新触发器
+阻止清空。后续修改站点 `accountBytes/accountFiles` 只影响新成员，成员 PATCH
+省略保留、正整数修改、null 原子拒绝。格式单文件上限继续用于所有成员的新上传。
+不新增业务表、不改变控制库主版本，不撤销仅额度变化的已有会话。
+
+`local_file_jobs.retry_plan_json` 是增量列，保存补解析的 `baseVersion` 与页/区域范围。
+旧库首次访问时补列；离线恢复兼容旧版任务表，正常访问时再升级。发布仍在一个事务
+更新完整新版本及 FTS5，成功片段可复用，历史版本位置保持。范围不可靠时记录整份回退
+原因，不能将未完成补解析当作成功。
+
+阅读元数据 `/reader` 只投影身份、格式、字节、当前版本与物理总页数；完整覆盖诊断仍在
+原详情接口。按物理页的 `/pages/{page}?parseVersion=...` 传输为受权限控制的临时原页，
+不新增存储表或公开缓存；它与 `/original`、位置及笔记采用相同所有者和当前范围规则。
+
+
+### #174 全文取材与逐段来源
+
+本轮不新增业务表或控制库版本。运行记录的 selectedFileVersions 保存已选文件及解析版本、
+位置数与摘要；answerSourceCatalog 只保存本轮发送过的来源编号与真实入口，answerContext
+保存字节数、保守 token 上界、输出预留及请求摘要，不复制文件全文。answerParagraphs
+保存 body 中的 Unicode code point 起止边界；answerCitations 及 citation.attached 增加
+可选 paragraphIndex。读取端用已核权的正文边界与来源回执恢复可选 paragraphs，旧记录保持
+原格式。跨段来源复用不会因为段内去重而丢失。
+
+local_file_context_too_large 为新增安全错误码；超限不准备/发送回答或规划模型调用，已有
+轮次按零模型用量结算并保留输入。原请求字节限额继续生效，不能通过截掉显式文件正文满足
+旧检索预算。中断的已展示正文保存为 answerPartialPersisted，仍以原轮次失败/取消状态及
+真实费用回执或 pending 状态回读，不能把未完成正文标成 answerPersisted 成功。
+
+
+### #174 内部全文输入精简与逐项链接校验
+
+本次不新增业务表或前端字段。内部模型请求按文件/页面共用信息，逐位置正文只携带
+本轮短来源编号、紧凑位置、内容类型与OCR/AI复核状态。运行中的来源映射及已保存的
+answerSourceCatalog继续使用完整resourceId；模型返回编号后，现有paragraphs及来源
+回执仍回填真实fileId/parseVersion/locationId和精确位置。所有可用正文、位置顺序、
+版本和精确缺口保留；管理端的完整解析诊断、重试和文件生命周期不变。
+
+公开检索入口对每项URL使用既有public_url规则核验，再记录合法结果与来源。非法入口
+只移除自身；全部非法时沿用无有效结果处理。权限、供应方错误和账务异常继续传播，不能
+归并成链接校验失败。请求字节由实际紧凑UTF-8 HTTP JSON核算，不扩大默认上限。

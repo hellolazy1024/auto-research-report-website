@@ -37,6 +37,9 @@ export function GroupModContent({bundle,index}:{bundle:Bundle;index:GroupIndex})
  const validViews=["overview","compare","questions","history"];
  const invalidObject=Boolean(segment&&!global&&!mod)||Boolean(mod&&!validViews.includes(view))||Boolean(badRelation)||Boolean(badQuestion);
  const row=index.snapshots.find(s=>s.snapshotId===bundle.payloadSha256);
+ const requestedSnapshot=query.get("snapshot");
+ const verifiedSnapshot=row&&!row.withdrawn&&(!requestedSnapshot||requestedSnapshot===row.snapshotId||row.aliases?.includes(requestedSnapshot))
+  ? requestedSnapshot||row.snapshotId : undefined;
  const priority=(id:string)=>p.relations.some(r=>r.modId===id&&r.reviewStatus==="supported")?0:p.relations.some(r=>r.modId===id&&r.reviewStatus==="candidate")?1:2;
  const selectedStage=query.get("stage")||"";
  const stageExamples=isInferenceStage(selectedStage)?p.mods.filter(m=>modStageView(bundle,m).stages.includes(selectedStage)):[];
@@ -46,7 +49,7 @@ export function GroupModContent({bundle,index}:{bundle:Bundle;index:GroupIndex})
  const linkQuery=new URLSearchParams();if(query.has("snapshot"))linkQuery.set("snapshot",query.get("snapshot")!);
  const directoryHref=groupHref(null,query,{view:null,relation:null,question:null,mod:null,status:null,review:null,kind:Object.hasOwn(kindLabels,query.get("kind")||"")?query.get("kind"):null});
  function globalHref(path:string){return "/group-mods"+path+(linkQuery.size?"?"+linkQuery.toString():"");}
- return <div className="gm-page">
+ return <div className="gm-page" data-public-reader-kind="group" data-public-reader-id={location.pathname} data-public-reader-version={invalidObject ? undefined : verifiedSnapshot}>
   <header className="gm-hero"><div><span className="gm-eyebrow"><Boxes size={16} aria-hidden/>GROUP RESEARCH</span><h1>{mod?mod.displayName:segment==="questions"?"后续研究问题":["changes","sources"].includes(segment)?"来源与纳入口径":"MOD 与社区 PR 对照"}</h1>
    <p>{mod?(mod.facts.problem||mod.facts.summary):"从组内 MOD 出发，比较具体社区 PR 的问题、方法和适用条件，并查看后续研究问题。"}</p>
    <div className="gm-hero-meta"><span>取材截至 {p.asOf}</span><span>资料版本 {bundle.payloadSha256.slice(0,8)}</span><Link to={globalHref("/sources")}>来源与版本</Link></div></div>
@@ -57,6 +60,8 @@ export function GroupModContent({bundle,index}:{bundle:Bundle;index:GroupIndex})
   {invalidObject?<Empty>未找到所指定的 MOD、视图、关系或问题。请核对链接；这里不会改为显示另一条记录。</Empty>:mod?<div>
    <Link className="gm-back" to={directoryHref}>返回 MOD 目录与筛选</Link>
    <div className="gm-card-top"><Badge>{kindLabels[mod.kind]}</Badge><Badge tone={mod.lifecycle==="implemented_restricted"?"warn":""}>{mod.lifecycle==="implemented_restricted"?"已实现，条件受限":"已实现并登记"}</Badge></div>
+   {mod.componentId === "vllm-hust-opset" && !requestedSnapshot &&
+    <Link className="gm-back" to="/topics/operator-optimization">算子优化专题 · 查看清零消除与融合实验</Link>}
    {mod.componentId === "pyramidkv-ascend-migration" && <section className="gm-mod-questions">
     <h2>MMLU-Pro · 短输入未触发 PyramidKV 压缩</h2>
     <p>Qwen3.5-35B-A3B BF16、910B2、TP2。12,032 条提示长度为 898–2,910 token，低于该配置超过 4,096 token 的准入条件。固定 70 题上，关闭与开启压缩分别答对 56 题和 55 题，两组压缩提交均为 0。</p>

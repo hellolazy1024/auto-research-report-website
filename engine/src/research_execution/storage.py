@@ -12,7 +12,13 @@ from threading import local
 from time import time
 from uuid import UUID
 
-from .protocol import FORMATS, MAX_ARTIFACT_BYTES, MAX_REQUEST_TTL, request_digest
+from .protocol import (
+    FORMATS,
+    GENERATION_CONFIG,
+    MAX_ARTIFACT_BYTES,
+    MAX_REQUEST_TTL,
+    request_digest,
+)
 
 TERMINAL = {"complete", "failed", "cancelled", "cleared"}
 STAGES = {
@@ -27,6 +33,12 @@ STAGES = {
     "verifying",
     "rendering",
     "processing",
+}
+STAGE_ALIASES = {
+    "reading_evidence": "analyzing",
+    "synthesizing_research": "synthesizing",
+    "reviewing_research": "reviewing",
+    "revising_research": "revising",
 }
 
 
@@ -79,7 +91,9 @@ def validate(payload):
 
 
 class EngineStore:
-    def __init__(self, directory, *, generation_config="default", max_active=10, clock=time):
+    def __init__(
+        self, directory, *, generation_config=GENERATION_CONFIG, max_active=10, clock=time
+    ):
         self.directory = Path(directory).resolve()
         if self.directory in {Path(self.directory.anchor), Path.home()}:
             raise ValueError("a dedicated execution directory is required")
@@ -249,6 +263,9 @@ class EngineStore:
             if stage == "site_budget_exhausted":
                 self._finish(conn, row, "failed", "site_budget_exhausted")
                 return
+            stage = STAGE_ALIASES.get(stage, stage)
+            if isinstance(stage, str) and re.fullmatch(r"supplementing_[1-9][0-9]?", stage):
+                stage = "supplementing"
             conn.execute(
                 "UPDATE executions SET stage=?,updated=?,revision=revision+1 WHERE id=?",
                 (stage if stage in STAGES else "processing", self.clock(), identity),

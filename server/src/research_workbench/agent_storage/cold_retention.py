@@ -390,6 +390,11 @@ def _tainted_sessions(db, typed_identities, refs):
 
 
 def _scrub_hot(kb_store, db, report_id, now, *, deleted):
+    from ..agent_skills.material_manifest import revoke_manifests
+    from ..project_judgments.revocation import revoke_sources
+
+    revoke_manifests(db, _derived_sources(db, report_id))
+    revoke_sources(kb_store, db, _derived_sources(db, report_id), now)
     # Only typed provenance and exact structured identities authorize erasure.
     sources = _derived_sources(db, report_id)
     refs = {
@@ -1442,7 +1447,9 @@ def _bounded_rows(db, table, where, params):
         (*params, _MAX_LINE_BYTES),
     ):
         raise ColdArchiveError("archive row byte limit exceeded", code="cold_line_limit")
-    with closing(db.execute(f"SELECT * FROM {table} WHERE {where} ORDER BY rowid", params)) as rows:
+    with closing(
+        db.execute(f"SELECT {' ,'.join(columns)} FROM {table} WHERE {where} ORDER BY rowid", params)
+    ) as rows:
         for row in rows:
             yield dict(row)
 

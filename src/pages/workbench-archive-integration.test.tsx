@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Blob as NodeBlob } from "node:buffer";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +22,7 @@ let deleted:Map<string,"pending"|"complete">;
 function show(path="/research/admin") { return render(<MemoryRouter initialEntries={[path]}><WorkbenchSessionProvider><SiteLayout days={[]}><ResearchQuery/></SiteLayout></WorkbenchSessionProvider></MemoryRouter>); }
 async function administration(){show();await screen.findByRole("table",{name:"成员与额度"});fireEvent.click(screen.getByRole("button",{name:"研究记录与存档"}));await screen.findByRole("table",{name:"全部生成记录"});}
 beforeEach(()=>{
+  vi.stubGlobal("Blob", NodeBlob);
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-29T00:00:00Z"));
   vi.stubEnv("VITE_WORKBENCH_MODE","enabled");vi.spyOn(window,"scrollTo").mockImplementation(()=>{});
   vi.stubGlobal("ResizeObserver",class{observe(){}unobserve(){}disconnect(){}});

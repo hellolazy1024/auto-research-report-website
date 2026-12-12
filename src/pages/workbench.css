@@ -165,8 +165,8 @@
 }
 
 .wb-members-scroll { width: 100%; max-width: 100%; min-width: 0; margin: 1rem 0; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--border-strong, #baccc2); border-radius: .5rem; }
-.wb-member-table { width: 100%; min-width: 58rem; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: .875rem; }
-.wb-member-user-col { width: 24%; }.wb-member-role-col { width: 8%; }.wb-member-state-col { width: 9%; }.wb-member-daily-col { width: 15%; }.wb-member-active-col { width: 16%; }.wb-member-actions-col { width: 28%; }
+.wb-member-table { width: 100%; min-width: 60rem; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: .875rem; }
+.wb-member-user-col { width: 21%; }.wb-member-role-col { width: 7%; }.wb-member-state-col { width: 7%; }.wb-member-daily-col { width: 10%; }.wb-member-active-col { width: 12%; }.wb-member-bytes-col { width: 13%; }.wb-member-files-col { width: 11%; }.wb-member-actions-col { width: 19%; }
 .wb-member-table th, .wb-member-table td { padding: .35rem .5rem; border-bottom: 1px solid var(--border-default, #d0ded5); vertical-align: middle; overflow-wrap: anywhere; }
 .wb-member-table thead { color: var(--ink-secondary, #54665e); background: var(--bg-subtle, #f4f8f6); }
 .wb-member-table thead th { padding-top: .65rem; padding-bottom: .65rem; font-weight: 650; }
@@ -389,3 +389,6 @@
   .wb-reader-open .wb-report-panel { border-top: 0; }
   .wb-report-panel .wb-reader iframe { height: 62dvh; min-height: 22rem; }
 }
+
+.wb-member-unit { font-weight: 400; white-space: nowrap; }
+.wb-admin .wb-file-limits { margin-bottom: 1rem; }

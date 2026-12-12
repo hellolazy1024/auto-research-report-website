@@ -13,6 +13,7 @@ from .engine_client import EngineError
 from .errors import ResearchError, missing
 from .files import ArtifactFileError
 from .publication import _enqueue_catalog_outbox
+from .quality import quality_projection, short_title
 from .schema import JOB_COLUMNS
 
 
@@ -477,6 +478,7 @@ class CatalogStoreMixin:
 
     def _report_payload(self, conn, row):
         archived = self.clock() >= row["user_readable_until"] or row["archive_state"] == "archived"
+        quality = json.loads(row["quality_summary_json"])
         formats = (
             {
                 a[0]: f"{ADMIN_REPORTS}/{row['report_id']}/report.{a[0]}"
@@ -499,13 +501,17 @@ class CatalogStoreMixin:
             studyName=row["study_name_snapshot"],
             number=row["job_number"],
             query=row["query_snapshot"],
+            title=short_title(
+                quality.get("title") if isinstance(quality, dict) else None, row["query_snapshot"]
+            ),
+            **quality_projection(quality),
             days=row["days"],
             finishedAt=_iso(row["finished_at"]),
             userReadableUntil=_iso(row["user_readable_until"]),
             reportArchived=archived,
             contentState=row["content_state"],
             reportVersion=row["report_version"],
-            quality=json.loads(row["quality_summary_json"]),
+            quality=quality,
             coverage=json.loads(row["coverage_json"]),
             formats=formats,
         )

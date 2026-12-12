@@ -171,6 +171,205 @@ def merge_table(conn, source, table):
     return len(records)
 
 
+WRITE_OFF_PREFIX = "agent_call_writeoff:v1:"
+SITE_PREFIX = "site_budget:v1:"
+
+
+def accounting_meta(conn):
+    """Only these namespaces form the indivisible wallet/receipt snapshot."""
+    return {
+        row["key"]: row["value"]
+        for row in rows(conn, "wb_runtime_meta")
+        if row["key"].startswith(
+            (WRITE_OFF_PREFIX, SITE_PREFIX + "call:", SITE_PREFIX + "day:")
+        )
+        or row["key"] in {SITE_PREFIX + "held", SITE_PREFIX + "breach"}
+    }
+
+
+def verify_writeoff_accounting(conn):
+    raw = accounting_meta(conn)
+    code = "writeoff_accounting_inconsistent"
+
+    def amounts(value):
+        c.require(
+            isinstance(value, dict)
+            and set(value) == {"tokens", "cost_nusd"}
+            and all(type(v) is int and 0 <= v <= 10**15 for v in value.values()),
+            code,
+        )
+        return value
+
+    try:
+        meta = {key: json.loads(value) for key, value in raw.items()}
+        turns = {r["turn_id"]: r for r in rows(conn, "wb_agent_usage_ledger")}
+        if not any(key.startswith(WRITE_OFF_PREFIX) for key in raw):
+            c.require(
+                not any(
+                    key.startswith(SITE_PREFIX + "call:")
+                    and receipt.get("settlement_kind") == "unverifiable_write_off"
+                    for key, receipt in meta.items()
+                )
+                and not any(
+                    turn.get("error_code") == "cancelled_usage_unverifiable"
+                    for turn in turns.values()
+                ),
+                code,
+            )
+            return raw
+        held = dict(tokens=0, cost_nusd=0)
+        days = {}
+        for key, receipt in meta.items():
+            if not key.startswith(SITE_PREFIX + "call:"):
+                continue
+            c.require(
+                receipt["track"] in {"agent", "research"}
+                and receipt["state"] in {"reserved", "sent", "settled"}
+                and isinstance(receipt["day"], str),
+                code,
+            )
+            bound = amounts({k: receipt[k] for k in held})
+            if receipt["state"] == "settled":
+                actual = amounts(receipt["actual"])
+                used = days.setdefault(receipt["day"], dict(tokens=0, cost_nusd=0))
+                for field in held:
+                    used[field] += actual[field]
+            else:
+                for field in held:
+                    held[field] += bound[field]
+        c.require(amounts(meta[SITE_PREFIX + "held"]) == held, code)
+        c.require(type(meta.get(SITE_PREFIX + "breach", False)) is bool, code)
+        for key, value in meta.items():
+            if key.startswith(SITE_PREFIX + "day:"):
+                day = key.removeprefix(SITE_PREFIX + "day:")
+                c.require(
+                    amounts(value) == days.pop(day, dict(tokens=0, cost_nusd=0)), code
+                )
+        c.require(
+            all(value == dict(tokens=0, cost_nusd=0) for value in days.values()), code
+        )
+        calls = {r["call_id"]: r for r in rows(conn, "wb_agent_calls")}
+        audited_turns = set()
+        for key, audit in meta.items():
+            if not key.startswith(WRITE_OFF_PREFIX):
+                continue
+            call_id = key.removeprefix(WRITE_OFF_PREFIX)
+            call = calls[call_id]
+            parameters = audit["parameters"]
+            before = audit["site_reservation"]
+            expected = dict(
+                before,
+                state="settled",
+                settlement_kind="unverifiable_write_off",
+                usage_verified=False,
+                actual=dict(tokens=0, cost_nusd=0),
+                write_off={k: parameters[k] for k in ("approval_ref", "reason")},
+            )
+            c.require(
+                audit["kind"] == "unverifiable_write_off"
+                and audit["usage_verified"] is False
+                and audit["original_call"] == call
+                and call["state"] == "sent_unknown"
+                and all(
+                    call[k] == 0
+                    for k in (
+                        "input_tokens",
+                        "output_tokens",
+                        "cached_tokens",
+                        "cost_nusd",
+                    )
+                )
+                and before["state"] == "sent"
+                and before["track"] == "agent"
+                and meta[SITE_PREFIX + "call:" + call_id] == expected
+                and audit["private_turn_state"] in {"cancelled", "failed", "completed"}
+                and all(
+                    isinstance(parameters[k], str) and parameters[k].strip()
+                    for k in ("approval_ref", "reason")
+                )
+                and type(parameters["min_age_seconds"]) in {int, float}
+                and math.isfinite(parameters["min_age_seconds"])
+                and parameters["min_age_seconds"] >= 300
+                and math.isfinite(audit["at"])
+                and all(
+                    audit["at"] - call[k] >= parameters["min_age_seconds"]
+                    for k in ("created_at", "updated_at")
+                ),
+                code,
+            )
+            prior_held = amounts(audit["site_before"]["held"])
+            c.require(all(prior_held[k] >= before[k] for k in held), code)
+            c.require(
+                not audit["site_before"]["breach"]
+                or meta.get(SITE_PREFIX + "breach") is True,
+                code,
+            )
+            audited_turns.add(call["turn_id"])
+        # A wallet write-off must also have its immutable ledger certificate.
+        for key, receipt in meta.items():
+            if (
+                key.startswith(SITE_PREFIX + "call:")
+                and receipt.get("settlement_kind") == "unverifiable_write_off"
+            ):
+                c.require(
+                    WRITE_OFF_PREFIX + key.removeprefix(SITE_PREFIX + "call:") in meta,
+                    code,
+                )
+        for turn_id in audited_turns:
+            turn = turns[turn_id]
+            turn_calls = [call for call in calls.values() if call["turn_id"] == turn_id]
+            pending = any(
+                call["state"] in {"prepared", "sent_unknown"}
+                and WRITE_OFF_PREFIX + call["call_id"] not in meta
+                for call in turn_calls
+            )
+            c.require(turn["state"] == ("running" if pending else "settled"), code)
+            if not pending:
+                completed = [
+                    call for call in turn_calls if call["state"] == "completed"
+                ]
+                c.require(
+                    turn["actual_tokens"]
+                    == sum(
+                        call["input_tokens"] + call["output_tokens"]
+                        for call in completed
+                    )
+                    and turn["actual_cost_nusd"]
+                    == sum(call["cost_nusd"] for call in completed)
+                    and turn["error_code"] == "cancelled_usage_unverifiable",
+                    code,
+                )
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise c.Refused(code) from None
+    return raw
+
+
+def replay_writeoff_accounting(conn, latest):
+    preserved = verify_writeoff_accounting(latest)
+    previous = accounting_meta(conn)
+    certificates = {
+        key: value
+        for key, value in previous.items()
+        if key.startswith(WRITE_OFF_PREFIX)
+    }
+    c.require(
+        all(preserved.get(key) == value for key, value in certificates.items()),
+        "writeoff_receipt_regressed",
+    )
+    if not any(key.startswith(WRITE_OFF_PREFIX) for key in preserved):
+        return 0
+    # The held/day totals cover ALL wallet calls, so preserve the entire controlled
+    # accounting subset, including research calls, while leaving settings alone.
+    conn.executemany(
+        "DELETE FROM wb_runtime_meta WHERE key=?", [(key,) for key in previous]
+    )
+    conn.executemany(
+        "INSERT INTO wb_runtime_meta(key,value) VALUES(?,?)", preserved.items()
+    )
+    verify_writeoff_accounting(conn)
+    return len(preserved)
+
+
 def replay_auth(conn, latest):
     members = {r["user_id"]: r for r in rows(latest, "wb_auth_members")}
     # Preserve complete parent identities before credentials, quotas or charges.
@@ -560,6 +759,7 @@ def replay(data, preserved, facts):
                 "wb_agent_calls",
             ):
                 accounting += merge_table(conn, latest, table)
+            accounting += replay_writeoff_accounting(conn, latest)
             for fact in facts:
                 kind, identity, at = fact["kind"], fact["objectId"], fact["at"]
                 if kind in {"role_epoch", "member"}:
@@ -718,6 +918,13 @@ def verify_replay(data, preserved):
         c.db(preserved / "workbench.sqlite3") as latest,
     ):
         c.integrity(conn)
+        preserved_meta = verify_writeoff_accounting(latest)
+        restored_meta = verify_writeoff_accounting(conn)
+        if any(
+            key.startswith(WRITE_OFF_PREFIX)
+            for key in preserved_meta.keys() | restored_meta.keys()
+        ):
+            c.require(restored_meta == preserved_meta, "preserved_accounting_changed")
         old = {r["user_id"]: r for r in rows(conn, "wb_auth_members")}
         for row in rows(latest, "wb_auth_members"):
             c.require(row["user_id"] in old, "member_parent_missing")

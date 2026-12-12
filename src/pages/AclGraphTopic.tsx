@@ -1,15 +1,15 @@
 import { useEffect } from "react";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import AclGraphGuide from "./AclGraphGuide";
 import AclGraphAnalysis from "./AclGraphAnalysis";
+import { renderAclGraphReading } from "./AclGraphReading";
 import { ACLGRAPH_PROBLEMS, findAclGraphCardById, getAclGraphAnalysisStats, type AclGraphProblem } from "./aclgraph-analysis";
 
 const title = "ACL Graph";
 const subtitle = "昇腾推理图执行：捕获、重放与动态状态";
 const path = "/topics/aclgraph";
-const description = "从导引理解捕获、重放与动态状态，再在专题剖析中按核心问题辨析 Research Gap、论文方法与社区 PR。";
+const description = "从导引理解捕获、重放与动态状态，再按问题查看已有方案、证据边界与待验证判断。";
 const sections = [
   { id: "guide", label: "导引", search: "" },
   { id: "analysis", label: "专题剖析", search: "view=analysis" },
@@ -36,28 +36,20 @@ export function resolveAclGraphSearch(query: URLSearchParams, problems: readonly
     cardId = entry?.card.id;
     if (problemId) normalizedParams.set("problem", problemId);
     if (cardId) normalizedParams.set("card", cardId);
+    if (query.get("panel") === "materials") {
+      normalizedParams.set("panel", "materials");
+      if (query.get("q")) normalizedParams.set("q", query.get("q")!);
+      if (["paper", "pr"].includes(query.get("kind") ?? "")) normalizedParams.set("kind", query.get("kind")!);
+    }
   }
   return { section, problemId, cardId, normalizedParams, needsNormalize: normalizedParams.toString() !== query.toString() };
 }
 
-export function AclGraphTopicCard() {
-  const stats = getAclGraphAnalysisStats();
-  return (
-    <TopicDirectoryCard
-      title={title}
-      description={description}
-      path={path}
-      status="技术专题 · 问题驱动剖析"
-      summary={`${stats.problems} 大核心问题 · ${stats.prs} 条工程 PR`}
-      detail={`${stats.papers} 篇论文 · ${stats.fulltextPapers} 篇全文精读`}
-      repositories={{ vllm: stats.upstreamPrs, "vllm-ascend": stats.ascendPrs }}
-      sections={sections}
-    />
-  );
-}
+export { AclGraphTopicCard } from "./TopicDirectoryCards";
 
 export default function AclGraphTopic() {
   const [query, setQuery] = useSearchParams();
+  const location = useLocation();
   const resolved = resolveAclGraphSearch(query);
   const section = resolved.section;
   const hasAnalysisTarget = Boolean(resolved.problemId || resolved.cardId);
@@ -65,8 +57,8 @@ export default function AclGraphTopic() {
     if (typeof window !== "undefined" && !hasAnalysisTarget) window.scrollTo(0, 0);
   }, [section, hasAnalysisTarget]);
   useEffect(() => {
-    if (resolved.needsNormalize) setQuery(resolved.normalizedParams, { replace: true });
-  }, [resolved.needsNormalize, resolved.normalizedParams, setQuery]);
+    if (resolved.needsNormalize) setQuery(resolved.normalizedParams, { replace: true, state: location.state });
+  }, [resolved.needsNormalize, resolved.normalizedParams, setQuery, location.state]);
 
   return <TopicDetailLayout title={title} subtitle={subtitle} sections={sections.map(({ id, label, search }) => ({
     label,
@@ -74,6 +66,6 @@ export default function AclGraphTopic() {
     current: section === id ? "page" : undefined,
   }))}>
     {section === "guide" && <AclGraphGuide />}
-    {section === "analysis" && <AclGraphAnalysis />}
+    {section === "analysis" && <AclGraphAnalysis topic="aclgraph" paginateProblems renderProblemReading={renderAclGraphReading} heading="先看问题与已有方案，再看哪些判断需要验证" />}
   </TopicDetailLayout>;
 }

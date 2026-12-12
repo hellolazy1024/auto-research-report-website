@@ -96,16 +96,21 @@ def test_complete_wire_request_is_reserved_and_actual_usage_settles_once(
                 assert messages[1]["content"] == "Give two points"
                 assert messages[2]["role"] == "assistant"
             # Inspect the durable reservation at the actual outbound HTTP boundary.
-            encoded_size = len(json.dumps(json.loads(request.content), ensure_ascii=False).encode())
-            assert encoded_size >= len(request.content)
+            assert (
+                request.content
+                == json.dumps(
+                    json.loads(request.content), ensure_ascii=False, separators=(",", ":")
+                ).encode()
+            )
+            encoded_size = len(request.content)
             bound = encoded_size + 1024 + config.max_tokens
-            assert budget.summary()["reserved"] == dict(
-                tokens=bound, cost_nusd=max(cost_floor, bound * 10_000)
-            )
+            expected_cost = max(cost_floor, bound * 10_000)
+            assert budget.summary()["reserved"] == dict(tokens=bound, cost_nusd=expected_cost)
             turn = env.ledger.turn(context.turn_id)
-            assert turn["reserved_tokens"] - before["reserved_tokens"] == (
-                encoded_size + config.max_tokens
-            )
+            # Both ledgers hold the complete input/framing/output upper bound;
+            # neither hold is a substitute for the provider's actual receipt.
+            assert turn["reserved_tokens"] - before["reserved_tokens"] == bound
+            assert turn["reserved_cost_nusd"] - before["reserved_cost_nusd"] == expected_cost
             response, usage = provider_response(messages)
             seen.append(usage)
             return response
@@ -160,11 +165,7 @@ def test_history_alone_crosses_shared_limit_and_is_blocked_before_http(env, limi
         assert len(requests) == 1
         # Exactly one more history-free request fits after the other track's
         # reservation and actual usage. Adding history must exceed this limit.
-        base_tokens = (
-            len(json.dumps(json.loads(requests[0]), ensure_ascii=False).encode())
-            + 1024
-            + config.max_tokens
-        )
+        base_tokens = len(requests[0]) + 1024 + config.max_tokens
         allowance = dict(tokens=base_tokens, cost_nusd=base_tokens * 10_000)
         used = budget.summary()["used"]
         cap = held[limit] + used[limit] + allowance[limit]

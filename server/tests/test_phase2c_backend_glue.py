@@ -52,6 +52,10 @@ MESSAGE_FIELDS = {
     "sourceRefs",
     "createdAt",
     "sourceRedacted",
+    "requestedSkill",
+    "citations",
+    "references",
+    "citationNotice",
 }
 SECRET = "qzglueoldprivatebodyb590d25"
 NEW = "xzgluenewprivatebodyf1402a6"
@@ -127,13 +131,16 @@ def test_session_dtos_rename_and_index(env):
     assert renamed.json()["title"] == "Renamed session"
     assert renamed.json()["lastActiveAt"] > before["lastActiveAt"]
     detail = env.request("GET", f"/api/agent/sessions/{env.session}").json()
-    assert set(detail) == SESSION_FIELDS | {"messages"}
+    assert set(detail) == SESSION_FIELDS | {"messages", "turns", "turnsNextCursor"}
     assert detail["messageCount"] == len(detail["messages"]) == 2
     for message in detail["messages"]:
         assert set(message) == MESSAGE_FIELDS
         assert message["turnId"] == turn["turnId"] and message["sessionId"] == env.session
         assert message["createdAt"].endswith("Z") and isinstance(message["sourceRefs"], list)
         assert message["sourceRedacted"] is False
+        assert message["requestedSkill"] is None
+        assert isinstance(message["citations"], list)
+        assert isinstance(message["references"], list)
     with env.kb.connection(OWNER) as db:
         assert (
             db.execute(
@@ -1686,6 +1693,11 @@ def test_delete_private_commit_recovers_control_quota(env, monkeypatch, recovery
     error(env.request("DELETE", deletion, owner=OTHER), 404, "not_found")
     error(env.request("GET", turn["eventsUrl"]), 404, "not_found")
     error(env.turn(session=env.session), 404, "not_found")
+    if recovery != "retry":
+        # B2 protects even a stale-looking reservation while its stream lease
+        # is valid. Background/quota recovery must wait for lease expiry.
+        assert env.ledger.reconcile_unstarted_turns(OWNER) == []
+        env.clock.value += 61
     if recovery == "reconcile":
         assert env.ledger.reconcile_unstarted_turns(OWNER) == [turn["turnId"]]
     if recovery == "retry":
@@ -2136,7 +2148,7 @@ def test_quota_does_not_steal_other_process_materialization_window(env, monkeypa
     materialize = env.ledger._materialize
     observed = []
 
-    def pause_before_materialization(row, body):
+    def pause_before_materialization(row, body, report_argument_versions=None):
         with env.kb.connection(OWNER) as db:
             assert not db.execute(
                 "SELECT 1 FROM agent_turns WHERE turn_id=?", (row["turn_id"],)
@@ -2183,7 +2195,7 @@ finally:
         assert result.stdout.strip() == "quota_exceeded", result.stderr
         assert env.ledger.turn(row["turn_id"])["state"] == "reserved"
         observed.append(row["turn_id"])
-        return materialize(row, body)
+        return materialize(row, body, report_argument_versions)
 
     monkeypatch.setattr(env.ledger, "_materialize", pause_before_materialization)
     turn = env.reserve("A materializes successfully")

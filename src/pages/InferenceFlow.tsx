@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, Box, Cable, Recycle, Sparkles, X } from "lucide-react";
 import { Link, type To } from "react-router-dom";
 import "./inference-flow.css";
@@ -10,7 +10,7 @@ const stages = {
   pd_transfer: ["搬运 KV 缓存", "P/D 分离部署时，交给 Decode 节点"],
   decode: ["循环生成", "Decode · 逐 token 循环，直到结束"],
   speculative: ["先猜，再验证", "推测解码 · 草稿 token 经验证后输出"],
-  output_return: ["返回结果", "流式返回 token，更新请求状态"],
+  output_return: ["流式输出", "流式返回 token，更新请求状态"],
   resource_reclaim: ["释放资源，复用缓存", "请求结束后，为后续请求腾出空间"],
 } as const;
 
@@ -22,36 +22,38 @@ const support = [
   { key: "pd_transfer", icon: Cable, note: "可选" },
   { key: "speculative", icon: Sparkles, note: "可选" },
 ] as const;
-const wires = [
-  { name: "main", color: "#32806a", paths: ["M152 126V146", "M216 205H348", "M485 205H617", "M754 205H886"] },
-  { name: "branch", color: "#8b78af", paths: ["M420 148V129H400V112", "M587 112V129H670V148", "M808 112V139H731V148"] },
-  { name: "return", color: "#ae8950", paths: ["M1030 205H1090V407H824", "M297 407H20V205H80"] },
-];
+const edges = [
+  { from: "scheduling", to: "prefill", kind: "main" },
+  { from: "prefill", to: "decode", kind: "main" },
+  { from: "decode", to: "output_return", kind: "main" },
+  { from: "startup", to: "scheduling", kind: "main" },
+  { from: "prefill", to: "pd_transfer", kind: "branch" },
+  { from: "pd_transfer", to: "decode", kind: "branch" },
+  { from: "speculative", to: "decode", kind: "branch" },
+  { from: "output_return", to: "resource_reclaim", kind: "return" },
+  { from: "resource_reclaim", to: "scheduling", kind: "return" },
+] as const satisfies readonly { from: Stage; to: Stage; kind: "main" | "branch" | "return" }[];
+type Wire = typeof edges[number] & { d: string; label?: string; x?: number; y?: number };
+const wireColors = { main: "#32806a", branch: "#8b78af", return: "#ae8950" };
 
-function Connections() {
+function Connections({ wires }: { wires: Wire[] }) {
   const id = useId();
   return (
-    <svg className="flow-connections" viewBox="0 0 1120 460" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="flow-connections" aria-hidden="true">
       <defs>
-        {wires.map(({ name, color }) => (
+        {Object.entries(wireColors).map(([name, color]) => (
           <marker key={name} id={id + name} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
             <path d="M0 0 7 3.5 0 7Z" fill={color} />
           </marker>
         ))}
       </defs>
-      {wires.flatMap(({ name, color, paths }) => paths.map((d) => (
-        <path key={d} className={`flow-${name}-path`} d={d} stroke={color} markerEnd={`url(#${id + name})`} />
-      )))}
-      <path className="flow-moving-path" d="M216 205H335M485 205H604M754 205H873" />
-      <g className="flow-wire-label">
-        <text x="282" y="193">批次</text>
-        <text x="551" y="193">KV 缓存</text>
-        <text x="820" y="193">新 token</text>
-      </g>
-      <g className="flow-wire-label flow-return-label">
-        <text x="1010" y="361">请求结束</text>
-        <text x="217" y="390">资源 / 缓存复用</text>
-      </g>
+      {wires.map(({ from, to, kind, d, label, x, y }) => (
+        <g key={`${from}-${to}`} data-from={from} data-to={to} data-kind={kind}>
+          <path className={`flow-${kind}-path`} d={d} markerEnd={`url(#${id + kind})`} />
+          {kind === "main" && <path className="flow-moving-path" d={d} />}
+          {label && <text className={`flow-wire-label flow-${kind}-label`} x={x} y={y}>{label}</text>}
+        </g>
+      ))}
     </svg>
   );
 }
@@ -104,9 +106,71 @@ function Card({ entry }: { entry: FlowEntry }) {
 }
 
 export default function InferenceFlow({ entries }: { entries: FlowEntry[] }) {
+  const board = useRef<HTMLDivElement>(null);
+  const [wires, setWires] = useState<Wire[]>([]);
   const [open, setOpen] = useState<Stage>();
   const opener = useRef<HTMLButtonElement>(null);
   const panel = useId();
+  // Measure the actual HTML cards, so arrows stay attached as text wraps or fonts resize.
+  useLayoutEffect(() => {
+    const element = board.current;
+    if (!element) return;
+    function connect() {
+      if (!element) return;
+      const origin = element.getBoundingClientRect();
+      function rect(stage: Stage, art = false) {
+        const node = element!.querySelector<HTMLElement>(`[data-stage="${stage}"]${art ? " .flow-art" : ""}`)!;
+        const r = node.getBoundingClientRect();
+        const left = r.left - origin.left - element!.clientLeft;
+        const top = r.top - origin.top - element!.clientTop;
+        return { left, top, right: left + r.width, bottom: top + r.height, x: left + r.width / 2, y: top + r.height / 2 };
+      }
+      const vertical = getComputedStyle(element).getPropertyValue("--flow-vertical").trim() === "1";
+      const next = edges.map((edge): Wire => {
+        const { from: fromStage, to: toStage, kind } = edge;
+        const from = rect(fromStage), to = rect(toStage);
+        if (vertical) {
+          if (kind === "return" && fromStage === "resource_reclaim") {
+            return { ...edge, d: `M${from.left - 2} ${from.y}H12V${to.y}H${to.left - 4}` };
+          }
+          // Bypass optional cards in the reserved outer lanes, never through their content.
+          if (fromStage === "prefill" && toStage === "decode" || fromStage === "pd_transfer") {
+            const lane = kind === "main" ? from.left - 14 : from.right + 14;
+            const endX = to.x + (kind === "main" ? -18 : 18);
+            return { ...edge, d: `M${from.x} ${from.bottom + 2}V${from.bottom + 14}H${lane}V${to.top - 14}H${endX}V${to.top - 4}` };
+          }
+          return { ...edge, d: `M${from.x} ${from.bottom + 2}V${to.top - 4}` };
+        }
+        if (kind === "main" && fromStage !== "startup") {
+          const fromArt = rect(fromStage, true), toArt = rect(toStage, true);
+          const label = { scheduling: "批次", prefill: "KV 缓存", decode: "新 token" }[fromStage];
+          return { ...edge, d: `M${fromArt.right} ${fromArt.y}H${toArt.left - 4}`, label, x: (fromArt.right + toArt.left) / 2, y: fromArt.y - 12 };
+        }
+        if (fromStage === "startup") {
+          return { ...edge, d: `M${from.x} ${from.bottom + 2}V${to.top - 12}H${to.x}V${to.top - 4}` };
+        }
+        if (kind === "branch") {
+          const up = fromStage === "prefill";
+          const startY = up ? from.top - 2 : from.bottom + 2;
+          const endY = up ? to.bottom + 4 : to.top - 4;
+          const endX = to.x + (fromStage === "speculative" ? 18 : 0);
+          return { ...edge, d: `M${from.x} ${startY}V${(startY + endY) / 2}H${endX}V${endY}` };
+        }
+        if (fromStage === "output_return") {
+          const output = rect(fromStage, true);
+          return { ...edge, d: `M${output.right} ${output.y}H${element.clientWidth - 12}V${to.y}H${to.right + 4}` };
+        }
+        const scheduling = rect("scheduling", true);
+        return { ...edge, d: `M${from.left - 2} ${from.y}H12V${scheduling.y}H${scheduling.left - 4}` };
+      });
+      setWires(next);
+    }
+    const observer = new ResizeObserver(connect);
+    observer.observe(element);
+    element.querySelectorAll(".flow-stage").forEach(node => observer.observe(node));
+    connect();
+    return () => observer.disconnect();
+  }, [entries]);
   const grouped = new Map<string, FlowEntry[]>();
   for (const entry of entries) {
     const group = grouped.get(entry.stage) ?? [];
@@ -145,11 +209,10 @@ export default function InferenceFlow({ entries }: { entries: FlowEntry[] }) {
       <div className="flow-legend">
         <span><i />请求主路径</span><span><i className="flow-legend-branch" />可选路径</span>
         <span><i className="flow-legend-return" />结束与资源复用</span>
-        <small className="flow-scroll-hint">左右滑动查看完整流程 →</small>
       </div>
-      <div className="flow-scroll" tabIndex={0} role="group" aria-label="推理流程图，可横向滚动">
-        <div className="flow-board">
-          <Connections />
+      <div className="flow-scroll" role="group" aria-label="完整推理流程图">
+        <div className="flow-board" ref={board}>
+          <Connections wires={wires} />
           {support.map(({ key, icon: Icon, note }) => (
             <div className="flow-stage flow-support-stage" key={key} data-stage={key}>
               <div className="flow-support-title"><Icon size={20} aria-hidden /><h3>{stages[key][0]}</h3><span>{note}</span></div>

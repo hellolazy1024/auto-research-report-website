@@ -1,7 +1,6 @@
 import { Fragment, useEffect, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import AclGraphAnalysis from "./AclGraphAnalysis";
 import { resolveAclGraphSearch } from "./AclGraphTopic";
 import { getAclGraphAnalysisStats, safeAnalysisUrl } from "./aclgraph-analysis";
@@ -83,10 +82,7 @@ function Guide() {
   </article>;
 }
 
-export function InferenceDiagnosisTopicCard() {
-  const stats = getAclGraphAnalysisStats(problems);
-  return <TopicDirectoryCard title={title} path={path} description={description} status="技术专题 · 性能分析与优化决策" summary={`${stats.problems} 个问题 · ${stats.prs} 条工程 PR`} detail={`${stats.papers} 篇论文 · 正文重点核读`} repositories={{ vllm: stats.upstreamPrs }} sections={sections} />;
-}
+export { InferenceDiagnosisTopicCard } from "./TopicDirectoryCards";
 
 export default function InferenceDiagnosisTopic() {
   const [query, setQuery] = useSearchParams();
@@ -101,7 +97,7 @@ export default function InferenceDiagnosisTopic() {
   return <TopicDetailLayout title={title} subtitle={description} sections={sections.map(section => ({ label: section.label, to: { pathname: path, search: section.search }, current: resolved.section === section.id ? "page" : undefined }))}>
     <aside className="inference-scope">资料核查：2026-12-01。来源结果、专题综合分析和待验证设想分别表述；本专题未运行新的性能实验。首版证据偏向 vLLM 与在线系统，离线、长上下文及异构环境的专门材料仍待补充。</aside>
     {resolved.section === "guide" ? <Guide /> : <>
-      <AclGraphAnalysis problems={problems} copy={{ eyebrow: "WORKLOAD · EVIDENCE · OPTIMIZATION", title: "从负载与环境出发，用证据定位瓶颈并验证优化", background: "背景与场景", progress: "现有工作与进展", opportunity: "研究机会" }} renderRelatedEvidence={problem => relatedEvidence[problem.id]?.length ? <p className="inference-related">关联材料：{relatedEvidence[problem.id].map(item => <Link key={item.id} to={`${path}?view=analysis&card=${item.id}`}>{item.label}</Link>)}</p> : null} />
+      <AclGraphAnalysis topic="inference-diagnosis" problems={problems} copy={{ eyebrow: "WORKLOAD · EVIDENCE · OPTIMIZATION", title: "从负载与环境出发，用证据定位瓶颈并验证优化", background: "背景与场景", progress: "现有工作与进展", opportunity: "研究机会" }} renderRelatedEvidence={problem => relatedEvidence[problem.id]?.length ? <p className="inference-related">关联材料：{relatedEvidence[problem.id].map(item => <Link key={item.id} to={`${path}?view=analysis&card=${item.id}`}>{item.label}</Link>)}</p> : null} />
       <section className="inference-guide" aria-label="证据与问题的对应关系">
         <h2>证据怎样连接这些问题</h2>
         <p>每项材料只保留一张详情卡。Vidur 关联基线、配置选择和环境迁移；StriaTrace 关联观测、瓶颈机制和诊断验证；PR #63096 关联优化选择与整体收益验证。工程 PR 与论文的方法联系由本专题建立，不表示原作者直接集成或复现了 StriaTrace。</p>

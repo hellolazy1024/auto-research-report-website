@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import { revealTopicPart } from "./topic-report";
 import type { Entry, Topic } from "./TopicPages";
 import "./engineering-topic.css";
@@ -242,23 +241,7 @@ function SpeculativeVisualGuide() {
   );
 }
 
-export function EngineeringTopicCard({ topic }: { topic: Topic }) {
-  return (
-    <TopicDirectoryCard
-      title={topic.title}
-      description={topic.description}
-      path={`/topics/${topic.id}`}
-      summary={<>{topic.counts.total} 条工程证据 · 截至 <time dateTime={topic.coverage.lastDay}>{topic.coverage.lastDay}</time></>}
-      detail={`${Object.keys(topic.labels).length} 个子方向`}
-      repositories={topic.counts.byRepository}
-      sections={[
-        { label: "原理导引" },
-        { label: "技术路线", search: "focus=routes" },
-        { label: "工程证据", search: "focus=evidence" },
-      ]}
-    />
-  );
-}
+export { EngineeringTopicCard } from "./TopicDirectoryCards";
 
 export default function EngineeringTopicWorkbench({ topic }: { topic: Topic }) {
   const [query, setQuery] = useSearchParams();

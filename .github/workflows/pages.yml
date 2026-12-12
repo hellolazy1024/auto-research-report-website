@@ -31,15 +31,58 @@ env:
   VITE_BASE_PATH: /${{ github.event.repository.name }}/
   # Public Pages only links to the fixed private workbench.
   VITE_WORKBENCH_MODE: public
+  VITE_PUBLIC_SELECTION_PREVIEW: ${{ vars.VITE_PUBLIC_SELECTION_PREVIEW || 'false' }}
   VITE_WORKBENCH_ORIGIN: ${{ vars.VITE_WORKBENCH_ORIGIN }}
   VITE_CHAT_API_URL: ${{ vars.VITE_CHAT_API_URL }}
 
 jobs:
-  backend:
+  backend-tests:
+    name: Backend tests (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # Full backend regressions plus isolated packaging now approach 15 minutes.
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install local-file OCR runtime for backend regressions
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          tesseract --list-langs | grep -Fx eng
+      - name: Install the independent website backend
+        run: |
+          python3 -c "import sys; assert sys.version_info >= (3, 11)"
+          python3 -m venv "$RUNNER_TEMP/backend-venv"
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pip install -e 'server[dev]'
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pip check
+      - name: Verify website backend without SAGE or upstream package
+        env:
+          PYTHONPATH: ${{ github.workspace }}/server/scripts
+        run: |
+          "$RUNNER_TEMP/backend-venv/bin/python" -I -c "import importlib.util; assert importlib.util.find_spec('sage_vllm_daily') is None; assert importlib.util.find_spec('sage') is None"
+          # Keep bounded concurrency and module-scoped fixtures on each runner.
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pytest -c server/pyproject.toml server/tests --ignore=server/tests/test_site_engine_integration.py -n 2 --dist=loadfile --max-worker-restart=0 -W error::ResourceWarning --durations=20 -p ci_backend_shard --ci-shard-index ${{ matrix.shard }} --ci-shard-count 3 --ci-shard-manifest-dir "$RUNNER_TEMP/backend-collection"
+      - name: Record exact test collection
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backend-collection-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-collection
+          if-no-files-found: error
+          retention-days: 1
+
+  backend:
+    needs: backend-tests
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require all backend test shards
+        if: needs.backend-tests.result != 'success'
+        run: exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -49,13 +92,17 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/backend-venv"
           "$RUNNER_TEMP/backend-venv/bin/python" -m pip install -e 'server[dev]'
           "$RUNNER_TEMP/backend-venv/bin/python" -m pip check
-      - name: Verify website backend without SAGE or upstream package
+      - name: Download test collections
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: backend-collection-*
+          path: ${{ runner.temp }}/backend-collections
+      - name: Verify complete and disjoint backend coverage
         run: |
-          "$RUNNER_TEMP/backend-venv/bin/python" -I -c "import importlib.util; assert importlib.util.find_spec('sage_vllm_daily') is None; assert importlib.util.find_spec('sage') is None"
-          # Bound concurrency and keep module fixtures together; worker crashes fail the job.
-          "$RUNNER_TEMP/backend-venv/bin/python" -m pytest -c server/pyproject.toml server/tests --ignore=server/tests/test_site_engine_integration.py -n 2 --dist=loadfile --max-worker-restart=0 -W error::ResourceWarning --durations=20
-          "$RUNNER_TEMP/backend-venv/bin/ruff" check server/src server/tests
-          "$RUNNER_TEMP/backend-venv/bin/ruff" format --check server/src server/tests
+          "$RUNNER_TEMP/backend-venv/bin/python" server/scripts/ci_backend_shard.py "$RUNNER_TEMP/backend-collections" --count 3 --workers 2
+          "$RUNNER_TEMP/backend-venv/bin/python" -m pytest -c server/pyproject.toml server/scripts/test_ci_backend_shard.py
+          "$RUNNER_TEMP/backend-venv/bin/ruff" check server/src server/tests server/scripts/ci_backend_shard.py server/scripts/test_ci_backend_shard.py
+          "$RUNNER_TEMP/backend-venv/bin/ruff" format --check server/src server/tests server/scripts/ci_backend_shard.py server/scripts/test_ci_backend_shard.py
 
       - name: Package the standalone website backend
         run: |
@@ -93,10 +140,10 @@ jobs:
           # argparse handles --help before requiring --config; no service is started.
           "$RUNNER_TEMP/wheel-smoke-venv/bin/research-workbench" --help
 
+  # Build uses its own backend environment; only publication needs both jobs.
   build:
-    needs: backend
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     outputs:
       publish_report: ${{ steps.request.outputs.publish_report }}
       has_report_changes: ${{ steps.snapshot.outputs.has_changes }}
@@ -214,6 +261,21 @@ jobs:
       - env:
           RESEARCH_WORKBENCH_PYTHON: ${{ runner.temp }}/backend-venv/bin/python
         run: npm test
+      - name: Set up a browser for public reader publication
+        run: |
+          if command -v google-chrome >/dev/null; then
+            echo "FEEDBACK_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright-core install --with-deps chromium
+          fi
+      - name: Verify new topics, revisions and historical feedback links
+        run: npm run test:feedback-publication
+      - name: Archive updated reader views for a reviewed report import
+        if: steps.request.outputs.publish_report == 'true'
+        run: |
+          if ! node scripts/check-public-pages.mjs; then
+            npm run prepare:feedback
+          fi
       - run: npm run build
 
       - name: Verify the private workbench build and receipt
@@ -246,11 +308,11 @@ jobs:
         id: snapshot
         if: steps.request.outputs.publish_report == 'true'
         run: |
-          git add -- public/word-reports
+          git add -- public/word-reports public/feedback-pages public/analysis-text src/pages/analysis-text-versions.ts
           if git diff --cached --quiet; then
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
           else
-            git diff --cached --binary -- public/word-reports > "$RUNNER_TEMP/site-report.patch"
+            git diff --cached --binary -- public/word-reports public/feedback-pages public/analysis-text src/pages/analysis-text-versions.ts > "$RUNNER_TEMP/site-report.patch"
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Upload the verified report update
@@ -268,8 +330,8 @@ jobs:
           path: dist
 
   sync:
-    needs: build
-    if: needs.build.outputs.publish_report == 'true'
+    needs: [backend, build]
+    if: needs.backend.result == 'success' && needs.build.result == 'success' && needs.build.outputs.publish_report == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -301,10 +363,10 @@ jobs:
           fi
 
   deploy:
-    needs: [build, sync]
+    needs: [backend, build, sync]
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
-      github.ref == 'refs/heads/main' && needs.build.result == 'success' &&
+      github.ref == 'refs/heads/main' && needs.backend.result == 'success' && needs.build.result == 'success' &&
       ((needs.build.outputs.publish_report == 'true' && needs.sync.result == 'success') ||
        (needs.build.outputs.publish_report != 'true' && needs.sync.result == 'skipped'))
     runs-on: ubuntu-latest

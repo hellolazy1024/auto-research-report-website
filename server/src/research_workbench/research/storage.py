@@ -30,6 +30,7 @@ from .journal import (
     sync_directory,
     validate_fact,
 )
+from .quality import quality_projection, short_title
 from .schema import CATALOG_SCHEMA, DELIVERY_SCHEMA, JOB_SELECT, SCHEMA, WORKSPACE_SCHEMA
 from .workspace import WorkspaceStoreMixin
 
@@ -320,6 +321,16 @@ class ResearchStore(WorkspaceStoreMixin, CatalogStoreMixin, DeliveryStoreMixin):
                 (fact["objectId"], fact["ownerUserId"]),
             )
         elif fact["kind"] == "study":
+            from ..agent_skills.run_revocation import revoke_private_scope
+
+            revoke_private_scope(
+                self.path.parent,
+                fact["ownerUserId"],
+                revocation_dir=getattr(self, "revocation_dir", None),
+                reason="project_deleted",
+                project=fact["objectId"],
+                now=fact["at"],
+            )
             conn.execute(
                 "DELETE FROM wb_research_studies WHERE id=? AND owner_user_id=?",
                 (fact["objectId"], fact["ownerUserId"]),
@@ -523,11 +534,20 @@ class ResearchStore(WorkspaceStoreMixin, CatalogStoreMixin, DeliveryStoreMixin):
         prefix = f"/api/research/studies/{row['study_id']}/jobs/{row['id']}"
         available = (values.get("report_formats") or "").split(",")
         formats = {fmt: f"{prefix}/report.{fmt}" for fmt in available if fmt} if readable else {}
+        quality = (
+            json.loads(values["quality_summary_json"])
+            if readable and values.get("quality_summary_json")
+            else None
+        )
         return dict(
             id=row["id"],
             studyId=row["study_id"],
             number=row["number"],
             query=row["query"],
+            title=short_title(
+                quality.get("title") if isinstance(quality, dict) else None, row["query"]
+            ),
+            **quality_projection(quality),
             days=row["days"],
             retryOf=row["retry_of"],
             status=row["status"],
@@ -545,9 +565,7 @@ class ResearchStore(WorkspaceStoreMixin, CatalogStoreMixin, DeliveryStoreMixin):
             coverage=json.loads(values["coverage_json"])
             if values.get("coverage_json")
             else {"startDate": None, "endDate": None},
-            quality=json.loads(values["quality_summary_json"])
-            if values.get("quality_summary_json")
-            else None,
+            quality=quality,
             reportExpired=row["status"] == "complete" and not readable,
             reportVersion=row["report_version"],
             synthesisStatus=row["synthesis_status"],

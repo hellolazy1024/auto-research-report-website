@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import AclGraphAnalysis from "./AclGraphAnalysis";
 import { resolveAclGraphSearch } from "./AclGraphTopic";
 import { formatRepositoryLabel, getAclGraphAnalysisStats, getAclGraphRepositoryCounts } from "./aclgraph-analysis";
@@ -13,11 +12,7 @@ const title = "分布式并行计算优化";
 const description = "大模型推理的多设备协同：并行配置、通信重叠、流水线与专家负载、上下文分片。";
 const sections = [{ id: "guide", label: "导引", search: "" }, { id: "analysis", label: "专题剖析", search: "view=analysis" }];
 
-export function DistributedParallelTopicCard() {
-  const stats = getAclGraphAnalysisStats(problems);
-  const repositories = Object.fromEntries(Object.entries(getAclGraphRepositoryCounts(problems)).map(([repository, count]) => [repository === "vllm-project/vllm" ? "vllm" : repository === "vllm-project/vllm-ascend" ? "vllm-ascend" : formatRepositoryLabel(repository), count]));
-  return <TopicDirectoryCard title={title} path={path} description={description} status="技术专题 · 多设备推理执行" summary={`${stats.problems} 个问题 · ${stats.prs} 条工程 PR`} detail={`${stats.papers} 篇论文 · 正文重点核读`} repositories={repositories} sections={sections} />;
-}
+export { DistributedParallelTopicCard } from "./TopicDirectoryCards";
 
 export default function DistributedParallelTopic() {
   const [query, setQuery] = useSearchParams();

@@ -15,13 +15,13 @@ from pathlib import Path
 from uuid import UUID
 
 from ..archive_contract import (
-    MAX_QUALITY_BYTES,
     MAX_QUALITY_ISSUE_CHARS,
     MAX_QUALITY_ISSUES,
     artifact_operation_lock,
 )
 from ..engine_protocol import MAX_ARTIFACT_BYTES
 from .engine_client import MIMES, _content_type
+from .quality import bound_quality, report_quality, short_title
 
 FORMATS = frozenset(MIMES)
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -93,15 +93,15 @@ def content_metadata(stream):
         truncated |= len(value) > MAX_QUALITY_ISSUE_CHARS
         issues.append(value[:MAX_QUALITY_ISSUE_CHARS])
     quality = dict(
+        **report_quality(report.get("quality")),
+        title=short_title(report.get("title"), report.get("query")),
         synthesisStatus=status(report.get("synthesisStatus")),
         reviewStatus=status(review.get("status")),
         issues=issues,
         issuesTruncated=truncated,
     )
     try:
-        while len(json.dumps(quality, ensure_ascii=False).encode()) > MAX_QUALITY_BYTES:
-            quality["issues"].pop()
-            quality["issuesTruncated"] = True
+        bound_quality(quality)
     except UnicodeError:
         raise ArtifactFileError("artifact_integrity_failed") from None
     original = report.get("coverage")

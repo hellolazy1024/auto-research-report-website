@@ -331,8 +331,9 @@ export interface CapturedReportSelection {
 function elementFor(node: Node): Element | null {
   return node.nodeType === 1 ? node as Element : node.parentElement;
 }
-/** DOM contract: each block's included text nodes concatenate to the model's
- * canonicalText exactly (including newlines). UI labels/chips must be ignored.
+/** DOM contract: each block's text nodes and data-report-canonical-text spans
+ * concatenate to canonicalText exactly (including newlines). Translated spans
+ * retain the original range; other UI labels/chips must be ignored.
  * Nested formatting and highlight marks do not change the text coordinate space.
  */
 export function captureDomSelection(container: HTMLElement | null, selection?: Selection | null): CapturedReportSelection | null {
@@ -357,6 +358,23 @@ export function captureDomSelection(container: HTMLElement | null, selection?: S
     let endUtf16: number | undefined;
     const walk = (node: Node) => {
       if (node.nodeType === 1 && (node as Element).getAttribute("data-selection-ignore") === "true") return;
+      const canonical = node.nodeType === 1 ? (node as Element).getAttribute("data-report-canonical-text") : null;
+      if (canonical !== null) {
+        // Only a positive text overlap selects the atomic canonical label.
+        // Touching its end/start maps to that boundary without including it.
+        const startsInside = node.contains(range.startContainer), endsInside = node.contains(range.endContainer);
+        if (startsInside || endsInside) {
+          const overlap = container.ownerDocument.createRange();
+          overlap.selectNodeContents(node);
+          if (startsInside) overlap.setStart(range.startContainer, range.startOffset);
+          if (endsInside) overlap.setEnd(range.endContainer, range.endOffset);
+          const hasOverlap = overlap.toString().length > 0;
+          if (startsInside) startUtf16 = length + (hasOverlap ? 0 : canonical.length);
+          if (endsInside) endUtf16 = length + (hasOverlap ? canonical.length : 0);
+        }
+        parts.push(canonical); length += canonical.length;
+        return;
+      }
       if (node.nodeType === 3) {
         const text = (node as Text).data;
         if (node === range.startContainer) startUtf16 = length + range.startOffset;

@@ -4,7 +4,6 @@ import AclGraphAnalysis from "./AclGraphAnalysis";
 import { resolveAclGraphSearch } from "./AclGraphTopic";
 import PdDisaggregationGuide from "./PdDisaggregationGuide";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import type { Topic } from "./TopicPages";
 import { getAclGraphAnalysisStats, type AclGraphProblem } from "./aclgraph-analysis";
 import { pdProblems } from "./pd-disaggregation-data";
@@ -19,10 +18,11 @@ export const pdStats = getAclGraphAnalysisStats(pdProblems);
 
 const relatedProblems: Partial<Record<string, readonly string[]>> = {
   routing: ["capacity", "cache-reuse", "network-tail"],
-  handoff: ["routing", "failure-recovery"],
-  "cache-reuse": ["handoff", "flexible-execution"],
+  handoff: ["routing", "failure-recovery", "multiturn-handoff"],
+  "cache-reuse": ["handoff", "flexible-execution", "multiturn-handoff"],
   "network-tail": ["handoff", "cache-reuse"],
-  "flexible-execution": ["capacity", "cache-reuse"],
+  "flexible-execution": ["capacity", "cache-reuse", "multiturn-handoff"],
+  "multiturn-handoff": ["flexible-execution", "cache-reuse", "handoff"],
 };
 
 function ProgressLinks({ id, papers, prs }: AclGraphProblem) {
@@ -35,6 +35,12 @@ function ProgressLinks({ id, papers, prs }: AclGraphProblem) {
     {pdProblems.filter(problem => relatedProblems[id]?.includes(problem.id)).map(problem => <li key={problem.id}>
       <Link to={`${path}?view=analysis&problem=${problem.id}`}>参阅「{problem.shortTitle}」</Link>
     </li>)}
+    {id === "multiturn-handoff" && <>
+      <li><Link to={`${path}?view=analysis&problem=flexible-execution&card=paper-ampd`}>AMPD · 多轮增量的本地与远端路径</Link></li>
+      <li><Link to={`${path}?view=analysis&problem=flexible-execution&card=paper-taichi`}>TaiChi · 已进入生成阶段的请求迁移</Link></li>
+      <li><a href="https://arxiv.org/html/2612.07221v1#S3.SS3" target="_blank" rel="noreferrer">DepthPivot §3.3–3.5 · 派发时固定层切点，D 按步调整块大小</a></li>
+      <li><a href="https://arxiv.org/html/2602.16603v1#S4" target="_blank" rel="noreferrer">FlowPrefill §4 · 同一 P 实例内的抢占与恢复</a></li>
+    </>}
     {id === "failure-recovery" && <li>
       <a href="https://github.com/vllm-project/vllm/pull/66795/files" target="_blank" rel="noreferrer">
         NIXL Push 在途写与源页保留补丁
@@ -43,17 +49,7 @@ function ProgressLinks({ id, papers, prs }: AclGraphProblem) {
   </ul>;
 }
 
-export function PdDisaggregationTopicCard({ topic }: { topic: Topic }) {
-  return <TopicDirectoryCard
-    title={topic.title}
-    description={topic.description}
-    path={path}
-    summary={`${pdStats.problems} 个技术问题 · ${pdStats.prs} 条工程 PR`}
-    detail={`${pdStats.papers} 篇论文 · 含 SGLang 工程实现`}
-    repositories={{ vllm: pdStats.upstreamPrs, "vllm-ascend": pdStats.ascendPrs }}
-    sections={sections}
-  />;
-}
+export { PdDisaggregationTopicCard } from "./TopicDirectoryCards";
 
 export default function PdDisaggregationTopic({ topic }: { topic: Topic }) {
   const [query, setQuery] = useSearchParams();

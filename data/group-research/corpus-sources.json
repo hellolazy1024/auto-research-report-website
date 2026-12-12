@@ -29,30 +29,13 @@
       "src/pages/aclgraph-data/problems-5-6.json",
       "src/pages/pipeline-reordering-data.json",
       "src/pages/inference-diagnosis-data/problems.json",
+      "topics/operator-optimization/problems.json",
       "topics/slo-inference-execution/problems.json",
-      "src/pages/distributed-parallel-data/problems.json",
-      "src/pages/operator-optimization-problems.json"
+      "src/pages/distributed-parallel-data/problems.json"
     ],
-    "globs": [
-      {
-        "module": "src/pages/specdec-weekly.ts",
-        "pattern": "../../topics/speculative-decoding/weekly/*.json",
-        "directory": "topics/speculative-decoding/weekly",
-        "suffix": ".json",
-        "adapter": "specdec_weekly",
-        "selection": "all direct JSON editions loaded by import.meta.glob, including reachable archives"
-      }
-    ]
+    "globs": []
   },
   "topicSources": [
-    {
-      "id": "operator-optimization-analysis",
-      "path": "src/pages/operator-optimization-problems.json",
-      "adapter": "aclgraph_analysis",
-      "topicId": "operator-optimization",
-      "include": ["problems[*].prs"],
-      "boundary": "Index explicit PR cards with their problem and evidence. Papers and PR links cited as background are context only."
-    },
     {
       "id": "distributed-parallel-analysis",
       "path": "src/pages/distributed-parallel-data/problems.json",
@@ -80,12 +63,12 @@
         "aclgraph"
       ],
       "include": [
-        "topics[id!=aclgraph].entries; ACL Graph is served by three analysis chunks and topics.json retains only its frozen archive",
+        "topics[id!=aclgraph].entries; ACL Graph is served by three analysis chunks; its discovery ledger and frozen archives in topics.json are excluded",
         "report.references[kind=pr]",
         "report.pendingEvidence",
         "report.evidenceDetails and cited report sections/taxonomy/gaps/bottleneckMigration/conclusions"
       ],
-      "boundary": "ACL Graph uses three AclGraphAnalysis chunks and topics.json retains only its frozen archive. Speculative-decoding initial report remains reachable. Paper/documentation references never become PR identities."
+      "boundary": "ACL Graph uses three AclGraphAnalysis chunks. Its maintained discovery ledger and frozen archives in topics.json are excluded to avoid duplicating card identities or treating unreviewed leads as current topic evidence. Speculative-decoding current entries use the live PR and trend route; retired reports and weekly editions are outside current corpus intake. Paper/documentation references never become PR identities."
     },
     {
       "id": "aclgraph-analysis-1-2",
@@ -129,6 +112,16 @@
       "boundary": "Only explicit PR card identities are admitted; prototype research opportunities remain labeled as unverified proposals. Papers and incidental PR links never become new identities."
     },
     {
+      "id": "operator-optimization-cards",
+      "path": "topics/operator-optimization/problems.json",
+      "adapter": "aclgraph_analysis",
+      "topicId": "operator-optimization",
+      "include": [
+        "problems[*].prs"
+      ],
+      "boundary": "Explicit community PR cards only. The two OPset experiments are separate benchmark sources."
+    },
+    {
       "id": "slo-execution-cards",
       "path": "topics/slo-inference-execution/problems.json",
       "adapter": "aclgraph_analysis",
@@ -141,9 +134,10 @@
   ],
   "exclusions": [
     "Non-current daily versions, fixtures, synthetic/legacy public/data samples, and arbitrary repository JSON are not scanned.",
-    "public/word-reports/topics.json topics[id=aclgraph] is a frozen archive superseded by the three AclGraphAnalysis chunks.",
+    "public/word-reports/topics.json topics[id=aclgraph] contains a discovery ledger and frozen archives, excluded from corpus intake in favor of the three AclGraphAnalysis chunks.",
     "src/pages/aclgraph-dynamic-report.json is an offline archive snapshot outside runtime and corpus scope.",
     "ACL legacyArchive artifact paths and unimported topic drafts are not followed.",
-    "GitHub issues, blobs, trees, commits, release links and papers cannot be normalized to PR identities."
+    "GitHub issues, blobs, trees, commits, release links and papers cannot be normalized to PR identities.",
+    "Speculative-decoding retired report and weekly publications are outside the current topic corpus; fixed historical report sources remain available by version."
   ]
 }

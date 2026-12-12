@@ -1,6 +1,7 @@
 """Archive layout shared by the Word and pipeline report importers."""
 
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -64,7 +65,37 @@ def project_opening_intro(section):
         opening[0]["chapterIntro"] = True
 
 
+def load_search_titles(path=None):
+    """Reviewed upstream titles, scoped to immutable report versions; no runtime requests."""
+    path = path or Path(__file__).resolve().parents[1] / "data" / "pr-search-titles.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schemaVersion") != 1 or not isinstance(data.get("entries"), list) or len(data["entries"]) > 4096:
+        raise ValueError("Invalid PR search title registry")
+    titles = {}
+    for row in data["entries"]:
+        match = re.fullmatch(r"github:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]*)", row["workId"])
+        if (not match or row["url"] != f"https://github.com/{match[1]}/pull/{match[2]}"
+                or not isinstance(row["title"], str) or not 1 <= len(row["title"].strip()) <= 512
+                or not re.fullmatch(r"[0-9a-f]{40}", row["headSha"])
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["observedOn"])
+                or not isinstance(row["reportVersions"], list) or not 1 <= len(row["reportVersions"]) <= 366):
+            raise ValueError("Invalid PR search title provenance")
+        for version in row["reportVersions"]:
+            if not re.fullmatch(r"[0-9a-f]{64}", version) or (version, row["workId"]) in titles:
+                raise ValueError("Invalid or duplicate PR search title version")
+            titles[version, row["workId"]] = row["title"].strip()
+    return titles
+
+
+def entry_search_text(entry, original_title=None):
+    # Only this entry's literal text: no neighbouring entries, URLs or invented translations.
+    text = " ".join(part.get("text", "") for paragraph in entry.get("paragraphs", []) for part in paragraph)
+    keywords = dict.fromkeys(word.lower() for word in re.findall(r"[A-Za-z][A-Za-z0-9]*(?:[-_./][A-Za-z0-9]+)*", text[:32768]) if len(word) <= 80)
+    return " ".join(filter(None, [original_title, " ".join(list(keywords)[:128])]))
+
+
 def flow_index(root, catalog, incoming=None):
+    search_titles = load_search_titles()
     rows = []
     chapters = []
     for day, record in sorted(catalog["days"].items(), reverse=True):
@@ -93,10 +124,14 @@ def flow_index(root, catalog, incoming=None):
                 continue
             for entry in section["blocks"]:
                 if entry["kind"] == "entry" and entry.get("workId"):
+                    original_title = search_titles.get((version, entry["workId"]))
+                    search_text = entry_search_text(entry, original_title)
                     rows.append({
                         "day": day, "version": version, "stage": section["key"],
                         "number": entry["number"], "workId": entry["workId"],
                         "title": entry["title"],
+                        **({"originalTitle": original_title} if original_title else {}),
+                        **({"searchText": search_text} if search_text else {}),
                     })
     return {"schemaVersion": 1, "entries": rows, "chapters": chapters}
 

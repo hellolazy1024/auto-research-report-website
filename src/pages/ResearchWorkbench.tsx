@@ -87,7 +87,7 @@ function SignedWorkbench({ api: sourceApi, session, available, research, openRes
     {(visitedArchives || archives) && <div hidden={!archives} data-workbench-view="archives"><WorkbenchArchives api={api} available={available && archives} onDeleteConfirmed={id => setDeletedReports(old => new Set([...old, id]))} /></div>}
     {admin && <header className="wb-top wb-admin-heading"><div><span className="wb-eyebrow">个人研究工作台 / 管理</span><h1>管理后台</h1></div>
       <Link className="wb-button" to={context.path} state={{ researchRestore: context }}>返回我的研究</Link></header>}
-    {session.member.is_admin ? (visitedAdmin || admin) && <div hidden={!admin} data-workbench-view="admin"><WorkbenchAdmin api={api} available={available} /></div>
+    {session.member.is_admin ? (visitedAdmin || admin) && <div hidden={!admin} data-workbench-view="admin"><WorkbenchAdmin api={api} available={available} readOnly={session.member.read_only} /></div>
       : admin && <Notice error>当前账号没有管理权限。请返回本人的研究，或使用具有管理权限的账号登录。</Notice>}
   </>;
 }

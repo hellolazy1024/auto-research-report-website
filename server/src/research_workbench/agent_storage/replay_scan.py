@@ -15,6 +15,8 @@ FIELD_KINDS = {
     "report": "report",  # Legacy structured notepad provenance.
     "report_id": "report",
     "reportId": "report",
+    "fileId": "local_file",
+    "file_id": "local_file",
     "note_id": "note",
     "noteId": "note",
     "memory_id": "memory",

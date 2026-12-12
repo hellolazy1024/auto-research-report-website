@@ -9,7 +9,10 @@ let reader: ReturnType<typeof vi.fn>;
 let createUrl: ReturnType<typeof vi.fn<typeof URL.createObjectURL>>;
 let revokeUrl: ReturnType<typeof vi.fn<typeof URL.revokeObjectURL>>;
 const display = (props: Partial<Parameters<typeof WorkbenchReportFiles>[0]> = {}) => <WorkbenchReportFiles id="report-a" formats={["html","pdf","json"]} readFile={reader as ReportFileReader} readableUntil={deadline} available {...props}/>;
-beforeEach(() => {
+beforeEach(async () => {
+  const bufferModule = "node:buffer";
+  const { Blob: FetchBlob } = await import(/* @vite-ignore */ bufferModule);
+  vi.stubGlobal("Blob", FetchBlob);
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(now);
   reader=vi.fn(async()=>new Response("<h1>Controlled report</h1>",{headers:{"content-type":"text/html"}}).blob()); createUrl=vi.fn<typeof URL.createObjectURL>(()=>"blob:controlled");revokeUrl=vi.fn<typeof URL.revokeObjectURL>();
   vi.stubGlobal("URL",class extends URL {static createObjectURL=createUrl;static revokeObjectURL=revokeUrl;});
@@ -18,6 +21,21 @@ beforeEach(() => {
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();vi.useRealTimers();});
 const settle=()=>act(async()=>{await Promise.resolve();await Promise.resolve();});
 describe("single-format report reading with owner deadline",()=>{
+  it("uses only a CSP-protected blob src so internal anchors stay inside the sandbox", async () => {
+    reader.mockResolvedValue(await new Response('<a href="#papers">相关论文</a><h2 id="papers">论文</h2>').blob());
+    const view = render(display()); await settle();
+    const frame = screen.getByTitle("当前报告预览");
+    expect(frame.getAttribute("src")).toBe("blob:controlled");
+    expect(frame.hasAttribute("srcdoc")).toBe(false);
+    expect(frame.getAttribute("sandbox")).toBe("allow-popups allow-popups-to-escape-sandbox");
+    expect(frame.getAttribute("sandbox")).not.toMatch(/allow-scripts|allow-same-origin/);
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+    const html = await (createUrl.mock.calls[0][0] as Blob).text();
+    expect(html).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'");
+    expect(html).toContain('href="#papers"');
+    expect(html.indexOf("Content-Security-Policy")).toBeLessThan(html.indexOf('href="#papers"'));
+    view.unmount(); expect(revokeUrl).toHaveBeenCalledWith("blob:controlled");
+  });
   it("previews legacy UTF-8 HTML with an explicit charset and downloads the original blob",async()=>{
     const source="<p>受控 PRIVATE_RESULT</p>";
     const original=await new Response(source,{headers:{"content-type":"text/html"}}).blob();

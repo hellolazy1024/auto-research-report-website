@@ -3,14 +3,14 @@
     "id": "p1",
     "index": 1,
     "slug": "coverage-vs-kv-memory",
-    "title": "图覆盖率与显存 / KV Cache 容量的零和博弈",
-    "shortTitle": "图覆盖与 KV 容量",
-    "priorityBadge": "P0 · 核心显存权衡",
+    "title": "图、专家和 KV 怎么分显存？",
+    "shortTitle": "图、专家与 KV 预算",
+    "priorityBadge": "阅读主题 · 容量分配",
     "gap": {
-      "background": "在 GPU 或昇腾 NPU 连续批处理与长短上下文切换的在线运行场景下，固定 HBM 预算内的图池、静态缓冲和专家权重与 KV Cache 共用容量，会有扩大图覆盖却压缩请求容量、增加排队或重算的问题。本题研究运行期分配，启动、重启、恢复与销毁的生命周期由 P5 讨论。",
-      "existingLimitations": "虽然当前现有的工作已提供多类基础：本题八卡中，PagedAttention、vAttention 提供显存分页与虚拟地址容量基础，PLA-Serve（数值证据来自 LAPS v2）与 xLLM 提供图桶与编译执行策略证据；vLLM-Ascend #18604、#22485 与 vLLM #66523、#68552 分别改进专家驻留、冗余缓冲占用、捕获前 KV 块释放与平台分桶，但是因为共享分配使图的增量占用与实际可回收量相互依赖，KV 保留价值和重建成本又随负载变化，已有证据尚不能确定在线重分配何时优于充分调优的静态联合预算，仍然没有彻底解决。补充比较基线包括 P5 附卡 Foundry，以及未纳入本题附卡的 vLLM #63155 共享图池方案。这些机制应作为强基线，不能把它们的存在当作联合动态决策已经失败的证据。",
-      "researchOpportunity": "因此我们从在线运行期固定 HBM 内的图资产与 KV Cache 联合预算方向出发，有机会在明确的负载与后端约束下缓解此问题，并检验收益能否覆盖新增成本。可检验假设是：真实负载切换会改变最佳资源分配，且净收益超过判断、回收、重绑定与重建成本。先有限枚举图集合与 KV 预算组合，对照共享池及启动修复后的配置，再用未参与调参的固定轨迹分别开展固定 KV 容量与固定总 HBM 实验。记录达标完成请求率、有效词元、填充工作、存活与保留占用、捕获峰值、实际 KV 容量、准备时间和尾延迟。候选策略须优于充分调优的最佳静态联合配置及简单驻留替换策略，并报告与计入转换成本的离线先知上界之间的差距；收益若不足以覆盖转换成本，则收缩在线管理主张。",
-      "keyTakeaway": "图命中率必须与可服务 KV 容量共同核算，零和约束限于固定预算，真实复用与释放会改变可分配空间。"
+      "background": "固定显存里，图计划、专家权重与 KV 都要占空间。路由和请求长度变化时，应先算清物理占用、共享和可回收量；启动与关闭另见 P5。",
+      "existingLimitations": "已有强工程方案：WiSP 联合分配专家与 KV；FreeToken 支持图兼容动态缓存；Ascend #23481 已提出真实路由分组与条件图。开放 PR、合并机制和作者测量须分别看，不能再把这些构想当成空白。",
+      "researchOpportunity": "先用共享图池、LRC 缓存和条件图作强基线。只有同卡、同总显存、同输出语义下仍出现可重复服务损失，才重开联合预算候选。",
+      "keyTakeaway": "图数量不等于物理占用；已有方案存在，剩余净收益待同条件验证。"
     },
     "papers": [
       {
@@ -106,9 +106,9 @@
         "id": "paper-prabhu2025vattention",
         "kind": "paper",
         "paperId": "prabhu2025vattention",
-        "arxivId": "2405.04437",
+        "arxivId": "2405.04437v2",
         "title": "vAttention: Dynamic Memory Management for Serving LLMs without PagedAttention",
-        "url": "https://arxiv.org/abs/2405.04437v3",
+        "url": "https://arxiv.org/abs/2405.04437v2",
         "authors": [
           "Ramya Prabhu",
           "Ajay Nayak",
@@ -120,8 +120,8 @@
         "venueName": "ASPLOS",
         "venueTier": "ccf_a",
         "publicationStatus": "accepted",
-        "readDepth": "fulltext",
-        "summaryLine": "将连续虚拟地址与按需物理映射分离，兼顾 KV 动态增长和连续注意力计算，但映射成本与图重放兼容性仍需分别核算。",
+        "readDepth": "sections",
+        "summaryLine": "虚拟连续与物理按需映射、延迟回收已有机制；不证明 NPU 专家搬运可完全隐藏。",
         "problem": {
           "scenario": "连续批处理服务中，未知输出长度使 KV 持续增长；长上下文、预填充占比较高的请求尤其需要兼顾容量与注意力执行效率。",
           "existingGap": "连续物理预留会浪费容量，软件分页虽然缓解浪费，却要求注意力处理非连续布局和块表；直接采用虚拟内存接口又会引入同步映射延迟与粗粒度分配碎片。",
@@ -148,45 +148,22 @@
           ]
         },
         "effectsAndLimits": {
-          "performanceSummary": "在 OpenChat 每秒 7 请求的容量实验中，Yi-6B 使用单卡 A100 80 GB，Llama-3-8B 与 Yi-34B 各使用两卡 A100、每卡 80 GB。相较 2 MB 物理页，64 KB 物理页使观测最大批次依次由 187、203、56 增至 240、258、68；这是该负载中的观测批次，不是保证可持续承载的并发上限。长上下文离线实验还显示完成请求吞吐改善，但解码性能与最佳分页内核基本相当。",
-          "experimentalConditions": "Yi-6B 使用单卡 A100 80 GB，Llama-3-8B 与 Yi-34B 使用两张互联 A100 80 GB；容量实验采用 OpenChat、每秒 7 请求，对照物理页大小为 2 MB 与 64 KB。离线服务实验采用 427 个 arXiv-Summarization 请求，总上下文为 64K–192K 词元、输出为 17–5153 词元；在同一 vLLM 服务框架内比较连续与分页注意力版本。",
-          "limitations": "物理页池在初始化时预分配，按需映射不能直接等同于把显存归还图池。小页依赖驱动扩展，映射与回收仍有成本，主机 KV 交换尚未实现；稳定虚拟地址也不证明任意图拓扑或参数更新可用。超长预填充的正文与表格加速比未完全对应，因此不混用该组数值。",
-          "engineeringApplicability": "方案在 vLLM 中评估；迁移至昇腾需验证虚拟内存接口、映射生命周期及重放同步，现有结果不证明 CANN 或 ACL Graph 支持。"
+          "performanceSummary": "本次仅采用 v2 §5.4.2/§6 的内存映射机制，不混用原卡 v3 数值，也不报告本棒复现。",
+          "experimentalConditions": "vAttention 2405.04437v2；GPU KV 管理与连续注意力路径。",
+          "limitations": "KV 虚拟内存机制不等于 NPU 专家权重 H2D 可完全隐藏；不能从稳定 VA 推出物理占用、当前数据和图执行都已正确。",
+          "engineeringApplicability": "提供 VA/物理驻留解耦基线；CANN、专家槽与图池支持需独立核查。"
         },
         "evidenceRefs": [
           {
             "refId": "ev-1",
-            "section": "§3.3.1 分页注意力开销（PDF p.4）",
-            "quoteExcerpt": "PagedAttention based prefill kernels of FlashAttention-2 and FlashInfer are up to 37% and 42% slower than the non-paged kernels",
-            "metrics": [
-              "FlashAttention-2 paged-prefill latency overhead: up to 37%.",
-              "FlashInfer paged-prefill latency overhead: up to 42%.",
-              "Paged-kernel instruction count: 7%–13% higher."
-            ],
-            "sourceUrl": "https://arxiv.org/abs/2405.04437v3"
-          },
-          {
-            "refId": "ev-2",
-            "section": "§7.6.3 页大小与批次容量（Figure 15，PDF p.13）",
-            "quoteExcerpt": "64 KB pages helped serve batch sizes of up to 240, 258 and 68 for our models as shown in Figure 15.",
-            "metrics": [
-              "OpenChat at 7 queries/s; model order Yi-6B, Llama-3-8B, Yi-34B.",
-              "Maximum batches with 2 MB pages: 187, 203, 56.",
-              "Maximum batches with 64 KB pages: 240, 258, 68."
-            ],
-            "sourceUrl": "https://arxiv.org/abs/2405.04437v3"
-          },
-          {
-            "refId": "ev-3",
-            "section": "§7.3 离线服务吞吐（PDF p.11）",
-            "quoteExcerpt": "FA2_vAttention outperforms FA2_Paged by 1.18×, 1.15× and 1.13×, and FI_Paged by 1.19×, 1.23×, and 1.14× for Yi-6B, Llama-3-8B and Yi-34B, respectively.",
-            "metrics": [
-              "Offline workload: 427 arXiv-Summarization requests.",
-              "Total context: 64K–192K tokens; output: 17–5153 tokens.",
-              "Reported throughput ratios versus FA2_Paged: 1.18×, 1.15×, 1.13×.",
-              "Reported throughput ratios versus FI_Paged: 1.19×, 1.23×, 1.14×."
-            ],
-            "sourceUrl": "https://arxiv.org/abs/2405.04437v3"
+            "section": "§5.4.2、§6（中文核验摘要）",
+            "quoteExcerpt": "保留虚拟连续视图，按需物理映射；延迟回收以复用已有映射。",
+            "metrics": [],
+            "sourceUrl": "https://arxiv.org/abs/2405.04437v2",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "2405.04437v2",
+            "applicability": "vAttention 2405.04437v2；GPU KV 管理与连续注意力路径。"
           }
         ]
       },
@@ -347,8 +324,8 @@
         "venueName": "arXiv",
         "venueTier": "preprint",
         "publicationStatus": "preprint",
-        "readDepth": "fulltext",
-        "summaryLine": "通过局部参数化捕获与固定地址共享池支持昇腾图执行，并独立管理 KV 物理页，但尚未量化图覆盖与容量的联合收益。",
+        "readDepth": "sections",
+        "summaryLine": "Ascend 分段/适应图、固定偏移池与 xTensor 已有实现；910B/910C 系统机制不等于 A5 本题收益。",
         "problem": {
           "scenario": "昇腾上的大模型服务需要处理变化的批次和序列长度，部分自定义算子还依赖主机计算参数；频繁发射与同步会留下设备空闲间隙。",
           "existingGap": "完整捕获固定形状与地址，动态参数和复杂算子难以直接重放，多图之间也存在存储复用冲突；另一方面，按最大长度预留 KV 会浪费物理容量。",
@@ -377,7 +354,7 @@
         "effectsAndLimits": {
           "performanceSummary": "在默认 Ascend 910B 平台、输入与输出各 2048 词元的图模式开关消融中，Qwen3-1.7B 吞吐由 2385.58 增至 3038.88 tokens/s，增加 27.4%，平均 TPOT 由 39.27 降至 30.63 ms，下降 22.0%；Qwen3-4B 吞吐由 1539.93 增至 1671.39 tokens/s，增加 8.5%，平均 TPOT 由 55.44 降至 50.58 ms，下降 8.8%。基线为同一 xLLM 关闭自适应图模式；表中未交代设备数、数据集、并发和请求率，结果仅支持该固定长度消融，不能解释为单独共享池或 KV 管理的收益。",
           "experimentalConditions": "图模式消融按论文默认使用 Ascend 910B；模型为 Qwen3-1.7B、Qwen3-4B，输入和输出各 2048 词元；比较同一 xLLM 关闭与开启自适应图模式。该消融未列出设备数、数据集、请求率、并发和服务时限，不能套用整系统实验的负载约束。",
-          "limitations": "共享图池与 xTensor 是分开描述的组件，缺少统一显存分解、实际 KV 容量及图数量扩展曲线；池预分配和输入输出复制未单独计量。消融未拆分局部捕获、参数化、算子改造和池复用，也未说明捕获及预热成本的计时口径。整系统相对 vLLM-Ascend、MindIE 的收益还包含调度、流水和推测等机制，不能全归因于 ACL Graph，也不证明任意控制流或形状都可重放。",
+          "limitations": "2510.14686v2 §4.2–4.3 的 Ascend 分段/适应图、固定偏移池与 xTensor 机制可作强基线；910B/910C 系统结果不等于 A5 精确 MoE 卸载、条件图或专家/KV 联合预算净收益。本棒没有复现该系统。",
           "engineeringApplicability": "xLLM 是独立框架，vLLM-Ascend 是对照；已有昇腾图模式实测，但迁入 vLLM-Ascend 仍需验证算子参数、地址生命周期与同步。"
         },
         "evidenceRefs": [
@@ -411,6 +388,132 @@
               "These ratios are separate from the Table 8 Adaptive Graph Mode ablation."
             ],
             "sourceUrl": "https://arxiv.org/abs/2510.14686v2"
+          },
+          {
+            "refId": "ev-boundary",
+            "section": "§4.2–4.3（中文核验摘要）",
+            "quoteExcerpt": "分段/适应图、固定偏移池和 xTensor 虚拟内存是已有机制，适用平台与整体系统收益须分开。",
+            "metrics": [],
+            "sourceUrl": "https://arxiv.org/html/2510.14686v2",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "2510.14686v2",
+            "applicability": "Ascend 910B/910C 系统机制，不能直接外推 A5"
+          }
+        ]
+      },
+      {
+        "id": "paper-wisp2026",
+        "kind": "paper",
+        "paperId": "wisp2026",
+        "arxivId": "2606.21868v2",
+        "title": "WiSP: A Working-Set View of Mixture-of-Experts Serving on Extremely Low-Resource Hardware",
+        "url": "https://arxiv.org/abs/2606.21868v2",
+        "authors": [
+          "Jiamu Zhang",
+          "Liang Wu",
+          "Mayank Darbari",
+          "Liangjie Hong"
+        ],
+        "venueOrYear": "2026 · arXiv",
+        "venueName": "",
+        "venueTier": "preprint",
+        "publicationStatus": "preprint",
+        "readDepth": "sections",
+        "summaryLine": "专家与 KV 联合分配已有实现；WiSP 采用 eager，未支持 CUDA Graph。",
+        "problem": {
+          "scenario": "显存不足以容纳全部专家的本地 MoE 服务。",
+          "existingGap": "专家驻留与 KV 竞争同一预算；静态放置难以跟随工作集。",
+          "impact": "容量分配与搬运共同影响可服务负载。"
+        },
+        "method": {
+          "keyIdea": "MV-WSA 按单位显存的边际收益划分专家与 KV，保留 KV admission floor，以滞回和 drained barrier 调整两池。",
+          "designPoints": [
+            {
+              "title": "已实现的资源管理机制",
+              "challengeAddressed": "动态工作集与有限设备容量。",
+              "mechanism": "MV-WSA 按单位显存的边际收益划分专家与 KV，保留 KV admission floor，以滞回和 drained barrier 调整两池。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "本文仅采用所选版本的方法机制作为反例，不引入 GPU 性能数字，也不声称本棒复现。",
+          "experimentalConditions": "v2；低并发 GPU 服务，作者主结果在物理约束的 24 GiB RTX 3090；采用 eager。",
+          "limitations": "实现不支持 CUDA Graph，不能据此宣布 Ascend 图预算已验证；drained barrier 也不是进程关闭协议证明。",
+          "engineeringApplicability": "可作为方案与强基线比较；Ascend 适配和服务净收益需独立验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "§3.3–3.6、Appendix G（中文核验摘要）",
+            "quoteExcerpt": "MV-WSA 按单位显存的边际收益划分专家与 KV，保留 KV admission floor，以滞回和 drained barrier 调整两池。 实现不支持 CUDA Graph，不能据此宣布 Ascend 图预算已验证；drained barrier 也不是进程关闭协议证明。",
+            "metrics": [],
+            "sourceUrl": "https://arxiv.org/html/2606.21868v2",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "2606.21868v2",
+            "applicability": "v2；低并发 GPU 服务，作者主结果在物理约束的 24 GiB RTX 3090；采用 eager。"
+          }
+        ]
+      },
+      {
+        "id": "paper-freetoken2026",
+        "kind": "paper",
+        "paperId": "freetoken2026",
+        "arxivId": "2608.16157v1",
+        "title": "FreeToken: Efficient Edge-Native MoE Serving with Bandwidth-Adaptive Execution",
+        "url": "https://arxiv.org/abs/2608.16157v1",
+        "authors": [
+          "Shuo Yang",
+          "Xiaoze Fan",
+          "Melissa Pan",
+          "Haocheng Xi",
+          "Zhe Wang",
+          "Shanlin Sun",
+          "Kurt Keutzer",
+          "Song Han",
+          "Matei Zaharia",
+          "Chenfeng Xu",
+          "Ion Stoica"
+        ],
+        "venueOrYear": "2026 · arXiv",
+        "venueName": "",
+        "venueTier": "preprint",
+        "publicationStatus": "preprint",
+        "readDepth": "sections",
+        "summaryLine": "动态图兼容 LRU 和安全点缓存重建已有实现；不能再把动态缓存与图互斥当作前提。",
+        "problem": {
+          "scenario": "显存不足以容纳全部专家的本地 MoE 服务。",
+          "existingGap": "专家驻留与 KV 竞争同一预算；静态放置难以跟随工作集。",
+          "impact": "容量分配与搬运共同影响可服务负载。"
+        },
+        "method": {
+          "keyIdea": "跨层共享专家槽和设备映射支持 CUDA-Graph-compatible LRU；结合 CPU/GPU miss 执行，在 scheduler 安全点按新预算重建缓存。",
+          "designPoints": [
+            {
+              "title": "已实现的资源管理机制",
+              "challengeAddressed": "动态工作集与有限设备容量。",
+              "mechanism": "跨层共享专家槽和设备映射支持 CUDA-Graph-compatible LRU；结合 CPU/GPU miss 执行，在 scheduler 安全点按新预算重建缓存。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "本文仅采用所选版本的方法机制作为反例，不引入 GPU 性能数字，也不声称本棒复现。",
+          "experimentalConditions": "v1；消费级/工作站 GPU 的边缘 MoE 系统；本文核读 §3.3 与 §4.1。",
+          "limitations": "CUDA 图兼容机制不代表 CANN 已支持；安全点重建、CPU kernel 与目标型号适配仍须分别验证。",
+          "engineeringApplicability": "可作为方案与强基线比较；Ascend 适配和服务净收益需独立验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "§3.3、§4.1（中文核验摘要）",
+            "quoteExcerpt": "跨层共享专家槽和设备映射支持 CUDA-Graph-compatible LRU；结合 CPU/GPU miss 执行，在 scheduler 安全点按新预算重建缓存。 CUDA 图兼容机制不代表 CANN 已支持；安全点重建、CPU kernel 与目标型号适配仍须分别验证。",
+            "metrics": [],
+            "sourceUrl": "https://arxiv.org/html/2608.16157v1",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "2608.16157v1",
+            "applicability": "v1；消费级/工作站 GPU 的边缘 MoE 系统；本文核读 §3.3 与 §4.1。"
           }
         ]
       }
@@ -429,33 +532,38 @@
         "mergedAt": "2026-11-18T12:52:11Z",
         "vllmStatus": "merged_recent",
         "ascendApplicability": "ascend_native",
-        "ascendEvidence": "面向昇腾 A5 的原生专家卸载，单卡 950PR 已有专家搬运与图重放的功能验证；950DT 未见独立硬件验证。",
-        "hardwareDependency": "依赖昇腾专家量化布局、主存到 NPU 的传输和 ACL Graph 重放；限单工作进程，各并行维度均为一，草稿即时执行并保持驻留。",
-        "summaryLine": "以稳定设备槽位按需装入专家，并把驻留上限同步到解码图选择，避免命中未捕获图；容量收益仍受传输与完整池回退约束。",
-        "problem": "大规模混合专家模型无法把全部专家权重放入单卡，按需卸载又必须维持图重放所需的稳定设备地址。若解码分派没有同步专家驻留容量，可能选中超出容量、实际未捕获的图，造成执行失败。",
-        "optimization": "将准备好的目标专家权重和缩放参数保存在锁页主存，按路由搬入每层固定设备槽位，保留原始专家、权重和量化布局，并处理重放期间的传输与失败。预填充、混合批次及容量溢出使用可复用完整专家池，未捕获批次回退即时执行；将驻留容量限制同步到解码分派，避免选择超限图。仅卸载目标专家，草稿专家常驻，每个工作进程内串行执行卸载与权重发布。",
+        "ascendEvidence": "原生 Ascend 实现，但本次固定 main 仅允许 A5 单进程支持域；不是 910B/910C、EP、PD 或 sleep 组合证明。",
+        "hardwareDependency": "A5；非 eager 使用 CompilationMode.NONE 配 FULL_DECODE_ONLY 或 NONE。",
+        "summaryLine": "固定槽可换专家并更新映射，精确卸载已合并；A5 支持域与后续分组/缓存进展分开看。",
+        "problem": "专家全集放不进设备显存时，精确 decode 需要在保留原路由语义的同时搬入缺失专家；图绑定地址不能随槽内容一起变化。",
+        "optimization": "固定 resident 专家槽、更新逻辑专家映射，通过 D2H 路由与 host callback 处理缺失专家；旧单组图准入为 n*k<=S。",
         "effectsAndLimits": {
-          "resultSummary": "当前修复分支未提供端到端吞吐/延迟基准。容量修复候选版通过 2 项 A5 硬件端到端功能用例及 749 项 CPU 测试，另有 1 项跳过；最终变基后仅补跑 3 项依赖检查相关测试。保存的性能数值属于前期硬件版本的历史参考数据，并非当前修复分支的同条件端到端基准：单卡 950PR、并发 1、输入 65,536、输出 1,024 词元时，DeepSeek-V4-Flash-0731 输出吞吐为 18.70 tokens/s，GLM-5.3-Flash 为 7.87 tokens/s；均无成对性能基线，不能解释为加速比。",
-          "experimentalConditions": "历史测量使用单卡 Ascend 950PR，DeepSeek-V4-Flash-0731 采用 W4A8 MXFP 专家权重，GLM-5.3-Flash 采用 W8A8 MXFP8；均为并发 1、每请求输入 65,536 与输出 1,024 词元，前缀缓存命中约 90%，排除预热。DeepSeek 连续执行 5 个离线请求，GLM 连续执行 8 个流式 HTTP 请求；前者吞吐计入预填充，后者还计入请求间隔。目标专家每层分别驻留 84 与 68 个，草稿全驻留并即时执行，解码采用仅解码全图模式。",
-          "limitations": "仅支持单工作进程；多工作进程卸载、专家并行、专家负载均衡及预填充与解码分离不在支持范围。完整模型历史性能和精度未重跑，DeepSeek 测量还包含另一项 KV 块大小修复，两模型的接口与计时边界也不同。未量化设备显存净节省或高并发收益；最终变基补丁虽与硬件候选等价，但完整 CPU 与硬件套件未重跑，完整 A5 套件也未完成。"
+          "resultSummary": "MERGED，源码提供稳定槽与映射。#22737 增双全层池；开放 #23481/#23804 提供条件图和 LRC，旧实现不能代表最新方案全集。",
+          "experimentalConditions": "固定 PR head f687e5ba2d672a9f10eebc6b516ddcc160060f05；另核 Ascend main df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab，二者版本分开。",
+          "limitations": "main 拒绝 compiled/piecewise/mixed、sleep、非单并行尺寸、EP/EPLB/DBO、LoRA/PD、通用权重卸载等组合；CompilationMode.NONE 不表示关闭图。容量准入使用 padded rows，不能当真实路由并集。"
         },
         "evidenceRefs": [
           {
             "refId": "ev-1",
-            "section": "ACL Graph 动态报告 · 核心机制",
-            "quoteExcerpt": "证据摘要：固定专家槽位承接路由权重，解码分派同步采用驻留上限；超出容量的批次转入完整池或常规执行。",
+            "section": "PR 正文与固定专家槽（中文核验摘要）",
+            "quoteExcerpt": "固定 resident 专家槽、更新逻辑专家映射，通过 D2H 路由与 host callback 处理缺失专家；旧单组图准入为 n*k<=S。",
             "metrics": [],
-            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/18604"
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/18604",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "f687e5ba2d672a9f10eebc6b516ddcc160060f05",
+            "applicability": "A5；非 eager 使用 CompilationMode.NONE 配 FULL_DECODE_ONLY 或 NONE。"
           },
           {
-            "refId": "ev-2",
-            "section": "ACL Graph 动态报告 · 历史硬件与精度边界",
-            "quoteExcerpt": "证据摘要：历史单卡记录包含问答准确性及两模型输出速率，缺少同条件性能基线，不能将绝对速率视为加速。",
-            "metrics": [
-              "DeepSeek 历史 GPQA：183/198，与四卡常驻参考相同。",
-              "单卡 950PR 历史输出吞吐：DeepSeek 18.70 tokens/s，GLM 7.87 tokens/s。"
-            ],
-            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/18604"
+            "refId": "ev-main",
+            "section": "main 支持域与内存实现（中文核验摘要）",
+            "quoteExcerpt": "main 拒绝 compiled/piecewise/mixed、sleep、非单并行尺寸、EP/EPLB/DBO、LoRA/PD、通用权重卸载等组合；CompilationMode.NONE 不表示关闭图。容量准入使用 padded rows，不能当真实路由并集。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/distributed/expert_transfer/expert_offload_config.py",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+            "applicability": "仅该提交支持域"
           }
         ]
       },
@@ -517,34 +625,25 @@
         "ascendApplicability": "cuda_specific_needs_port",
         "ascendEvidence": "证据来自上游 vLLM 的 H100 启动和生成验证；尚无昇腾实测，迁移前需确认虚拟地址保留、物理映射伸缩与 ACL Graph 重放的一致性。",
         "hardwareDependency": "依赖 CUDA 可扩展 KV Cache 和图池，要求缩容与扩容时张量视图及虚拟地址保持有效；已测单卡 H100 80 GB，昇腾等价接口未验证。",
-        "summaryLine": "捕获前归还预热物理 KV 块并保留虚拟地址，捕获后按实际图占用扩容缓存，修复大编码器图与缓存争用导致的启动失败。",
+        "summaryLine": "捕获前归还 warmup 的 KV 物理块并保留 VA；这是启动修复，不能当稳态在线回收。",
         "problem": "可扩展 KV 在预热后仍保留物理块，启动定容又未单列编码器图预算。大图捕获与这些临时块争用显存，可能在捕获期间或其后采样预热阶段触发显存不足，导致本可容纳的配置无法启动。",
         "optimization": "在预热测得临时峰值后，将缓存缩至空块所需最小物理映射，保留虚拟地址与张量视图；捕获使用占位槽位并清理草稿请求映射，避免通过旧状态写入无效 KV。待图完成驻留，再按真实可用显存恢复 KV 容量并重测自适应验证成本，使启动预算反映实际图占用。",
         "effectsAndLimits": {
           "resultSummary": "未提供端到端吞吐/延迟基准。单卡 H100 80 GB 上，gemma-4-31B-it 的最大上下文长度为 4096 与 8192 时，相对主线对照均由捕获后采样预热显存不足变为启动成功，并各完成 6/6 条图像请求生成；最终 KV 容量分别为 7.54 GiB、772 块和 6.97 GiB、714 块。相关测试 114 项通过。约 2 秒的捕获结束至缓存扩容区间包含映射、清零、采样预热和最终测量，不能当作独立映射开销或推理延迟。",
           "experimentalConditions": "单张 NVIDIA H100 80 GB，gemma-4-31B-it，第二代执行路径和多模态编码器图开启，显存利用率 0.95，最大上下文长度 4096 与 8192；每请求最多两张图像，使用贪心生成。对照为主线提交 821851eab0，每种长度测试六条图像提示，请求并发未报告；另以 Qwen3-0.6B 检查捕获期映射与贪心输出一致性。",
-          "limitations": "仅改变可扩展缓存的启动生命周期，不减少图本身占用，也不保证所有配置都能容纳。硬件运行未标明对应的具体修复提交；图像生成完成属于功能验证，不能推断服务性能。不同布局所需最小映射不同，不能把单块回归断言视为通用条件；昇腾的物理映射伸缩与重放语义仍待验证。"
+          "limitations": "仅启动期间释放 warmup KV 物理块、保留虚拟地址并在捕获后恢复容量；不释放活跃请求 KV，不改变稳态。H100 作者实验不能外推 Ascend 在线收益。"
         },
         "evidenceRefs": [
           {
             "refId": "ev-1",
-            "section": "ACL Graph 动态报告 · 最小物理映射与状态准备",
-            "quoteExcerpt": "证据摘要：捕获期间仅维持布局所需的最小物理后备，草稿请求映射使用无效标记，恢复容量后重新测量验证成本。",
-            "metrics": [
-              "最小映射：常规布局 1 块，块维度最外层布局 2 块。",
-              "捕获期草稿请求映射：无效标记 −1。"
-            ],
-            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66523"
-          },
-          {
-            "refId": "ev-2",
-            "section": "ACL Graph 动态报告 · H100 启动功能验证",
-            "quoteExcerpt": "证据摘要：H100 的两档上下文配置均从预热显存不足转为可启动，并分别完成全部图像生成检查；这属于功能证据。",
-            "metrics": [
-              "设备：单卡 H100 80 GB；显存利用率 0.95。",
-              "最大上下文：4096 与 8192；两档均完成 6/6 条图像请求。"
-            ],
-            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66523"
+            "section": "PR 正文：启动期 KV 块（中文核验摘要）",
+            "quoteExcerpt": "捕获前释放 warmup KV 物理块并保留 VA，捕获后恢复容量；只修启动，不改稳态。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66523",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "19dcc38f6befa839e955717d9dd24af6021a4c21",
+            "applicability": "CUDA/H100 作者启动实验"
           }
         ]
       },
@@ -590,21 +689,212 @@
             "sourceUrl": "https://github.com/vllm-project/vllm/pull/68552"
           }
         ]
+      },
+      {
+        "id": "pr-vllm-ascend-22737",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#22737",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 22737,
+        "title": "[Performance][MoE] Pipeline prefill expert offload and reuse resident weights",
+        "displayTitle": "预填充卸载流水与驻留权重复用",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/22737",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_pr_available",
+        "ascendEvidence": "Ascend A5 专家卸载路径；固定 head 8214a600ff359a4b160e23dee533c0fbe1509edf。",
+        "hardwareDependency": "Ascend A5 专家卸载路径；固定 head 8214a600ff359a4b160e23dee533c0fbe1509edf。",
+        "summaryLine": "双全层池与预取已合并；该修订正文仍未完成 NPU 性能验证。",
+        "problem": "预填充可能覆盖大部分专家；重复搬运与完整层缓冲也占用 KV 定容预算。",
+        "optimization": "分配两个完整层缓冲，流水预取下一层专家并复用 resident 权重；在 KV 定容前纳入内存预算。",
+        "effectsAndLimits": {
+          "resultSummary": "MERGED。正文报告机制和测试范围，同时明确 NPU 性能验证未完成；本棒未运行硬件测试。",
+          "experimentalConditions": "Ascend A5 专家卸载路径；固定 head 8214a600ff359a4b160e23dee533c0fbe1509edf。",
+          "limitations": "合并状态不补齐性能测量；两个全层缓冲不能漏记，也不能与其他 PR 不同负载收益相乘。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "PR 正文与固定 head（中文核验摘要）",
+            "quoteExcerpt": "分配两个完整层缓冲，流水预取下一层专家并复用 resident 权重；在 KV 定容前纳入内存预算。 MERGED。正文报告机制和测试范围，同时明确 NPU 性能验证未完成；本棒未运行硬件测试。 合并状态不补齐性能测量；两个全层缓冲不能漏记，也不能与其他 PR 不同负载收益相乘。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22737",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "8214a600ff359a4b160e23dee533c0fbe1509edf",
+            "applicability": "Ascend A5 专家卸载路径；固定 head 8214a600ff359a4b160e23dee533c0fbe1509edf。"
+          }
+        ],
+        "mergedAt": "2026-11-30T09:24:08Z"
+      },
+      {
+        "id": "pr-vllm-ascend-23481",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#23481",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 23481,
+        "title": "[Performance][Expert Offload] Split decode routes and capture conditional ACLGraphs",
+        "displayTitle": "真实路由分组与条件 ACLGraph（开放 PR）",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/23481",
+        "state": "open",
+        "vllmStatus": "open_pr",
+        "ascendApplicability": "ascend_pr_available",
+        "ascendEvidence": "单卡 Ascend A5；BF16 条件图须运行时能力检查。作者历史性能测量使用 950PR/A5、r148 移植环境，stacked head 正确性另测。",
+        "hardwareDependency": "单卡 Ascend A5；BF16 条件图须运行时能力检查。作者历史性能测量使用 950PR/A5、r148 移植环境，stacked head 正确性另测。",
+        "summaryLine": "已有按真实路由选择单/双 resident pass 的条件图方案；仍 OPEN，依赖 LRC 旧提交。",
+        "problem": "固定分组会在路由能装入槽位时仍付额外搬运或执行成本。",
+        "optimization": "每层每批观测真实 decode 行；eager 按路由规划分组和 H2D，BF16 条件图在 fit/overflow 间选择一或两次 resident MoE pass。准入界为 ceil(padded_tokens/2)*top_k<=resident_slots，路由缓冲为 2S；无条件能力时用固定分组回退。",
+        "effectsAndLimits": {
+          "resultSummary": "OPEN。作者在 stacked head 报告单卡正确性测试；历史 r148 A/B 属不同修订、部分单次运行，未给该时序实验独立 HBM 峰值。",
+          "experimentalConditions": "单卡 Ascend A5；BF16 条件图须运行时能力检查。作者历史性能测量使用 950PR/A5、r148 移植环境，stacked head 正确性另测。",
+          "limitations": "精确依赖 #23804 的 0a7b5a3716f952c9f92e52f8c598a59d2ea4be99，不能替换成 #23804 最新 head 拼装。图内 full-pool 复用仍是后续工作；不将历史性能当当前 head 重测。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "PR 正文与固定 head（中文核验摘要）",
+            "quoteExcerpt": "每层每批观测真实 decode 行；eager 按路由规划分组和 H2D，BF16 条件图在 fit/overflow 间选择一或两次 resident MoE pass。准入界为 ceil(padded_tokens/2)*top_k<=resident_slots，路由缓冲为 2S；无条件能力时用固定分组回退。 OPEN。作者在 stacked head 报告单卡正确性测试；历史 r148 A/B 属不同修订、部分单次运行，未给该时序实验独立 HBM 峰值。 精确依赖 #23804 的 0a7b5a3716f952c9f92e52f8c598a59d2ea4be99，不能替换成 #23804 最新 head 拼装。图内 full-pool 复用仍是后续工作；不将历史性能当当前 head 重测。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23481",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "669f0805307ff48d0b1c64cc97fb291276352744",
+            "applicability": "单卡 Ascend A5；BF16 条件图须运行时能力检查。作者历史性能测量使用 950PR/A5、r148 移植环境，stacked head 正确性另测。"
+          }
+        ]
+      },
+      {
+        "id": "pr-vllm-ascend-23804",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#23804",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 23804,
+        "title": "[Performance][Expert Offload] Add LRC cache policy for expert offload",
+        "displayTitle": "LRC 专家缓存策略（开放 PR）",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/23804",
+        "state": "open",
+        "vllmStatus": "open_pr",
+        "ascendApplicability": "ascend_pr_available",
+        "ascendEvidence": "Ascend A5 expert offload；固定 head 376e99b7ef6f0a73951eeb411e28059b05af69e0。",
+        "hardwareDependency": "Ascend A5 expert offload；固定 head 376e99b7ef6f0a73951eeb411e28059b05af69e0。",
+        "summaryLine": "LRC 已提供近期频率、路由权重与年龄策略；仍 OPEN，先作为缓存强基线。",
+        "problem": "仅按槽位顺序替换未利用近期专家使用信息，易混淆缓存收益与图计划收益。",
+        "optimization": "LRC 结合近期频率、EMA、router 权重与年龄，供 eager 与 graph 路径共用。",
+        "effectsAndLimits": {
+          "resultSummary": "OPEN，作者报告缓存策略实现及独立测试；本卡不沿用跨负载加速比。",
+          "experimentalConditions": "Ascend A5 expert offload；固定 head 376e99b7ef6f0a73951eeb411e28059b05af69e0。",
+          "limitations": "比较图分组前先固定缓存策略。#23481 依赖本 PR 的旧提交，两个最新 head 不代表验证过的组合。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "PR 正文与固定 head（中文核验摘要）",
+            "quoteExcerpt": "LRC 结合近期频率、EMA、router 权重与年龄，供 eager 与 graph 路径共用。 OPEN，作者报告缓存策略实现及独立测试；本卡不沿用跨负载加速比。 比较图分组前先固定缓存策略。#23481 依赖本 PR 的旧提交，两个最新 head 不代表验证过的组合。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23804",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "376e99b7ef6f0a73951eeb411e28059b05af69e0",
+            "applicability": "Ascend A5 expert offload；固定 head 376e99b7ef6f0a73951eeb411e28059b05af69e0。"
+          }
+        ]
+      },
+      {
+        "id": "pr-vllm-63155",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#63155",
+        "repository": "vllm-project/vllm",
+        "number": 63155,
+        "title": "[Perf][DSv4.1] Capture the decoder replay graphs on the model graphs' stream",
+        "displayTitle": "让 decoder replay 图共享模型图池",
+        "url": "https://github.com/vllm-project/vllm/pull/63155",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "cuda_specific_needs_port",
+        "ascendEvidence": "本卡为 CUDA 作者案例；没有 Ascend 实测或同类问题证明。",
+        "hardwareDependency": "GB200、DeepSeek-V4.1-Flash、v0.32.0 基础构建；作者每臂两次启动。",
+        "summaryLine": "沿用捕获流以复用图池空闲块；GB200 作者案例，活跃辅助状态不能随意共享。",
+        "problem": "decoder replay 图使用独立捕获流会妨碍复用模型图池的空闲块。",
+        "optimization": "decoder replay 图沿用模型图捕获流，使合法活跃期内的空闲池块可复用；活跃 auxiliary state 仍须独立计量。",
+        "effectsAndLimits": {
+          "resultSummary": "MERGED。作者报告 CUDA 图池复用；说明内存不能简单按图数乘单图大小计账。",
+          "experimentalConditions": "GB200、DeepSeek-V4.1-Flash、v0.32.0 基础构建；作者每臂两次启动。",
+          "limitations": "作者测量环境与 main 实现版本分开；池共享受活跃期约束，没有 Ascend 实测收益。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ev-1",
+            "section": "PR 正文与固定 head（中文核验摘要）",
+            "quoteExcerpt": "decoder replay 图沿用模型图捕获流，使合法活跃期内的空闲池块可复用；活跃 auxiliary state 仍须独立计量。 MERGED。作者报告 CUDA 图池复用；说明内存不能简单按图数乘单图大小计账。 作者测量环境与 main 实现版本分开；池共享受活跃期约束，没有 Ascend 实测收益。",
+            "metrics": [],
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/63155",
+            "level": "A",
+            "checkedAt": "2026-12-09",
+            "sourceRevision": "c91b1d28cf7272cf8943b4796abb46cf5a837a42",
+            "applicability": "GB200、DeepSeek-V4.1-Flash、v0.32.0 基础构建；作者每臂两次启动。"
+          }
+        ],
+        "mergedAt": "2026-10-27T20:45:58Z"
       }
-    ]
+    ],
+    "definition": {
+      "scenario": "固定 HBM 的精确 MoE 解码。",
+      "trigger": "填充行数跨容量界、路由并集或 KV 压力变化。",
+      "object": "图计划、专家槽、两个全层缓冲与 KV。",
+      "currentBehavior": "稳定槽与映射已实现；分组、条件图与 LRC 有明确方案。",
+      "impact": "搬运、回退与可接纳请求容量可能变化，幅度待测。",
+      "constraints": "先限 A5 单进程、固定模型精度和原始路由；910B/910C 另验。",
+      "priorWorkBoundary": "WiSP、FreeToken 与 #23481 已覆盖大部分构想；不预设仍有独立新问题。"
+    },
+    "assessment": {
+      "status": "existing_solution",
+      "reason": "已有强工程方案，先验证强基线能否满足需求。",
+      "observations": [
+        "WiSP v2 §3.3–3.6 联合预算并设 KV floor，但采用 eager、不支持 CUDA Graph；FreeToken v1 §4.1 已实现图兼容 LRU。",
+        "Ascend #22737 已合并双全层池与预取，正文仍注明 NPU 性能验证未完成；#23481、#23804 截至 2026-12-09 均 OPEN。",
+        "Ascend main df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab 的 expert_offload_config.py 限 A5；非 eager 可用 CompilationMode.NONE 配 FULL_DECODE_ONLY 或 NONE，拒绝 compiled/piecewise/mixed、sleep、多并行尺寸、EP/EPLB/DBO、LoRA/PD 与通用权重卸载等组合。CompilationMode.NONE 不等于必须关闭图。"
+      ],
+      "inference": "机制存在不代表组合服务收益已验证。#23481 依赖 #23804 的旧提交，不能把两个最新 head 或不同负载收益拼接；DSpark #21680 改变路由，应与精确卸载分开。",
+      "validation": "在固定 A5 型号、CANN/torch-npu/vLLM 版本下，比较最佳静态联合配置、共享池、固定缓存策略与条件图；记录输出、SLO goodput、尾延迟、峰值与实际 KV 容量，计入捕获、观测和切换成本。",
+      "stopCondition": "若强基线已满足 SLO，或新增收益不覆盖转换成本，停止独立立题。",
+      "sourceRefs": [
+        {
+          "refId": "code-0",
+          "section": "expert_offload_config.py 支持域（中文核验摘要）",
+          "quoteExcerpt": "A5、CompilationMode.NONE 与图模式是不同配置维度；支持域不包含 sleep、EP、PD 等组合。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/distributed/expert_transfer/expert_offload_config.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        },
+        {
+          "refId": "code-1",
+          "section": "FullExpertPool.allocate（中文核验摘要）",
+          "quoteExcerpt": "两个完整层 buffer 在 KV 定容前计入预算；固定槽可以更新专家内容与映射。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/distributed/expert_transfer/expert_offload_manager.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        }
+      ]
+    }
   },
   {
     "id": "p2",
     "index": 2,
     "slug": "fixed-address-dirty-state",
-    "title": "固定地址下的跨重放隐式脏状态与语义漂移",
-    "shortTitle": "地址稳定与状态新鲜度",
-    "priorityBadge": "P0 · 正确性红线",
+    "title": "地址没变，读到的是这一轮的数据吗？",
+    "shortTitle": "重放数据与完成关系",
+    "priorityBadge": "阅读主题 · 状态正确性",
     "gap": {
-      "background": "在 GPU 与昇腾 NPU 以固定地址执行单次设备图重放的场景下，跨轮复用的注意力元数据与就绪标记会有地址合法却读取旧值、无效尾行或未完成结果的问题。请求替换、批次收缩回长和异步生产会改变状态含义，固定地址与拓扑本身并不记录这些变化。本题检查单次重放的状态消费安全，跨子图、请求分支与外部工具的提交和取消语义由 P6 讨论。",
-      "existingLimitations": "虽然当前现有的工作中，本题八卡 GraCE、PolyGraph、Event Tensor、MoonBright，以及 vLLM-Ascend #21191、#22156 和 vLLM #52440、#67181，已从参数刷新、有效范围、依赖与映射一致性、地址守卫及局部状态重置角度缓解这一问题，但是因为捕获绑定、逻辑世代与异步完成具有不同更新节奏，已有证据尚未证明能够自动提取非 KV 辅助状态的生产消费约束并覆盖其跨重放转移，仍然没有彻底解决。外部比较基线包括 KVGuard、GRIEF 与 SGLang RFC #32432（均非本题附卡，其中 SGLang RFC #32432 为契约提案）。KVGuard 明确排除非 KV 辅助元数据和分布式协调消息；GRIEF 已有定时并发请求变异，SGLang RFC 已提出元数据、工作区、世代、流所有权及跨卡布局约束。因此，静态契约声明、手工版本标签或通用并发模糊测试本身不足以构成新增检错贡献。",
-      "researchOpportunity": "因此我们从可观测非 KV 辅助状态的自动约束提取与跨重放状态转移覆盖方向出发，有机会在明确的负载与后端约束下缓解此问题，并检验收益能否覆盖新增成本。以消费点检查定位旧世代、无效范围和错序读取。研究范围限于生产者与消费者可访问的状态，封闭内核保留未知；版本、有效范围、所有者和完成事件只是检查载体。以真实历史修复前后配对用例构造批次收缩回长、同批量换请求、多图交替及完成顺序变化，按根因去重并保留未参与设计的错误家族。比较逐步非图执行差分、随机状态变异、GRIEF 式反馈与 KVGuard 适用检查，并对照 SGLang RFC 界定新增检错类别；报告家族覆盖、误报、生产消费定位距离、检测耗时、时序扰动和吞吐开销。强同步与人工标签仅作检查器对照，必须保留不强制同步的验证；该路径须以在未见错误家族或独立新缺陷上相对既有工具新增可定位检错能力作为核心检验标准。",
-      "keyTakeaway": "对纳入检查范围的状态，每次重放均应检查地址、当前值、有效范围及依赖完成关系；不可观测的封闭内核状态应明确标为未知。"
+      "background": "同一图反复执行时，请求身份、有效行数和异步完成状态会变化。地址合法只是第一项检查，还要确认读到当前值并满足依赖。",
+      "existingLimitations": "已有参数刷新、掩码、地址守卫与事件机制。Ascend 的 UpdatableGraph 和 V2 runner 各有更新顺序，不能用一条统一同步时间线概括所有路径。",
+      "researchOpportunity": "自动提取可观测辅助状态约束只是编辑候选；应对照现有差分检查与并发测试工具，证明新增检错能力。",
+      "keyTakeaway": "地址、当前内容、有效范围与完成事件是不同条件；封闭内核内部状态仍未知。"
     },
     "papers": [
       {
@@ -1172,6 +1462,62 @@
           }
         ]
       }
-    ]
+    ],
+    "definition": {
+      "scenario": "固定设备图的重复 replay。",
+      "trigger": "换请求、缩批再增批、多图交替或异步完成顺序变化。",
+      "object": "非 KV 辅助元数据、有效范围、所有者与事件。",
+      "currentBehavior": "现有修复刷新值、屏蔽填充并检查部分地址。",
+      "impact": "旧值或错序可能影响输出；不能由源码检查替代运行验证。",
+      "constraints": "只检查可观测生产者与消费者；跨子任务提交归 P6。",
+      "priorWorkBoundary": "具体修复与既有工具先作基线；契约声明本身不构成新贡献。"
+    },
+    "assessment": {
+      "status": "needs_validation",
+      "reason": "候选是新增可定位检错能力，尚未证明独立研究贡献。",
+      "observations": [
+        "Ascend df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab acl_graph.py 的 DEBUG 地址检查覆盖位置参数 tensor，不覆盖所有 kwargs、别名和隐蔽内核状态。",
+        "UpdatableGraph 以 task group handle、ExternalEvent 和 update begin/end 发布参数；wrapper 只在 FULL、非 draft-eagle、非 enpu 等条件下同步，不同 enpu 分支的 update/replay 顺序不同。",
+        "V2 ModelAclGraphManager 继承 ModelCudaGraphManager；捕获 token 数可按 decode query len 向上取整，replay 后由 update stream 发布任务参数，元数据有 finish_replay 钩子。"
+      ],
+      "inference": "固定槽中更换专家内容不等于更换地址。消费点约束提取可能补足检查，但需与 KVGuard、GRIEF 及已有契约提案区分；未覆盖不证明领域未解决。",
+      "validation": "仅在本地授权回归环境比较历史修复前后配对用例、非图差分与现有检查器；测未见错误家族的覆盖、误报、定位距离、时序扰动及吞吐开销。设备 trace 和长跑输出对照仍待真机。",
+      "stopCondition": "若只发现已知类别，或靠强制同步才能检出，收缩候选；取得独立新增检错证据后再重开。",
+      "sourceRefs": [
+        {
+          "refId": "code-0",
+          "section": "ACLGraphWrapper（中文核验摘要）",
+          "quoteExcerpt": "按 descriptor 缓存；DEBUG 只检查部分位置参数地址，缺 context/NONE/模式不匹配走原 runnable；捕获失败可能抛错，不承诺所有失败自动回退。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/compilation/acl_graph.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        },
+        {
+          "refId": "code-1",
+          "section": "UpdatableGraph（中文核验摘要）",
+          "quoteExcerpt": "task group 与 ExternalEvent 管理更新；具体同步依模式与分支而定，不能概括为每次全设备同步。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/compilation/updatable_graph.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        },
+        {
+          "refId": "code-2",
+          "section": "V2 ModelAclGraphManager（中文核验摘要）",
+          "quoteExcerpt": "捕获尺寸可向上取整；V2 的更新流与 finish_replay 钩子不等同 V1 wrapper。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/worker/v2/aclgraph_utils.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        }
+      ]
+    }
   }
 ]

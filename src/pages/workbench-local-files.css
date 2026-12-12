@@ -1,0 +1,67 @@
+.wb-file-actions,.wb-file-bindings { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.7rem 0; }
+.wb-file-actions button,.wb-file-bindings button,.wb-local-files button,.wb-local-reader button,.wb-file-upload-flow button,.wb-file-upload button,.wb-file-limits button { border:1px solid #d4dce6; border-radius:7px; padding:.4rem .65rem; background:var(--wb-panel,#fff); color:inherit; cursor:pointer; }
+.wb-local-files button:disabled,.wb-local-reader button:disabled,.wb-file-upload button:disabled { opacity:.5; cursor:default; }
+.wb-file-card,.wb-file-segment,.wb-file-transfers article,.wb-file-upload-result { border:1px solid #dce3ec; border-radius:10px; padding:.9rem; margin:.8rem 0; overflow-wrap:anywhere; }
+.wb-file-card h3 { font-size:1rem; margin:0 0 .35rem; }
+.wb-file-bindings label,.wb-file-limits label { display:grid; gap:.3rem; font-size:.85rem; }
+.wb-file-bindings select { max-width:220px; }
+.wb-file-quota { color:#5c697b; font-size:.8rem; line-height:1.6; }
+.wb-file-upload { border-bottom:1px solid #e2e8f0; padding-bottom:.8rem; margin-bottom:.8rem; }
+.wb-file-upload input[type=file] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.wb-file-upload button { display:inline-flex; align-items:center; gap:.4rem; margin-right:.4rem; }
+.wb-file-state { font-size:.85rem; margin:.4rem 0; }.wb-file-state-label { font-weight:600; }.wb-file-state[data-file-state=ready] .wb-file-state-label { color:#18704a; }
+.wb-file-state[data-file-state=failed] .wb-file-state-label { color:#b93636; }.wb-file-state progress { width:100px; margin-left:.6rem; }
+.wb-file-transfers progress { display:block; width:100%; margin:.3rem 0; }.wb-file-transfers article span { font-size:.8rem; margin-left:.5rem; }
+.wb-composer-files { max-height:200px; overflow-y:auto; }.wb-composer-files article { padding:.5rem .8rem; border-bottom:1px solid #e2e8f0; font-size:.85rem; }.wb-composer-files label { display:flex; align-items:center; gap:.4rem; }
+.wb-file-confirm { border:1px solid #e5a27e; border-radius:9px; padding:1rem; margin:.8rem 0; }
+.wb-local-reader { min-width:0; }.wb-file-source-text { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:1.7; }
+.wb-file-pdf-page { position:relative; max-width:100%; background:#f4f6f9; }.wb-file-pdf-page canvas { display:block; width:100%; height:auto; }
+.wb-file-pdf-highlight { position:absolute; border:2px solid #c68d00; background:#ffc70030; pointer-events:none; }
+.wb-file-limits fieldset { display:flex; gap:1rem; flex-wrap:wrap; }.wb-file-limits form { display:grid; gap:1rem; max-width:700px; }
+.wb-file-limits input { max-width:180px; }.wb-file-note-picker { margin-top:1rem; }
+.wb-agent-dialog:has(.wb-local-reader),.wb-agent-dialog:has(.wb-local-files),.wb-agent-dialog:has(.wb-file-upload-flow) { width:min(920px,95vw); max-height:90dvh; overflow-y:auto; }
+@media(max-width:640px) { .wb-file-bindings { align-items:stretch; }.wb-file-bindings label { flex:1 1 100%; }.wb-file-bindings select { max-width:100%; }.wb-agent-heading>.wb-agent-actions { flex-wrap:wrap; justify-content:flex-end; }.wb-agent-dialog:has(.wb-local-reader),.wb-agent-dialog:has(.wb-local-files),.wb-agent-dialog:has(.wb-file-upload-flow) { width:96vw; padding:1rem; } }
+
+.wb-file-summary { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:1rem; align-items:center; }
+.wb-file-summary-title { min-width:0; }.wb-file-scope { font-size:.82rem; line-height:1.5; color:var(--text-secondary,#5c697b); margin:0; }
+.wb-file-summary .wb-file-state { margin:0; }.wb-file-details { border-top:1px solid #e2e8f0; margin-top:.8rem; padding-top:.5rem; }
+.wb-file-size { font-size:.82rem; color:var(--text-secondary,#5c697b); }
+.wb-file-upload-flow .wb-file-back { display:inline-flex; align-items:center; gap:.4rem; margin:.4rem 0 .8rem; }
+.wb-file-upload-target { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin:.4rem 0; font-size:.9rem; }
+.wb-file-upload-target select { max-width:100%; padding:.4rem .6rem; border:1px solid #d4dce6; border-radius:7px; background:var(--wb-panel,#fff); color:inherit; }
+.wb-file-upload-help { font-size:.85rem; line-height:1.65; color:var(--text-secondary,#5c697b); }.wb-file-upload-help p { margin:.5rem 0; }
+.wb-file-upload-progress { margin-top:1.2rem; }.wb-file-upload-progress h3 { font-size:.95rem; margin-bottom:.5rem; }
+.wb-file-upload-result { font-size:.85rem; }.wb-file-upload-result p { margin:.4rem 0; line-height:1.6; }.wb-file-upload-result progress { width:100%; }
+.wb-agent-dialog:has(.wb-file-upload-flow) { width:min(640px,95vw); }
+@media(max-width:640px) {
+  .wb-file-summary { grid-template-columns:minmax(0,1fr) auto; gap:.6rem; }.wb-file-summary-title { grid-column:1/-1; }
+  .wb-file-summary .wb-file-expand { justify-self:end; }.wb-file-upload-target select { width:100%; }
+}
+
+.wb-agent-dialog.wb-agent-dialog--reader { position:relative; overflow:hidden; padding:0; width:min(1020px,96vw); }
+.wb-agent-dialog--reader > header { position:absolute; z-index:6; right:.7rem; top:.65rem; margin:0; }
+.wb-agent-dialog--reader > header h2 { display:none; }
+.wb-file-reader-view[hidden],.wb-local-reader-body[hidden] { display:none; }
+.wb-local-reader-bar { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:.75rem 3rem .75rem 1.25rem; border-bottom:1px solid var(--border-subtle,#dbe5de); }
+.wb-local-reader-actions,.wb-local-reader-actions > span { display:inline-flex; align-items:center; gap:.5rem; }
+.wb-local-reader-bar .wb-file-back { display:inline-flex; align-items:center; gap:.45rem; border-color:transparent; }
+.wb-local-reader-body { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
+.wb-local-reader[data-notes-open=true] .wb-local-reader-body { grid-template-columns:minmax(0,1fr) minmax(280px,38%); }
+.wb-local-reader-sheet { min-width:0; max-height:calc(90dvh - 62px); overflow-y:auto; overscroll-behavior:contain; padding:2.2rem clamp(1.25rem,4vw,3.2rem) 3rem; }
+.wb-local-reader-sheet h2 { font-size:1.45rem; line-height:1.4; margin:0 0 1.35rem; overflow-wrap:anywhere; }
+.wb-file-original-text { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; font-size:1rem; line-height:1.95; user-select:text; }
+.wb-file-original-text mark { background:#f7df8a; color:inherit; }
+.wb-original-selection { position:relative; min-width:0; }.wb-original-selection-action { position:absolute; z-index:8; display:flex; flex-direction:column; align-items:flex-start; max-width:100%; }
+.wb-original-selection-action button { background:var(--brand-primary,#165b45); color:#fff; box-shadow:0 2px 10px #18372e25; white-space:nowrap; }
+.wb-original-selection-action p { background:var(--wb-panel,#fff); padding:.5rem; font-size:.8rem; }
+.wb-local-parsed { margin:1rem 0; }.wb-local-parsed p { margin:.3rem 0; }.wb-local-parsed small { font-size:.8rem; color:var(--ink-secondary,#5c697b); }
+.wb-local-parsed-details { margin-top:1rem; font-size:.85rem; }.wb-local-parsed-details > summary { cursor:pointer; }
+.public-notes-tab.public-notes-tab--inline { position:static; width:auto; height:auto; min-height:32px; padding:.4rem .65rem; writing-mode:horizontal-tb; letter-spacing:normal; border:1px solid var(--border-subtle,#dbe5de); border-radius:7px; box-shadow:none; }
+.public-notes-drawer.public-notes-drawer--inline { position:sticky; top:0; right:auto; width:100%; height:65dvh; max-height:700px; box-shadow:none; transform:none; border-top:0; z-index:5; background:var(--bg-subtle,#f1f6f3); }
+.public-notes-drawer--inline[data-open=false] { display:none; }.public-notes-drawer--inline[data-open=true] { display:flex; }
+.public-notes-drawer--inline .wb-note-editor { overflow-y:auto; }.public-notes-drawer--inline .public-notes-head { padding:1rem; }
+@media(max-width:700px) {
+ .wb-local-reader[data-notes-open=true] .wb-local-reader-body { grid-template-columns:minmax(0,1fr); }
+ .public-notes-drawer.public-notes-drawer--inline { position:relative; height:auto; max-height:65dvh; border-left:0; border-top:1px solid var(--border-subtle,#dbe5de); }
+ .wb-local-reader-sheet { padding:1.5rem 1.2rem 2rem; }.wb-local-reader-bar { padding-left:.8rem; }
+}

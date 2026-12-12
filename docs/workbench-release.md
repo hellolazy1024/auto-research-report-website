@@ -24,6 +24,13 @@ link and all old anonymous API/discovery/proxy settings, and runs the real
 TypeScript/Vite build. It refuses dirty source and an existing output.
 It never pushes, publishes Pages, changes DNS or starts a backend.
 
+To enable the authenticated research assistant, run the build command with
+`VITE_CHAT_API_URL=/api/chat`. Keep the supervised SSH relay and its Unix socket
+mount in place during activation. Set `WORKBENCH_CHAT_SOCKET` in the private
+site configuration or keep the existing private `assistant-chat-socket` file
+beside it. Confirm the built widget streams a response for a researcher and that
+`POST /api/chat` rejects an anonymous session.
+
 The output contains a `workbench-release.json` receipt with
 `format=research-workbench-web-v1`, `api=same-origin`, root base, source SHA
 and every file hash. The website backend in server/src/research_workbench validates this receipt

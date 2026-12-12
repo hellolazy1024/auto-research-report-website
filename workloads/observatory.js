@@ -1199,7 +1199,14 @@ function renderAssociationPair(root,pair){
     chart.append(svg('path',{d:'M 75 45 L 75 235 L 575 235',stroke:'#aab8c9',fill:'none'}));
     if(density?.cells?.length){const maxCount=Math.max(...density.cells.map(c=>c.count));for(const cell of density.cells){const cx=density.x_min+(density.x_max-density.x_min)*(cell.x+.5)/density.bins,cy=density.y_min+(density.y_max-density.y_min)*(cell.y+.5)/density.bins;const tile=svg('rect',{x:xx(cx)-490/density.bins/2,y:yy(cy)-180/density.bins/2,width:490/density.bins,height:180/density.bins,fill:'#3c82b5','fill-opacity':.12+.65*Math.log1p(cell.count)/Math.log1p(maxCount)});tile.append(svg('title',{},cell.count+' 条配对记录'));chart.append(tile)}}
     const shownPoints=pair.points.length<=512?pair.points:pair.points.filter((p,i)=>i%Math.ceil(pair.points.length/256)===0||p.x===density?.x_min||p.x===density?.x_max||p.y===density?.y_min||p.y===density?.y_max||p.is_anomaly||p.status==='deviation_candidate');
-    for(const point of shownPoints){const high=comparison&&(point.targets||report.target_vectors?.[point.targets_ref]||{})[withinSeed]>comparison.threshold;const dot=svg('circle',{cx:xx(point.x),cy:yy(point.y),r:4.5,fill:high?'#c98635':'#3c82b5','fill-opacity':.7});dot.append(svg('title',{},'样本 '+point.sample_id+' · X '+point.x+' · Y '+point.y+String.fromCharCode(10)+point.x_evidence+String.fromCharCode(10)+point.y_evidence));chart.append(dot);}
+    for(const point of shownPoints){
+      const high=comparison&&(point.targets||report.target_vectors?.[point.targets_ref]||{})[withinSeed]>comparison.threshold;
+      const dot=svg('circle',{cx:xx(point.x),cy:yy(point.y),r:4.5,fill:high?'#c98635':'#3c82b5','fill-opacity':.7});
+      const coordinates='X '+point.x+' · Y '+point.y;
+      const label=point.sample_id?'样本 '+point.sample_id+' · '+coordinates:coordinates;
+      dot.append(svg('title',{},[label,point.x_evidence,point.y_evidence].filter(Boolean).join('\n')));
+      chart.append(dot);
+    }
     chart.append(svg('text',{x:75,y:25,'font-size':11,fill:'#70839b'},'Y '+metricLabel(right)+' ('+unitName(right,scaleY)+')'));
     chart.append(svg('text',{x:75,y:291,'font-size':11,fill:'#70839b'},'X '+metricLabel(left)+' ('+unitName(left,scaleX)+')'));
     add(root,'p','蓝色密度格汇总配对记录，橙点为本批目标P较高组；叠加点保留极值及异常证据。统计使用全部 '+pair.n+' 条配对记录。'+(density?'密度覆盖 '+density.count+' 条。':'旧结果未提供全量密度。')+(pair.density_coverage==='legacy_display_subset'?'旧版密度仅覆盖保留点，需在源端重新分析。':''));
@@ -1221,8 +1228,21 @@ function renderAssociationPair(root,pair){
   const evidence=add(root,'details','');evidence.className='association-evidence';add(evidence,'summary','证据边界、分块和原件引用');
   for(const warning of pair.warnings)add(evidence,'p',warning);
   add(evidence,'p','基础图相关关系：'+(pair.base_relations.map(r=>r.id).join('、')||'当前没有直接定义边；作为独立的统计候选叠加'));
-  for(const block of pair.block_associations)add(evidence,'p',block.block_id+' · n='+block.n+' · ρ='+(block.rho==null?'不可计算':block.rho.toFixed(3)));
-  add(evidence,'p','配对证据指纹：'+pair.evidence_sha256);const refs=add(evidence,'ul','');pair.points.slice(0,4).forEach(p=>add(refs,'li',p.sample_id+' → '+p.x_evidence+' / '+p.y_evidence));
+  for(const block of pair.block_associations){
+    const stats='n='+block.n+' · ρ='+(block.rho==null?'不可计算':block.rho.toFixed(3));
+    add(evidence,'p',block.block_id?block.block_id+' · '+stats:stats);
+  }
+  if(pair.evidence_sha256)add(evidence,'p','配对证据指纹：'+pair.evidence_sha256);
+  const referencedPoints=pair.points.filter(point=>point.x_evidence||point.y_evidence).slice(0,4);
+  if(referencedPoints.length){
+    const refs=add(evidence,'ul','');
+    for(const point of referencedPoints){
+      const citations=[point.x_evidence,point.y_evidence].filter(Boolean).join(' / ');
+      add(refs,'li',point.sample_id?point.sample_id+' → '+citations:citations);
+    }
+  }else if(g.bundle_display){
+    add(evidence,'p','公开版本未包含原件引用。');
+  }
   add(root,'p',pair.warnings.filter(text=>!text.startsWith('统计共同')).join('；')).className='pair-warning';
 }
 

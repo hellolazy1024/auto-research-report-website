@@ -30,22 +30,23 @@ class SpecDecResearchContract(unittest.TestCase):
     def test_initial_version_not_renumbered(self) -> None:
         report = self.report
         self.assertEqual((report["version"], report["revision"], report["previousVersion"]), (VERSION, 1, None))
-        self.assertEqual(self.topic["report"], report)
+        self.assertNotIn("report", self.topic)
+        self.assertEqual(self.topic["archivedSurvey"]["reportVersion"], report["version"])
         self.assertEqual(self.manifest["version"], VERSION)
         self.assertIsNone(self.manifest["previousVersion"])
 
     def test_105_candidates_preserved_and_screening_transparent(self) -> None:
         rows = self.sources["prCandidates"]
-        original = [e for e in self.topic["entries"] if e["workId"] in self.topic["survey"]["candidateBaseline"]]
+        original = [e for e in self.topic["entries"] if e["workId"] in self.topic["candidateBaseline"]]
         self.assertEqual(len(rows), 105)
         self.assertEqual(len({r["workId"] for r in rows}), 105)
         self.assertEqual({r["workId"] for r in rows}, {e["workId"] for e in original})
-        self.assertEqual(len(self.topic["survey"]["candidateBaseline"]), 105)
+        self.assertEqual(len(self.topic["candidateBaseline"]), 105)
         work_ids = {entry["workId"] for entry in self.topic["entries"]}
         self.assertEqual(len(work_ids), len(self.topic["entries"]))
         self.assertEqual(self.topic["counts"]["total"], len(self.topic["entries"]))
         self.assertEqual(
-            {x["workId"] for x in self.topic["entries"]} - set(self.topic["survey"]["candidateBaseline"]),
+            {x["workId"] for x in self.topic["entries"]} - set(self.topic["candidateBaseline"]),
             {x["workId"] for x in self.topic["entries"] if x["day"] >= "2026-11-12"},
         )
         lookup = {e["workId"]: e for e in original}

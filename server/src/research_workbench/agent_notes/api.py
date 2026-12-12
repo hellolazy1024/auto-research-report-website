@@ -122,10 +122,27 @@ def build_agent_notes_router(
             json_bytes(response), media_type="application/json", headers=RESPONSE_HEADERS
         )
 
+    @router.get("/api/notes/v1/public-source")
+    async def public_source(request: Request):
+        raw, params = await prepare(request, ("dailyReportId", "anchor"))
+        await service.authenticate_user(request)
+        require(not raw and set(params) == {"dailyReportId", "anchor"})
+        result = await run_in_threadpool(service.resolve_public_source, params)
+        return JSONResponse(result, headers=RESPONSE_HEADERS)
+
     @router.get("/api/notes/v1/items")
     async def list_items(request: Request):
         raw, params = await prepare(
-            request, ("sourceApp", "projectId", "reportId", "includeTombstones", "limit", "cursor")
+            request,
+            (
+                "sourceApp",
+                "projectId",
+                "reportId",
+                "includeTombstones",
+                "limit",
+                "cursor",
+                "sessionId",
+            ),
         )
         member = await service.authenticate_user(request)
         if raw:
@@ -144,6 +161,8 @@ def build_agent_notes_router(
             tombstones=tombstones == "true",
             limit=query_integer(params.get("limit"), 50),
             cursor=params.get("cursor"),
+            session_id=uuid_value(params["sessionId"]) if "sessionId" in params else None,
+            external_access=bool(request.headers.get("authorization")),
         )
         return JSONResponse(response, headers=RESPONSE_HEADERS)
 
@@ -151,7 +170,7 @@ def build_agent_notes_router(
         "/api/notes/v1/items/{external_note_id:path}", methods=["GET", "PUT", "DELETE"]
     )
     async def item(request: Request):
-        raw, params = await prepare(request, ("sourceApp",))
+        raw, params = await prepare(request, ("sourceApp", "sessionId"))
         member = await service.authenticate_user(request)
         if request.method != "PUT" and raw:
             raise NotesError(400, "invalid_request")
@@ -163,7 +182,14 @@ def build_agent_notes_router(
         except NotesError:
             raise NotesError(400, "invalid_request") from None
         if request.method == "GET":
-            response = await run_in_threadpool(service.get_item, member, source, external)
+            response = await run_in_threadpool(
+                service.get_item,
+                member,
+                source,
+                external,
+                session_id=uuid_value(params["sessionId"]) if "sessionId" in params else None,
+                external_access=bool(request.headers.get("authorization")),
+            )
         else:
             key = idempotency_key(request)
             event = None
@@ -171,6 +197,8 @@ def build_agent_notes_router(
             if request.method == "PUT":
                 require_json(request)
                 event = validate_note_event(parse_strict_json_bytes(raw))
+                if event.get("target", {}).get("fileId") and request.headers.get("authorization"):
+                    raise NotesError(403, "forbidden")
                 require(
                     event["operation"] == "upsert"
                     and event["externalNoteId"] == external

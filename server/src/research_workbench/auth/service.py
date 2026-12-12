@@ -47,6 +47,8 @@ class _Membership(_Input):
     status: Literal["active", "disabled"] | None = None
     daily_generation_limit: int | None = Field(default=None, ge=0, le=100000)
     active_job_limit: int | None = Field(default=None, ge=1, le=100)
+    local_file_bytes_limit: int | None = Field(default=None, ge=1, lt=2**63)
+    local_file_count_limit: int | None = Field(default=None, ge=1, lt=2**63)
 
     @field_validator("*")
     @classmethod
@@ -238,7 +240,7 @@ class AuthService:
 
     def initialize(self):
         self.store.initialize()
-        if self.config.configured:
+        if self.config.configured and not self.config.local_only:
             self.store.bootstrap_admin(self.config)
         self.initialized = True
 
@@ -288,7 +290,18 @@ class AuthService:
             touch=touch,
             touch_interval_seconds=self.config.session_touch_interval_seconds,
         )
+        self.check_read_only(request, member)
         return member, expires_at, token
+
+    def check_read_only(self, request, member):
+        if (
+            member.user_id in self.config.read_only_user_ids
+            and request.method not in {"GET", "HEAD", "OPTIONS"}
+            and request.url.path not in {"/api/session/logout", "/api/session/logout-all"}
+        ):
+            raise AuthError(
+                403, "read_only_account", "当前账号仅供浏览验收，不能修改数据或启动任务。"
+            )
 
     async def _failure(self, request, code, return_to, login=None, *, clear_session=False):
         self._check_rate_limit("invalid_callback", self._client_key(request))
@@ -313,12 +326,18 @@ class AuthService:
         ] or "cross-site" in request.headers.getlist("sec-fetch-site"):
             raise AuthError(403, "origin_rejected", "请求来源验证未通过，请通过本站重试。")
 
-    @staticmethod
-    def _session_payload(member, expires_at, token, *, status_code=200):
+    def _session_payload(self, member, expires_at, token, *, status_code=200):
         return JSONResponse(
             {
                 "authenticated": True,
-                "member": member.public(),
+                "member": {
+                    **member.public(),
+                    **(
+                        {"read_only": True}
+                        if member.user_id in self.config.read_only_user_ids
+                        else {}
+                    ),
+                },
                 "csrf_token": csrf_token(token),
                 "expires_at": datetime.fromtimestamp(expires_at, timezone.utc)
                 .isoformat()
@@ -344,6 +363,8 @@ class AuthService:
         @router.get("/auth/github/login")
         async def login(request: Request):
             self.ensure_available(request)
+            if self.config.local_only:
+                raise AuthError(403, "local_only", "此本地验收环境仅支持本地账号登录。")
             self._check_rate_limit("login", self._client_key(request))
             state, binding, verifier = (secrets.token_urlsafe(32) for _ in range(3))
             destination = request.query_params.get("return_to")
@@ -470,6 +491,8 @@ class AuthService:
         @router.post("/auth/local/register", status_code=201)
         async def register(request: Request):
             self._local_boundary(request)
+            if self.config.local_only:
+                raise AuthError(403, "registration_disabled", "本地验收账号由负责人创建。")
             await self._check_local_rate_limit("local_register", self._client_key(request))
             body = await _body(request, _LocalRegister, local=True)
             encoded = await asyncio.to_thread(passwords.hash_user_password, body.password)
@@ -620,7 +643,7 @@ class AuthService:
                         changes,
                         actor_authz_version=member.authz_version,
                     )
-                ).public()
+                ).public(include_local_file_limits=True)
             }
 
         return router

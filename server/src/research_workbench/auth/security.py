@@ -1,9 +1,11 @@
 """Same-origin, CSRF and logging protection for the composing application."""
 
+import asyncio
 import hashlib
 import hmac
 from urllib.parse import urlsplit
 
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .models import SECRET, AuthError
@@ -44,11 +46,22 @@ def check_local_origin(request, config):
         raise AuthError(403, "origin_rejected", "请求来源验证未通过。")
 
 
-def check_csrf(request, config, session_secret):
+def check_csrf(request, config, session_secret, *, allow_same_origin_fetch_get=False):
     origins = request.headers.getlist("origin")
     tokens = request.headers.getlist("x-csrf-token")
+    # Same-origin browser GET fetches may omit Origin. Only the SSE caller opts
+    # into this alternative, with all browser-controlled metadata required.
+    # Cookie authentication and the exact CSRF secret remain mandatory below.
+    same_origin_fetch = (
+        allow_same_origin_fetch_get
+        and request.method == "GET"
+        and not origins
+        and request.headers.getlist("sec-fetch-site") == ["same-origin"]
+        and request.headers.getlist("sec-fetch-mode") in (["cors"], ["same-origin"])
+        and request.headers.getlist("sec-fetch-dest") == ["empty"]
+    )
     if (
-        origins != [config.workbench_origin]
+        (origins != [config.workbench_origin] and not same_origin_fetch)
         or request.headers.get("sec-fetch-site") == "cross-site"
         or len(tokens) != 1
         or len(tokens[0]) != 64
@@ -113,4 +126,25 @@ class AuthSecurityMiddleware:
                     message["headers"].append((b"vary", b"Cookie"))
             await send(message)
 
+        # Apply policy to authenticated sessions before dispatch. Independently
+        # authenticated Notes routes check the owner after resolving credentials.
+        if (
+            self.config.read_only_user_ids
+            and protected
+            and scope.get("method", "GET") not in {"GET", "HEAD", "OPTIONS"}
+            and path != "/auth/local/login"
+        ):
+            request = Request(inner)
+            service = getattr(request.app.state, "workbench_auth", None)
+            if (
+                self.config.read_only_user_ids
+                and cookie(request, self.config.cookie_prefix + "session")
+                and service
+            ):
+                try:
+                    await asyncio.to_thread(service.authenticate_request, request, touch=False)
+                except AuthError as exc:
+                    return await JSONResponse(
+                        {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
+                    )(scope, receive, safe_send)
         await self.app(inner, receive, safe_send)

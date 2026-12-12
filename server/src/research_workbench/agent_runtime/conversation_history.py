@@ -60,6 +60,29 @@ def _truncate(text, budget, byte_budget):
     return text[:lo] + TRUNCATED
 
 
+def enabled_history_sources(db, refs, settings):
+    """A disabled corpus cannot re-enter the request through older answer text."""
+    for ref in refs:
+        if ref.startswith("note:") and not settings["use_notes"]:
+            return False
+        if ref.startswith("memory:") and not settings["use_global_memory"]:
+            return False
+        source = db.execute(
+            "SELECT source_type FROM kb_sources WHERE source_key=?", (ref,)
+        ).fetchone()
+        if source is None:
+            continue
+        flag = {
+            "report": "use_reports",
+            "note": "use_notes",
+            "public_daily": "use_public_daily",
+            "memory": "use_global_memory",
+        }.get(source[0])
+        if flag and not settings[flag]:
+            return False
+    return True
+
+
 def conversation_history(service, state, *, max_turns, max_tokens, max_bytes=128 * 1024):
     """Return recent turns oldest first; register only the history actually sent.
 
@@ -69,6 +92,9 @@ def conversation_history(service, state, *, max_turns, max_tokens, max_bytes=128
     if not max_turns or not max_tokens or max_bytes <= 0:
         return []
     owner, session_id = state.owner_user_id, state.session_id
+    from .engine import SkillContext
+
+    settings = service.skills.settings(SkillContext(service.skills, state))
     session = service.live_session(owner, session_id)
     if session["archived_at"] is not None:
         raise fail("stream_resume_unavailable")
@@ -100,7 +126,14 @@ def conversation_history(service, state, *, max_turns, max_tokens, max_bytes=128
                     continue
                 try:
                     refs, retained = message_sources(service, owner, session_id, db, message)
+                    from types import SimpleNamespace
+
+                    from ..local_files.retrieval import filter_refs
+
+                    filter_refs(SimpleNamespace(state=state), db, refs)
                 except AgentRuntimeError:
+                    continue
+                if not enabled_history_sources(db, refs, settings):
                     continue
                 if refs & getattr(state, "memory_replacements", set()):
                     continue

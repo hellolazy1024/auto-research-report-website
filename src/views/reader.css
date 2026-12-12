@@ -831,7 +831,13 @@
   color: var(--ink-secondary);
 }
 
-@media (max-width: 900px) {
+@media (min-width: 1201px) {
+  .docx-main:has(> .reader-v3) {
+    max-width: 88rem;
+  }
+}
+
+@media (max-width: 1200px) {
   .reader-columns {
     grid-template-columns: minmax(0, 1fr);
   }

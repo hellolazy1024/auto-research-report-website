@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 PROTOCOL_VERSION = 1
+GENERATION_CONFIG = "research-v1-bounded-82f280ce"
 MAX_REQUEST_TTL_SECONDS = 7 * 86400
 DEFAULT_REQUEST_TTL_SECONDS = MAX_REQUEST_TTL_SECONDS
 REQUEST_CLOCK_SKEW_MARGIN_SECONDS = 5 * 60
@@ -33,7 +34,7 @@ def request_digest(*, query, days, generation_config, expires_at):
 class EngineConfig:
     origin: str
     token: str = field(repr=False)
-    generation_config: str = "default"
+    generation_config: str = GENERATION_CONFIG
     timeout_seconds: float = 5
     request_ttl_seconds: int = DEFAULT_REQUEST_TTL_SECONDS
     allow_private_http: bool = False
@@ -95,7 +96,7 @@ class EngineConfig:
         return cls(
             origin,
             token,
-            env.get("WORKBENCH_ENGINE_GENERATION_CONFIG", "default"),
+            env.get("WORKBENCH_ENGINE_GENERATION_CONFIG", GENERATION_CONFIG),
             allow_private_http=flag == "1",
             timeout_seconds=float(env.get("WORKBENCH_ENGINE_TIMEOUT_SECONDS", "5")),
             stream_timeout_seconds=float(env.get("WORKBENCH_ENGINE_STREAM_TIMEOUT_SECONDS", "180")),

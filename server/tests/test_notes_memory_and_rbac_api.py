@@ -377,16 +377,16 @@ class APIHarness:
         return self.keys[key_id]
 
     def mount_notes(self):
-        self.app.include_router(
-            build_agent_notes_router(
-                member_dependency=require_agent_member,
-                control_store=self.control,
-                kb_store=self.kb,
-                auth_config=self.config,
-                integration_secret_resolver=self.resolve_secret,
-                clock=self.clock,
-            )
+        router = build_agent_notes_router(
+            member_dependency=require_agent_member,
+            control_store=self.control,
+            kb_store=self.kb,
+            auth_config=self.config,
+            integration_secret_resolver=self.resolve_secret,
+            clock=self.clock,
         )
+        self.notes_service = router.service
+        self.app.include_router(router)
 
     def login(self, owner=OWNER):
         self.client.cookies.clear()
@@ -586,6 +586,28 @@ def api_factory(database_factory, python_signer):
 @pytest.fixture
 def api(api_factory):
     return api_factory()
+
+
+def test_read_only_policy_applies_to_existing_notes_credentials(api):
+    api.login()
+    pat = api.issue_pat()["token"]
+    assert api.put(pat=pat).status_code == 200
+    assert api.batch([note_event(external="from-integration")]).status_code == 200
+
+    policy = replace(api.config, read_only_user_ids=frozenset({OWNER}))
+    api.auth.config = policy
+    api.notes_service.auth_config = policy
+
+    assert_error(api.put(note_event(external="new-direct"), pat=pat), 403, "read_only_account")
+    assert_error(api.delete(pat=pat), 403, "read_only_account")
+    assert_error(api.batch([note_event(external="new-integrated")]), 403, "read_only_account")
+    assert_error(
+        api.batch([delete_event(external="from-integration", version=2)]), 403, "read_only_account"
+    )
+    assert api.request("GET", item_path(), pat=pat).status_code == 200
+    assert api.request("GET", item_path("from-integration"), pat=pat).status_code == 200
+    assert api.request("GET", item_path("new-direct"), pat=pat).status_code == 404
+    assert api.request("GET", item_path("new-integrated"), pat=pat).status_code == 404
 
 
 @pytest.mark.parametrize("version,table_count", [(1, 19), (2, 20), (3, 20), (4, 32), (4, 36)])

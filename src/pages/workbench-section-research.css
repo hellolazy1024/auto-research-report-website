@@ -1,0 +1,12 @@
+.wb-section-research-unavailable {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .3rem;
+  max-width: 100%;
+}
+.wb-section-research-unavailable small {
+  color: var(--ink-secondary, #54665e);
+  font-size: .8rem;
+  line-height: 1.5;
+}

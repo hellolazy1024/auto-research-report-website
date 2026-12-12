@@ -18,6 +18,7 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import ChapterIntro from "./ChapterIntro";
 import { hasChapterIntro } from "./chapter-intros";
+import { cleanReaderNote, publicDailyIntro } from "./public-reader-notes";
 import InferenceFlow, { type FlowEntry } from "./InferenceFlow";
 import ReportCounts from "./ReportCounts";
 import {
@@ -30,6 +31,10 @@ import {
 } from "./report-preview-data";
 import "../views/reader.css";
 
+import PublicContentSelection from "./PublicContentSelection";
+import PublicNotesDrawer from "./PublicNotesDrawer";
+import { parsePublicEntryParagraph as parseEntryParagraph, projectDaily, type ParsedPublicRow as ParsedRow, type PublicSelection } from "./public-content-source";
+
 type Part = Report["intro"][number][number];
 
 function RichParts({ parts }: { parts: Part[] }) {
@@ -39,7 +44,7 @@ function RichParts({ parts }: { parts: Part[] }) {
         part.url ? (
           <a key={index} className="reader-inline-link" href={part.url} target="_blank" rel="noreferrer">
             {part.text}
-            <ExternalLink size={12} aria-hidden />
+            <span data-selection-ignore="true"><ExternalLink size={12} aria-hidden /></span>
           </a>
         ) : (
           <span key={index}>{part.text}</span>
@@ -49,47 +54,12 @@ function RichParts({ parts }: { parts: Part[] }) {
   );
 }
 
-function Paragraph({ parts, className = "docx-paragraph" }: { parts: Part[]; className?: string }) {
+function Paragraph({ parts, className = "docx-paragraph", pointer }: { parts: Part[]; className?: string; pointer?: string }) {
   return (
-    <p className={className}>
+    <p className={className} data-report-pointer={pointer}>
       <RichParts parts={parts} />
     </p>
   );
-}
-
-type ParsedRow =
-  | { kind: "labeled"; tag: string; tone: "problem" | "method" | "effect"; parts: Part[] }
-  | { kind: "source"; parts: Part[] }
-  | { kind: "plain"; parts: Part[] };
-
-function parseEntryParagraph(parts: Part[]): ParsedRow {
-  if (!parts.length) return { kind: "plain", parts };
-  const first = parts[0];
-  if (first.url) return { kind: "plain", parts };
-
-  const patterns: { regex: RegExp; tag: string; tone: "problem" | "method" | "effect" }[] = [
-    { regex: /^(问题|背景与问题)[：:]\s*/, tag: "问题", tone: "problem" },
-    { regex: /^(优化方法|核心方法|方法)[：:]\s*/, tag: "方法", tone: "method" },
-    { regex: /^(效果与边界|实验与边界|效果)[：:]\s*/, tag: "边界", tone: "effect" },
-  ];
-
-  for (const { regex, tag, tone } of patterns) {
-    const match = first.text.match(regex);
-    if (match) {
-      const restText = first.text.slice(match[0].length);
-      const nextParts = restText ? [{ ...first, text: restText }, ...parts.slice(1)] : parts.slice(1);
-      return { kind: "labeled", tag, tone, parts: nextParts };
-    }
-  }
-
-  const sourceMatch = first.text.match(/^(来源|参考来源)[：:]\s*/);
-  if (sourceMatch) {
-    const restText = first.text.slice(sourceMatch[0].length);
-    const nextParts = restText ? [{ ...first, text: restText }, ...parts.slice(1)] : parts.slice(1);
-    return { kind: "source", parts: nextParts };
-  }
-
-  return { kind: "plain", parts };
 }
 
 function entrySourceKind(number: string, workId?: string): "vllm" | "ascend" | "paper" {
@@ -140,6 +110,9 @@ export default function DailyReportReader({
   const [query] = useSearchParams();
   const record = catalog.days[day];
   const report = result?.data;
+  const readerIntro = useMemo(() => report ? publicDailyIntro(report) : [], [report]);
+  const publicWarnings = useMemo(() => report?.warnings.filter(warning => cleanReaderNote(warning)) ?? [], [report]);
+  const projection = useMemo(() => report ? projectDaily(report) : new Map<string, string>(), [report]);
   const flow = useMemo(() => (report ? reportFlow(report, version.sha256) : []), [report, version.sha256]);
   const section = query.get("section");
 
@@ -150,6 +123,8 @@ export default function DailyReportReader({
   const [copiedId, setCopiedId] = useState<string>("");
   const [scrollProgress, setScrollProgress] = useState(0);
   const articleRef = useRef<HTMLElement>(null);
+  const [noteSelection, setNoteSelection] = useState<PublicSelection | null>(null);
+  const [requestedNotes, setRequestedNotes] = useState<string[] | null>(null);
 
   useEffect(() => {
     setSourceFilter("");
@@ -261,7 +236,10 @@ export default function DailyReportReader({
 
   const currentHighlightedSection = activeSection || section || report.sections[0]?.key;
 
+
   return (
+    <PublicContentSelection source={{ kind: "daily", id: day, version: version.sha256 }} blocks={projection}
+      onAddNote={setNoteSelection} onOpenNotes={setRequestedNotes}>
     <div className="reader-v3">
       <div className="reader-progress-track" aria-hidden="true">
         <span style={{ width: `${scrollProgress}%` }} />
@@ -308,10 +286,10 @@ export default function DailyReportReader({
 
           <h1>{report.title}</h1>
 
-          {report.intro.length > 0 && (
+          {readerIntro.length > 0 && (
             <div className="reader-intro-deck">
-              {report.intro.map((parts, index) => (
-                <Paragraph key={index} parts={parts} className="reader-deck-line" />
+              {readerIntro.map(({ parts, index }) => (
+                <Paragraph key={index} parts={parts} pointer={`/intro/${index}`} className="reader-deck-line" />
               ))}
             </div>
           )}
@@ -523,7 +501,7 @@ export default function DailyReportReader({
                 {isSummary ? (
                   <div className="reader-summary-callout">
                     {item.blocks.map((block, index) =>
-                      block.kind === "paragraph" ? <Paragraph key={index} parts={block.parts} /> : null,
+                      block.kind === "paragraph" ? <Paragraph key={index} parts={block.parts} pointer={`/sections/${sectionIndex}/blocks/${index}/parts`} /> : null,
                     )}
                   </div>
                 ) : (
@@ -531,7 +509,7 @@ export default function DailyReportReader({
                     if (block.kind === "paragraph") {
                       if (isFiltering) return null;
                       return block.chapterIntro && hasChapterIntro(item.intro) ? null : (
-                        <Paragraph key={index} parts={block.parts} className="docx-paragraph reader-lead-para" />
+                        <Paragraph key={index} parts={block.parts} pointer={`/sections/${sectionIndex}/blocks/${index}/parts`} className="docx-paragraph reader-lead-para" />
                       );
                     }
                     if (block.kind === "group") {
@@ -546,9 +524,9 @@ export default function DailyReportReader({
                     if (isFiltering && !entryMatch(block)) return null;
 
                     const sourceTone = entrySourceKind(block.number, block.workId);
-                    const parsedRows = block.paragraphs.map(parseEntryParagraph);
+                    const parsedRows = block.paragraphs.map((parts, paragraphIndex) => ({ ...parseEntryParagraph(parts), paragraphIndex }));
                     const bodyRows = parsedRows.filter((r) => r.kind !== "source");
-                    const sourceRows = parsedRows.filter((r): r is Extract<ParsedRow, { kind: "source" }> => r.kind === "source");
+                    const sourceRows = parsedRows.filter((r): r is Extract<ParsedRow, { kind: "source" }> & { paragraphIndex: number } => r.kind === "source");
                     const flags = [
                       block.needsReview && "系统标记待核对",
                       block.provisionalLocation && "暂列此环节",
@@ -593,12 +571,12 @@ export default function DailyReportReader({
                             row.kind === "labeled" ? (
                               <div key={rIdx} className="entry-anatomy-row">
                                 <span className={`anatomy-tag tone-${row.tone}`}>{row.tag}</span>
-                                <p className="docx-paragraph anatomy-text">
+                                <p className="docx-paragraph anatomy-text" data-report-pointer={`/sections/${sectionIndex}/blocks/${index}/paragraphs/${row.paragraphIndex}`}>
                                   <RichParts parts={row.parts} />
                                 </p>
                               </div>
                             ) : (
-                              <Paragraph key={rIdx} parts={row.parts} />
+                              <Paragraph key={rIdx} parts={row.parts} pointer={`/sections/${sectionIndex}/blocks/${index}/paragraphs/${row.paragraphIndex}`} />
                             ),
                           )}
                         </div>
@@ -625,7 +603,7 @@ export default function DailyReportReader({
                             <span className="source-foot-label">原始来源</span>
                             <div className="source-foot-links">
                               {sourceRows.map((row, sIdx) => (
-                                <span key={sIdx}>
+                                <span key={sIdx} data-report-pointer={`/sections/${sectionIndex}/blocks/${index}/paragraphs/${row.paragraphIndex}`}>
                                   <RichParts parts={row.parts} />
                                 </span>
                               ))}
@@ -656,11 +634,11 @@ export default function DailyReportReader({
             </div>
           )}
 
-          {report.warnings.length > 0 && (
+          {publicWarnings.length > 0 && (
             <details className="reader-warnings-drawer">
-              <summary>导入待核对项（{report.warnings.length}）</summary>
+              <summary>导入待核对项（{publicWarnings.length}）</summary>
               <ul>
-                {report.warnings.map((warning, i) => (
+                {publicWarnings.map((warning, i) => (
                   <li key={i}>{warning}</li>
                 ))}
               </ul>
@@ -706,5 +684,9 @@ export default function DailyReportReader({
         </article>
       </div>
     </div>
+    <PublicNotesDrawer source={{ kind: "daily", id: day, version: version.sha256 }} selection={noteSelection}
+      onSelectionHandled={() => setNoteSelection(null)}
+      requestedNotes={requestedNotes} onRequestedNotesHandled={() => setRequestedNotes(null)} />
+    </PublicContentSelection>
   );
 }

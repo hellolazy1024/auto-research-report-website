@@ -1,5 +1,13 @@
+# Public SVG images are fingerprinted by their served bytes.
+public/**/*.svg text eol=lf
+# Reader input fingerprints include source SVG bytes on every platform.
+src/**/*.svg text eol=lf
+
 # Frozen topic artifacts are covered by byte hashes.
 public/word-reports/topic-reports/** -text
 public/word-reports/topic-papers/** -text
+public/analysis-text/**/*.json -text
 public/word-reports/topic-reports/**/*.pdf binary
 public/word-reports/topic-papers/**/*.pdf binary
+
+public/feedback-pages/** -text

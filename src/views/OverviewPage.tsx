@@ -17,7 +17,7 @@ import InferenceMap from "../pages/InferenceMap";
 import ReportTrends, { uniquePRs } from "../pages/ReportTrends";
 import { selectChapterIntros, type FlowIndex } from "../pages/chapter-intros";
 import { localReports, type Catalog } from "../pages/report-preview-data";
-import { getAclGraphAnalysisStats } from "../pages/aclgraph-analysis";
+import aclStats from "virtual:aclgraph-summary";
 import OverviewFilters from "./OverviewFilters";
 import "./overview.css";
 import inferenceStages from "../inference-stages.json";
@@ -44,7 +44,6 @@ export default function OverviewPage({
   const from = query.get("from") ?? "";
   const to = query.get("to") ?? "";
   const data = result?.data;
-  const aclStats = getAclGraphAnalysisStats();
 
   const latestDay = days[0];
   const latest = catalog.days[latestDay];

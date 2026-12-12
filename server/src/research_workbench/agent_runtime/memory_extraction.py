@@ -73,6 +73,8 @@ def create_client(answer_config, config):
 async def extract(service, state, *, query, answer, evidence, cited):
     from ..agent_storage.optional_work import bounded_work
 
+    if any(ref.startswith("local_file:") for ref in state.source_ids):
+        return ()
     state.memory_deadline = monotonic() + service.memory_config.timeout_seconds
     try:
         with bounded_work(state.memory_deadline):

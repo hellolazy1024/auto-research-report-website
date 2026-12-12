@@ -545,7 +545,11 @@ def test_answer_generator_metering_and_fallback(env, mode):
             text = "".join(
                 item["payload"].get("text", "") for item in data if "text" in item["payload"]
             )
-            assert ("hello world" if mode != "transient" else "No matching evidence") in text
+            if mode == "transient":
+                # An unavailable model must not turn raw tool data into an answer.
+                assert text == "暂时无法生成回答。"
+            else:
+                assert "hello world" in text
             with env.control.connection() as db:
                 call = dict(
                     db.execute(
@@ -657,7 +661,7 @@ def test_answer_exception_does_not_retain_raw_parser_context():
     asyncio.run(scenario())
 
 
-def test_transient_fallback_preserves_mention_selected_tool_output(env):
+def test_transient_fallback_keeps_mention_selected_tool_output_private(env):
     async def scenario():
         service = runtime_tests.service(env)
         context, _ = runtime_tests.context_for(env, service)
@@ -673,7 +677,8 @@ def test_transient_fallback_preserves_mention_selected_tool_output(env):
                 item
                 async for item in generate(context=context, query="@拆解报告", evidence=evidence)
             ]
-            assert json.loads(pieces[0]["text"]) == evidence.data
+            assert "".join(piece.get("text", "") for piece in pieces) == "暂时无法生成回答。"
+            assert not any(piece.get("citations") for piece in pieces)
         await service.aclose()
 
     asyncio.run(scenario())

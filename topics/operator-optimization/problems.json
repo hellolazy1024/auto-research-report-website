@@ -1,0 +1,470 @@
+[
+  {
+    "id": "output-initialization",
+    "index": 1,
+    "slug": "output-initialization",
+    "shortTitle": "冗余清零",
+    "title": "矩阵乘会写回结果，为什么还要先清零？",
+    "priorityBadge": "输出覆盖",
+    "gap": {
+      "background": "OPset 调优的线性层先分配全零张量，再由 Persistent MatMul 写入结果。如果每个有效元素都被直接赋值，预先写入的零就不会被读到。",
+      "existingLimitations": "OPset 在已核验的 Triton 路径改用 torch.empty。Ascend 的量化 MoE 案例还有填充行，消费者会读到这些位置，因此仍要为填充行写零。",
+      "researchOpportunity": "让同一缓冲区依次经历满批、部分有效和全填充。用非零值预填，在对齐与尾块形状下逐项比对有效输出、填充字节和重复运行结果，再统计清零调用。",
+      "keyTakeaway": "删除初始化前，要证明消费者读取的每个元素在本次调用中都已经写入。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "ascend-24990",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#24990",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 24990,
+        "title": "[Performance][Ops]Reduced inference overhead on Ascend 950 for eligible MX-quantized MoE models by eliminating a separate padding initialization step.",
+        "displayTitle": "只清零本轮图重放的填充行",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/24990",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "vLLM Ascend 的原生实现，具体设备和数据类型见实验条件。",
+        "hardwareDependency": "Ascend 950",
+        "summaryLine": "有效行会被计算覆盖，填充行仍需清零。每次图重放都要根据当前分组确定边界。",
+        "problem": "宿主在融合内核运行前把整个缩放输出清零。同一块缓冲区复用时，上一次的有效行可能在下一次成为填充行。",
+        "optimization": "在融合内核写完输出后读取当前 groupList，只对填充行补零。对不连续或有偏移的输出视图使用临时缓冲和拷贝。",
+        "effectsAndLimits": {
+          "resultSummary": "原始解码轨迹中，每次图重放每卡调用 44 次 Fill。改动把独立的填充步骤纳入已有内核。",
+          "experimentalConditions": "MiniMax M3.1 Flash，8 张 Ascend 950DT。PR 另列了早期 W4A4 原型的历史 A/B 数据。",
+          "limitations": "原型的吞吐提升不能归给最终修订版。复用缓冲区时应覆盖有效行转填充行、全填充和尾块。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ascend-24990",
+            "section": "What this PR does 与 Historical A/B",
+            "quoteExcerpt": "作者区分了原型对照和当前修订。前者用于解释开销来源，后者明确了填充范围与视图处理。",
+            "metrics": [
+              "原始轨迹每卡每次重放 44 次 Fill"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/24990"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "linear-swiglu",
+    "index": 2,
+    "slug": "linear-swiglu",
+    "shortTitle": "融合边界",
+    "title": "Linear 和 SwiGLU 合在一起，哪次读写消失了？",
+    "priorityBadge": "中间张量",
+    "gap": {
+      "background": "门控投影和上投影先产生两组特征。分开执行时，矩阵乘把它们写入设备内存，激活内核随后又把两组特征读回来。",
+      "existingLimitations": "组内 OPset 把配对的 gate 与 up 留在片上，算完门控乘积再写回。社区的 MXFP8 实现融合的是激活和后续量化，遇到张量并行补齐时还需要调整顺序。",
+      "researchOpportunity": "固定权重、输入与输出精度，对比独立激活和融合实现。分别记录内核启动次数、实际内存流量和误差，并检查下投影后的输出。",
+      "keyTakeaway": "先找出相邻算子之间可以省掉的中间结果，再检查数值精度、布局与片上容量。"
+    },
+    "papers": [
+      {
+        "id": "glu-variants",
+        "kind": "paper",
+        "paperId": "arxiv:2002.05202",
+        "arxivId": "2002.05202v1",
+        "title": "GLU Variants Improve Transformer",
+        "url": "https://arxiv.org/pdf/2002.05202v1",
+        "authors": [
+          "Noam Shazeer"
+        ],
+        "venueOrYear": "2020",
+        "venueName": "",
+        "venueTier": "preprint",
+        "publicationStatus": "preprint",
+        "readDepth": "sections",
+        "summaryLine": "SwiGLU 在两路线性投影之间引入逐元素门控。两路同一位置的结果就绪后，即可计算该位置的输出。",
+        "problem": {
+          "scenario": "Transformer 前馈层通常先投影到中间维度，再通过激活函数和下投影返回原宽度。",
+          "existingGap": "引入门控后，投影矩阵的数量和中间宽度会影响比较的公平性。",
+          "impact": "理解两路投影在何处汇合，有助于判断哪些中间值能够留在片上。"
+        },
+        "method": {
+          "keyIdea": "对 gate 分支应用 Swish，逐元素乘以 up 分支，再送入下投影。",
+          "designPoints": [
+            {
+              "title": "逐元素配对",
+              "challengeAddressed": "如何用两路投影控制每个特征的输出",
+              "mechanism": "取相同位置的 gate 与 up，计算 gate × sigmoid(gate) × up。下投影消费乘积。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "文中表 1 的训练任务上，SwiGLU 和 GEGLU 得到了较低的验证集对数困惑度。",
+          "experimentalConditions": "作者用文本片段填充任务比较多种前馈层，在门控版本中调整中间宽度以对齐计算量和参数量。",
+          "limitations": "论文评估模型质量。内核耗时、访存量和昇腾上的服务收益需单独测量。",
+          "engineeringApplicability": "用于核对数值参考实现及 gate 与 up 的布局。融合时应检查激活定义、精度和输出顺序。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "glu-definition",
+            "section": "第 2 节及表 1",
+            "quoteExcerpt": "原文给出无偏置 SwiGLU 前馈层的两路投影、乘法和下投影，并比较了门控变体。",
+            "metrics": [],
+            "sourceUrl": "https://arxiv.org/pdf/2002.05202v1#page=2"
+          }
+        ]
+      },
+      {
+        "id": "tvm-fusion",
+        "kind": "paper",
+        "paperId": "osdi18:tvm",
+        "title": "TVM: An Automated End-to-End Optimizing Compiler for Deep Learning",
+        "url": "https://www.usenix.org/conference/osdi18/presentation/chen",
+        "authors": [
+          "Tianqi Chen",
+          "Thierry Moreau",
+          "Ziheng Jiang",
+          "Lianmin Zheng",
+          "Eddie Yan",
+          "Haichen Shen",
+          "Meghan Cowan",
+          "Leyuan Wang",
+          "Yuwei Hu",
+          "Luis Ceze",
+          "Carlos Guestrin",
+          "Arvind Krishnamurthy"
+        ],
+        "venueOrYear": "OSDI 2018",
+        "venueName": "OSDI",
+        "venueTier": "ccf_a",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "TVM 根据算子间的数据依赖选择融合边界，展示了减少中间结果读写的收益随负载变化的现象。",
+        "problem": {
+          "scenario": "计算图描述了张量之间的依赖，设备上的内核还要决定分块、调度和存储位置。",
+          "existingGap": "若相邻算子分别启动，中间张量可能在设备内存中写出后立即被读回。",
+          "impact": "同一个模型在不同设备和形状上需要匹配不同的内核实现。"
+        },
+        "method": {
+          "keyIdea": "先按计算图依赖判断能融合的操作，再根据硬件选择低层实现。",
+          "designPoints": [
+            {
+              "title": "把逐元素运算放在生产者的输出端",
+              "challengeAddressed": "如何避免传递整块中间结果",
+              "mechanism": "区分逐元素映射、归约、可在输出端融合的复杂操作和不透明操作，按依赖关系组合兼容的计算。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "图 4 展示不同算子组合开启融合前后的相对性能，收益随工作负载而变化。",
+          "experimentalConditions": "NVIDIA Titan X 上的卷积组合和循环神经网络单元等工作负载。",
+          "limitations": "图 4 与 OPset 的模型、设备、实现均不同，数值不能直接用来预测 Linear–SwiGLU 的加速比。",
+          "engineeringApplicability": "可用来区分两个判断。先检查依赖是否允许融合，再实测分块、寄存器和片上容量是否允许高效执行。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "tvm-graph",
+            "section": "Operator Fusion 与图 4",
+            "quoteExcerpt": "作者在计算图层面给出融合规则，并在多组输入形状上对照开启与关闭融合时的表现。",
+            "metrics": [],
+            "sourceUrl": "https://www.usenix.org/system/files/osdi18-chen.pdf#page=5"
+          }
+        ]
+      }
+    ],
+    "prs": [
+      {
+        "id": "ascend-24799",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#24799",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 24799,
+        "title": "[Performance][MoE] Reduce MXFP8 SwiGLU kernel launches on Ascend A5",
+        "displayTitle": "把 SwiGLU 激活和动态 MX 量化合并",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/24799",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "vLLM Ascend 的原生实现，具体设备和数据类型见实验条件。",
+        "hardwareDependency": "Ascend 950DT · MXFP8",
+        "summaryLine": "两次矩阵乘之间还要完成激活与量化。若张量并行需要补齐，量化必须等到补齐之后。",
+        "problem": "MiniMax M3.1 的共享专家和前三层稠密前馈网络逐步运行激活与量化，会产生多次小内核启动。",
+        "optimization": "支持 MXFP8 且形状满足条件时调用 SwigluMxQuant。需要 TP 填充时保留 BF16 激活，先由下投影路径补齐再量化。",
+        "effectsAndLimits": {
+          "resultSummary": "共享专家的 8 × 6144 激活形状下，两次矩阵乘之间的内核耗时之和的中位数从 31.425 µs 降至 5.276 µs。",
+          "experimentalConditions": "MiniMax M3.1 Flash，8 张 Ascend 950DT，虚拟权重，Eager 模式，按激活形状匹配样本。",
+          "limitations": "该计时只覆盖两个矩阵乘之间的区间。单卡合成输入有数值偏差，真实权重的整模精度与服务吞吐需独立验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ascend-24799",
+            "section": "Same-environment 8-card profile 与 Single-card operator accuracy",
+            "quoteExcerpt": "对照按形状汇总局部内核时间，保留补齐要求和下投影结果的误差检查。",
+            "metrics": [
+              "8 × 6144 共享专家局部耗时 31.425 → 5.276 µs"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/24799"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shape-dispatch",
+    "index": 3,
+    "slug": "shape-dispatch",
+    "shortTitle": "形状与回退",
+    "title": "同一个线性层，为什么换一批 token 就要换内核？",
+    "priorityBadge": "执行路径",
+    "gap": {
+      "background": "一次调用处理的 token 行数 M 随调度变化。小批解码与长文本预填充可能使用同一份权重，矩阵大小和分块条件却相差很大。",
+      "existingLimitations": "当前 OPset 的未量化融合路径只覆盖 M ≤ 128 的已验证图结构。更大形状曾出现片上缓冲溢出或结果错误。vLLM 在另一组 GPU 上还要检查 K 维对齐和输出规模。",
+      "researchOpportunity": "按真实轨迹统计 M、N、K 和各实现的命中率。在边界两侧做配对测试，保留冷启动、稳态、回退和错误样本，再判断新路径能否改善每个输出 token 的耗时。",
+      "keyTakeaway": "一次微基准的最优选择需要经过正确性、形状覆盖率和端到端性能三项验证。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "vllm-69949",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#69949",
+        "repository": "vllm-project/vllm",
+        "number": 69949,
+        "title": "[Perf] Run small-M block-FP8 GEMMs on FlashInfer's TRT-LLM kernel on SM100 and SM103",
+        "displayTitle": "按矩阵形状选择小 M 的块 FP8 内核",
+        "url": "https://github.com/vllm-project/vllm/pull/69949",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "cuda_specific_needs_port",
+        "ascendEvidence": "涉及 FlashInfer 与 CUTLASS，迁移至昇腾需重新测量选择阈值。",
+        "hardwareDependency": "SM100 / SM103 · BF16 输出",
+        "summaryLine": "小矩阵能否切换到更快的实现，还受 K 维对齐、输出规模和具体慢速区间影响。",
+        "problem": "部分块 FP8 线性层在小 M 的 Decode 阶段难以用满带宽，直接切换所有形状还会遇到不支持的内核配置。",
+        "optimization": "在支持的设备上逐次判断 M × N ≤ 2¹⁸、K 是 256 的倍数，并排除 K ≥ 7168 且 6144 ≤ N ≤ 8192 的较慢区间。通过时走 FlashInfer TRT-LLM，否则保留 CUTLASS。",
+        "effectsAndLimits": {
+          "resultSummary": "作者报告部分小 M 形状可加速，并在重放不同尺寸的 CUDA 图时沿用各自的分派结果。",
+          "experimentalConditions": "Blackwell SM100 或 SM103，FlashInfer 可用，块 FP8 输入和 BF16 输出。",
+          "limitations": "分派规则针对这组硬件与实现。昇腾上的片上存储、精度和编译条件需要独立验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vllm-69949",
+            "section": "Overview 与 Changes after review",
+            "quoteExcerpt": "方案将选择逻辑放在每次调用中，以矩阵形状和具体设备能力共同约束路径。",
+            "metrics": [
+              "M × N ≤ 2¹⁸",
+              "K 按 256 对齐"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/69949"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-prefix-hbm-reads",
+    "slug": "shared-prefix-hbm-reads",
+    "index": 4,
+    "title": "共享前缀 KV 如何在算子内减少重复读取？",
+    "shortTitle": "前缀 KV 读取",
+    "priorityBadge": "跨请求复用",
+    "gap": {
+      "background": "两个请求读过同一篇文章，又各自生成了一段回答。在同一轮解码中，各自的查询向量 Q 都要与文章的键 K 匹配，再用所得权重汇总值 V。如果后端为每条请求独立分配计算任务，同一块前缀 KV 就会被多次请求加载。片上缓存未命中时，这会增加设备内存读量，计算单元也可能等待数据。",
+      "existingLimitations": "Hydragen 把多个 Q 集中计算公共前缀，私有后缀仍逐请求处理。作者观察到，后缀变长后，这部分读取占用更多时间。vLLM 也曾实现级联注意力，后来在 #61126 中移除了这条路径，原始实现的批次条件和后端支持限制了可用场景。",
+      "researchOpportunity": "同一批中只有部分请求共享文章时，值得比较哪些请求适合分组。固定前缀、后缀和硬件，改变共享组大小，分别记录分组开销、设备内存读量和解码耗时，检查何时能收回分组成本。",
+      "keyTakeaway": "复用同一份前缀 KV 能节省存储。要减少重复读取，还得让多个查询在计算时共享已加载的块。"
+    },
+    "papers": [
+      {
+        "id": "hydragen",
+        "kind": "paper",
+        "paperId": "hydragen-2024",
+        "arxivId": "2402.05099",
+        "title": "Hydragen: High-Throughput LLM Inference with Shared Prefixes",
+        "url": "https://arxiv.org/pdf/2402.05099",
+        "authors": [
+          "Jordan Juravsky",
+          "Bradley Brown",
+          "Ryan Ehrlich",
+          "Daniel Y. Fu",
+          "Christopher Ré",
+          "Azalia Mirhoseini"
+        ],
+        "venueOrYear": "arXiv · 2024",
+        "venueName": "",
+        "venueTier": "preprint",
+        "publicationStatus": "preprint",
+        "readDepth": "sections",
+        "summaryLine": "将多个请求的 Q 放在一起读取共享前缀，各自计算私有后缀。作者的解码微基准中，共享比例高、批量大时收益更明显。",
+        "problem": {
+          "scenario": "一批请求从同一提示生成多个回答，每个解码步只为各序列增加一个位置。",
+          "existingGap": "逐序列计算时，许多小矩阵运算使用相同的前缀 K 和 V。",
+          "impact": "前缀越长，独立加载相同数据所占的带宽越值得关注。"
+        },
+        "method": {
+          "keyIdea": "把对整段历史的一次注意力拆成前缀和后缀两部分，再为每个 Q 恢复完整结果。",
+          "designPoints": [
+            {
+              "title": "公共部分合批",
+              "challengeAddressed": "不同请求有不同 Q，却共享前缀 KV。",
+              "mechanism": "多个 Q 组成矩阵，对同一组键和值做批量运算；后缀各自使用本请求的 KV。"
+            },
+            {
+              "title": "恢复全局归一化",
+              "challengeAddressed": "前缀和后缀各自做 softmax 时，两个分母不同。",
+              "mechanism": "保留各部分的对数归一化因子，按它们在整段历史中的权重合并两个局部输出。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "图 4 将 Hydragen 与逐条序列计算完整注意力的 FlashAttention 实现作对照。共享前缀相对私有后缀越长、批量越大，Hydragen 在这组解码注意力微基准中的加速越明显。",
+          "experimentalConditions": "单张 A100 40 GB，8 个查询头、1 个 KV 头、头维度 128；扫描批大小和前后缀长度。",
+          "limitations": "私有后缀仍需逐请求读取。这组微基准衡量解码注意力，无法直接得到 Prefill 或服务尾延迟。",
+          "engineeringApplicability": "移植到其他后端时，需要核对分块、掩码和局部结果合并能力；910B2 上的收益仍待测量。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "H1",
+            "section": "§3.1–3.2 · 分解和跨序列组批",
+            "sourceUrl": "https://arxiv.org/pdf/2402.05099#page=5",
+            "quoteExcerpt": "原文摘要（中文转述）：局部注意力可以合并，只有共享的 KV 段适合跨请求批量计算。",
+            "metrics": []
+          },
+          {
+            "refId": "H2",
+            "section": "§4.2 · 图 4",
+            "sourceUrl": "https://arxiv.org/pdf/2402.05099#page=10",
+            "quoteExcerpt": "原文摘要（中文转述）：图中给出不同批量和前后缀长度下，Hydragen 相对于 FlashAttention 的解码注意力加速比。",
+            "metrics": [
+              "单卡 A100 40 GB；耗时趋势为论文作者报告。"
+            ]
+          }
+        ]
+      }
+    ],
+    "prs": [
+      {
+        "id": "vllm-remove-cascade",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#61126",
+        "repository": "vllm-project/vllm",
+        "number": 61126,
+        "title": "[Attention] Remove cascade attention",
+        "displayTitle": "vLLM 移除级联注意力执行路径",
+        "url": "https://github.com/vllm-project/vllm/pull/61126",
+        "state": "merged",
+        "mergedAt": "2026-10-12T17:41:08Z",
+        "vllmStatus": "merged_core",
+        "ascendApplicability": "unverified",
+        "ascendEvidence": "作者核对了外部插件接口兼容性；所列运行验证使用 GB200。昇腾设备上的执行效果仍待验证。",
+        "hardwareDependency": "验证使用 NVIDIA GB200。",
+        "summaryLine": "早期实现要求运行请求共享前缀。到移除时，这条路径默认关闭且受后端限制，调度器仍需扫描缓存块；本次改动删除了扫描和执行分支。",
+        "problem": "最初的 #11635 在所有运行请求共享 KV 时才启用级联注意力。到 #61126 提交时，多种配置已禁用此功能，但引擎仍有逐步扫描和多处分支需要维护。",
+        "optimization": "移除级联内核、启用判断和调度器的逐步扫描。该提交保留部分外部插件接口作为兼容项。",
+        "effectsAndLimits": {
+          "resultSummary": "作者报告，共享前缀测试中两个被测后端各有 64/64 个贪心输出与单请求参考一致。",
+          "experimentalConditions": "Qwen2-1.5B-Instruct，超过 1K token 的共享前缀，64 个相同请求，对照单请求输出。",
+          "limitations": "这项结果验证移除后的输出一致性；该用例没有给出 HBM 读量或服务吞吐对照。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "V1",
+            "section": "历史实现 #11635 · PR 说明",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/11635",
+            "quoteExcerpt": "原文摘要（中文转述）：初版要求所有运行请求共享同一段 KV。",
+            "metrics": []
+          },
+          {
+            "refId": "V2",
+            "section": "#61126 · Overview / Validation",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/61126",
+            "quoteExcerpt": "原文摘要（中文转述）：移除扫描及执行路径，作者报告了共享前缀批次与单请求的输出对照。",
+            "metrics": [
+              "FLASH_ATTN 和 FLASHINFER 分别为 64/64。"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fusion-intermediate-traffic",
+    "slug": "fusion-intermediate-traffic",
+    "index": 5,
+    "title": "算子融合在什么条件下能减少中间张量读写？",
+    "shortTitle": "融合与中间张量",
+    "priorityBadge": "相邻操作交接",
+    "gap": {
+      "background": "计算一段提示的注意力时，打分操作产生每个查询与各键的分数。若分开执行，打分内核把分数写回设备内存，softmax 内核读入分数、写出权重，最后一个内核再读权重并汇总 V。长序列的分数和权重矩阵可能占用大量空间，两次交接还会消耗内存带宽。",
+      "existingLimitations": "FlashAttention 将打分、归一化和加权汇总融合进分块内核，只在片上形成当前块的分数和权重。它仍需读取输入并保存输出，分块大小受片上容量和头维度限制。",
+      "researchOpportunity": "在同一后端对比显式生成分数矩阵的实现与融合实现。分别改变序列长度和头维度，记录内存读写、前向耗时和输出误差，找出临时张量缩小后其他开销开始主导的位置。",
+      "keyTakeaway": "分块融合省去的是完整中间矩阵的写出与读回。精确注意力仍要计算每个可见位置的分数。"
+    },
+    "papers": [
+      {
+        "id": "flashattention-io",
+        "kind": "paper",
+        "paperId": "flashattention-2022",
+        "arxivId": "2205.14135",
+        "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+        "url": "https://arxiv.org/pdf/2205.14135",
+        "authors": [
+          "Tri Dao",
+          "Daniel Y. Fu",
+          "Stefano Ermon",
+          "Atri Rudra",
+          "Christopher Ré"
+        ],
+        "venueOrYear": "NeurIPS 2022",
+        "venueName": "NeurIPS",
+        "venueTier": "top_venue",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "分块计算注意力并在线更新归一化状态，使完整分数矩阵和权重矩阵免于写回 HBM。论文在 A100 上展示了内存访问量与耗时的变化。",
+        "problem": {
+          "scenario": "在一个注意力头内，多个查询位置都要与允许访问的键位置打分。",
+          "existingGap": "常规分步实现把整张分数矩阵和概率矩阵写入设备内存，后续操作再读回。",
+          "impact": "每个查询位置与每个键位置的组合，在分数矩阵和权重矩阵中各占一个元素。自注意力的序列长度翻倍时，两张完整矩阵的元素数量都变为原来的四倍，写出和读回它们的数据量也随之增加。"
+        },
+        "method": {
+          "keyIdea": "让一个内核在片上完成当前块的打分、softmax 更新和 V 的加权汇总。",
+          "designPoints": [
+            {
+              "title": "按片上容量分块",
+              "challengeAddressed": "完整矩阵可能装不进片上存储。",
+              "mechanism": "每次只加载一个 KV 块和相应的 Q 块，就地消费该块的分数。"
+            },
+            {
+              "title": "跨块更新权重",
+              "challengeAddressed": "后读入的分数可能改变前面所有位置的归一化比例。",
+              "mechanism": "为每个查询保留最大分数、归一化和与部分输出，新块到达时重标定已有结果。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "图 2 左图中，标准注意力与 FlashAttention 的 HBM 读写总量分别为 40.3 GB 和 4.4 GB，前向加反向的耗时分别为 41.7 ms 和 7.3 ms。",
+          "experimentalConditions": "作者的 GPT-2 medium 配置，A100，序列长度 1024，头维度 64，16 个头，批量 64。",
+          "limitations": "该对照包含反向传播。推理只运行前向；单 token 解码的矩阵形状也不同，需分别评估。",
+          "engineeringApplicability": "相同的数据依赖可用于分析其他设备的融合机会。具体片上容量、可用内核和数值精度由目标后端决定。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "F1",
+            "section": "§3.1 · 算法 1",
+            "sourceUrl": "https://arxiv.org/pdf/2205.14135#page=5",
+            "quoteExcerpt": "原文摘要（中文转述）：分块载入输入，更新每行归一化统计量和部分输出，避免物化两张完整中间矩阵。",
+            "metrics": []
+          },
+          {
+            "refId": "F2",
+            "section": "§3.2 · 图 2 左图及图注",
+            "sourceUrl": "https://arxiv.org/pdf/2205.14135#page=6",
+            "quoteExcerpt": "原文摘要（中文转述）：同一配置下对比标准注意力和 FlashAttention。",
+            "metrics": [
+              "HBM 总读写，40.3 → 4.4 GB。",
+              "前向加反向，41.7 → 7.3 ms；作者测量。"
+            ]
+          }
+        ]
+      }
+    ],
+    "prs": []
+  }
+]

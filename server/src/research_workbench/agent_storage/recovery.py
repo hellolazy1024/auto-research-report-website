@@ -46,6 +46,7 @@ FILE_KINDS = {
     "control_db",
     "private_db",
     "cold_archive",
+    "local_file_original",
     "report_artifact",
     "revocation_log",
     "revocation_head",
@@ -860,6 +861,19 @@ def referenced_files(data, artifacts):
                     raise OperationError("file_checksum", 5)
                 rel = f"private-agents/{owner}/{key}"
                 result.append((data / rel, rel, "cold_archive", owner, None, digest))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='local_files'").fetchone():
+                for identity, size, digest in db.execute(
+                    "SELECT file_id,byte_length,sha256 FROM local_files WHERE deleted_at IS NULL"
+                ):
+                    if (
+                        not owner_id(identity)
+                        or type(size) is not int
+                        or size < 1
+                        or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                    ):
+                        raise OperationError("file_checksum", 5)
+                    rel = f"private-agents/{owner}/local-files/{identity}.raw"
+                    result.append((data / rel, rel, "local_file_original", owner, size, digest))
     with _open_control(data / "workbench.sqlite3", readonly=True) as db:
         for key, size, digest in db.execute(
             "SELECT storage_key,byte_length,sha256 FROM wb_research_artifacts WHERE state IN ('ready','unavailable')"
@@ -900,9 +914,44 @@ def _verify_private(db, owner):
         raise OperationError("private_schema_invalid", 4) from None
     with closing(sqlite3.connect(":memory:")) as expected:
         _execute_schema(expected)
+        # Title metadata is an additive live-store migration. Validate its exact
+        # definition when present, while accepting complete pre-title backups.
+        # Never migrate or repair the backup being verified.
+        if "title_origin" in {row[1] for row in db.execute("PRAGMA table_info(agent_sessions)")}:
+            from .session_titles import install_session_titles
+
+            install_session_titles(expected)
 
         def tables(conn):
             return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+        research_tables = {
+            "agent_research_schema",
+            "agent_project_evidence",
+            "agent_material_manifests",
+            "agent_skill_runs",
+            "agent_skill_artifacts",
+            "agent_research_judgments",
+            "agent_mechanism_entries",
+            "agent_research_dependencies",
+        }
+        if tables(db) & research_tables:
+            marker = (
+                db.execute("SELECT singleton,version FROM agent_research_schema").fetchall()
+                if "agent_research_schema" in tables(db)
+                else []
+            )
+            if tables(db) & research_tables != research_tables or marker not in [
+                [(1, 1)],
+                [(1, 2)],
+            ]:
+                raise OperationError("private_schema_invalid", 4)
+            from .research_schema import ensure_research_schema
+
+            # Only the in-memory reference is migrated. The candidate remains
+            # unchanged, including complete old backups without research tables.
+            expected.commit()
+            ensure_research_schema(expected, version=marker[0][1])
 
         memory_tables = {
             "agent_memory_schema",
@@ -917,6 +966,41 @@ def _verify_private(db, owner):
             for name in memory_tables:
                 expected.execute(f"DROP TABLE {name}")
             expected.execute("ALTER TABLE agent_memories DROP COLUMN write_policy")
+        local_tables = {
+            "local_files",
+            "local_file_bindings",
+            "local_file_uploads",
+            "local_file_jobs",
+            "local_file_locations",
+            "local_file_versions",
+        }
+        compact_tables = {"local_file_pages", "local_file_storage_schema"}
+        if not tables(db) & compact_tables:
+            # Validate exact old backups as old, without mutating their schema.
+            # Opening a restored live owner runs the ordinary atomic migration.
+            expected.execute("DROP VIEW local_files_read")
+            expected.execute("DROP VIEW local_file_locations_read")
+            for name in (*compact_tables, *local_tables):
+                expected.execute(f"DROP TABLE {name}")
+            if tables(db) & local_tables:
+                from ..local_files.schema import LEGACY_DDL
+
+                for statement in LEGACY_DDL:
+                    expected.execute(statement)
+                expected.execute(
+                    "ALTER TABLE local_file_jobs ADD COLUMN retry_plan_json TEXT NOT NULL DEFAULT '{}'"
+                )
+        elif tables(db) & compact_tables != compact_tables:
+            raise OperationError("private_schema_invalid", 4)
+        elif db.execute("SELECT singleton,version FROM local_file_storage_schema").fetchall() != [
+            (1, 2)
+        ]:
+            raise OperationError("private_schema_invalid", 4)
+        if tables(db) & local_tables and "retry_plan_json" not in {
+            row[1] for row in db.execute("PRAGMA table_info(local_file_jobs)")
+        }:
+            # Validate complete pre-scope #174 backups without modifying them.
+            expected.execute("ALTER TABLE local_file_jobs DROP COLUMN retry_plan_json")
         if tables(db) != tables(expected):
             raise OperationError("private_schema_invalid", 4)
         for table in tables(expected):
@@ -941,16 +1025,22 @@ def _verify_private(db, owner):
                 expected.execute(f'PRAGMA foreign_key_list("{table}")')
             ):
                 raise OperationError("private_schema_invalid", 4)
-        for name, sql in expected.execute(
-            "SELECT name,sql FROM sqlite_master WHERE type='trigger'"
+        for kind, name, sql in expected.execute(
+            "SELECT type,name,sql FROM sqlite_master WHERE type IN ('trigger','view')"
         ):
             actual = db.execute(
-                "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)
+                "SELECT sql FROM sqlite_master WHERE type=? AND name=?", (kind, name)
             ).fetchone()
-            if (
-                actual is None
-                or re.sub(r"\s+", "", actual[0]).lower() != re.sub(r"\s+", "", sql).lower()
-            ):
+            if actual is None:
+                raise OperationError("private_schema_invalid", 4)
+            # JSON path literals in the read views are case-sensitive. Keep the
+            # pre-existing trigger comparison and tokenize only the new views.
+            matches = (
+                _sql_tokens(actual[0]) == _sql_tokens(sql)
+                if kind == "view"
+                else re.sub(r"\s+", "", actual[0]).lower() == re.sub(r"\s+", "", sql).lower()
+            )
+            if not matches:
                 raise OperationError("private_schema_invalid", 4)
 
 
@@ -1082,6 +1172,11 @@ def prune_unreferenced_files(data, artifacts):
             if path not in referenced:
                 unlink_file(path)
     for owner in owners(data):
+        local = data / "private-agents" / owner / "local-files"
+        if local.exists():
+            for path in tree_files(local):
+                if path not in referenced:
+                    unlink_file(path)
         cold = data / "private-agents" / owner / "cold"
         if cold.exists():
             for path in tree_files(cold):
@@ -1306,6 +1401,14 @@ def _manifest_shape(value):
                 len(parts) >= 3
                 and parts[:2] == ("private-agents", owner)
                 and bool(_COLD_KEY.fullmatch("/".join(parts[2:])))
+            )
+        elif kind == "local_file_original":
+            valid = (
+                owner is not None
+                and len(parts) == 4
+                and parts[:3] == ("private-agents", owner, "local-files")
+                and parts[3].endswith(".raw")
+                and bool(owner_id(parts[3][:-4]))
             )
         elif kind == "report_artifact":
             valid = len(parts) > 1 and parts[0] == "report-artifacts" and owner is None

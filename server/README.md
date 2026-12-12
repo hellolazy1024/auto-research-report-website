@@ -135,3 +135,151 @@ Filtering happens across both audit sources before total, limit and offset are
 calculated. Loading more uses the same filters. Responses contain operation
 metadata only, never question/report bodies, OAuth tokens or raw exceptions.
 No schema, retention policy, member permissions or usage accounting changed.
+
+
+## Owner-private local files (#174)
+
+The v4 app mounts `/api/agent/local-files` and administrator upload limits.
+Uploads use a raw file body with filename + exactly one sessionId/studyId query parameter,
+Cookie, Origin, CSRF and Idempotency-Key. Limits are stored in wb_runtime_meta; private
+originals live under private-agents/<owner>/local-files, never the static root. The owner
+schema extension is additive and upgraded before access. Versioned locations, coverage,
+knowledge nodes and FTS publish in one transaction; leases survive restart. Reusing files,
+notes and positions never reparses. Explicit retryMissing can publish a new version while
+preserving historical locations. Deletion uses the existing durable revocation authority,
+and v4 backup manifests include validated local_file_original entries.
+
+Install server dependencies, plus Tesseract + required language packs for local OCR.
+Parsing uses at most two child processes by default, each with 1536 MiB address-space,
+150-second CPU and 180-second wall-clock limits, 300 pages and 1,000,000 extracted characters.
+OCR uncertainty is withheld until reviewed; usable text can publish with explicit coverage
+and configuration/service gaps. Pure-scan PDFs are outside the first release.
+
+`WORKBENCH_LOCAL_FILES_CONCURRENCY` (1-4), `WORKBENCH_LOCAL_FILES_TIMEOUT_SECONDS` (1-600),
+`WORKBENCH_LOCAL_FILES_OCR_COMMAND` and `WORKBENCH_LOCAL_FILES_OCR_LANGUAGES` configure
+controlled processing. Optional VISION_URL, VISION_MODEL and VISION_KEY under the same
+WORKBENCH_LOCAL_FILES_ prefix configure an OpenAI-compatible vision provider. Image egress
+is loopback-only unless an authorized operator explicitly sets VISION_REMOTE_APPROVED=1
+after reviewing permission for that endpoint and material. No answer-model endpoint is
+implicitly reused for private images. Missing configuration remains explicit coverage,
+not fabricated OCR or successful visual review.
+
+For isolated development only: `python server/scripts/local-files-dev.py` creates a
+private `.local-files-dev` directory, real local login credentials and an actual app on
+127.0.0.1:8769 for the browser origin http://127.0.0.1:5173. The generated password is
+written only to `.local-files-dev/admin-password.txt`. Configure the frontend proxy for
+/api, /auth and /notes with changeOrigin=false. Generate synthetic fixtures with
+`python server/scripts/local-files-samples.py`, then exercise actual TCP with
+`python server/scripts/verify-local-files-http.py`. These scripts never use production
+configuration, public data, live model credentials or a fake identity request header.
+
+### Member limits, retry and page-first readers
+
+`GET /api/admin/members` and the existing member PATCH return
+`local_file_bytes_limit` and `local_file_count_limit` as saved positive integers.
+Omitting a field preserves it; null is rejected atomically with 422. Site
+`accountBytes`/`accountFiles` are defaults for newly created members only, while
+`singleFileBytes` continues to govern new uploads for every member. The additive
+`@local-files:member-limits:v2` migration fills only missing components once and
+preserves existing explicit values, member identities and sessions. Lowering a
+member limit does not remove originals or their existing reading permissions.
+
+Explicit `retryMissing: true` records a base version and a bounded page/region
+plan on the existing parse job. Successful regions are reused; the new locations,
+coverage, FTS and current-version pointer publish atomically. Old versioned
+citations remain valid. When the recorded gaps cannot define a trustworthy
+partial plan, the job records its reason and falls back to full parsing. Worker
+slots refill independently without increasing the configured concurrency limit.
+
+`GET /api/agent/local-files/{fileId}/reader` returns only
+`{file:{fileId,filename,format,byteLength,parseVersion,totalPages}}`.
+It accepts `sessionId` or `studyId`; omitting both means owner management.
+The normal detail route retains complete processing diagnostics.
+
+`GET`/`HEAD /api/agent/local-files/{fileId}/pages/{page}` requires a published
+`parseVersion` and either the original `sessionId` or explicit `manage=true`.
+It rechecks authentication, current scope, deletion and version validity before
+returning a disposable single-page PDF. Page numbers remain physical pages of the
+original, with the same coordinates, fonts, crop box and rotation. Extraction
+runs in a bounded child with two non-queued slots, a 12-second timeout, 512 MiB
+address-space and 16 MiB output limit. It does not run OCR or create a parse
+version or persistent page cache. Unsupported structure or resource pressure
+returns 503 `page_unavailable` with a reason; the client may then use the existing
+controlled `/original` Range endpoint. Authorization, deletion and unavailable
+version errors must stop display rather than trigger an access bypass. Full text
+reading and versioned location/note routes remain available.
+
+### Explicit file context and paragraph sources (#174)
+
+An explicit `local_file` selection snapshots a published parse version. The answer
+request receives every available position, in selection and original ordinal order,
+including OCR and visual descriptions. File text bypasses lexical routing, search
+pagination and evidence compaction. Merely binding a file to a scope does not select
+it. Other selected reports/notes keep their existing switches and selection rules;
+a valid explicit file can answer with all four corpus switches disabled.
+
+The existing metered answer adapter asks for ordered paragraphs and IDs from the
+source catalog in the actual request. It does not attach the candidate citation
+list by default. Invalid/unknown IDs are ignored; live revocation still denies the
+answer. Plain supplier text remains readable with no inferred sources. Text deltas
+contain no JSON framing. New `message.delta` and `citation.attached` events carry
+optional zero-based `paragraphIndex`; the first delta of a subsequent paragraph
+includes two newlines for old clients. A paragraph deduplicates source identities,
+while the same source may be attached to several paragraphs.
+
+New message DTOs have optional `paragraphs: [{text, citations}]`; `body` joins those
+texts with two newlines. Old messages are not assigned guessed paragraph sources.
+Durable metadata stores answer character boundaries and verified attachments, not
+another copy of file text. Hot/cold reads recheck the original source dependencies.
+Missing citations never remove the body permissions. Interruptions preserve already
+displayed, still-authorized paragraphs and keep the existing failed/cancelled and
+settled/pending accounting states. Full selected-file text is cleared from the
+in-memory turn at the end of execution.
+
+`WORKBENCH_ANSWER_LLM_MAX_REQUEST_BYTES` (default 131072) and
+`WORKBENCH_ANSWER_LLM_CONTEXT_WINDOW_TOKENS` (default 128000) bound requests.
+Operators must verify the context cap for the configured provider/model. The
+reviewed text path uses UTF-8 request bytes as a conservative token upper bound,
+plus 1024 for framing and the configured output reservation; this is not a claim
+that file bytes equal actual model tokens. Request encoding matches the HTTP JSON
+body. Older optional history and automatic supplements may be reduced; mandatory
+selected contents are never silently truncated. If they still do not fit,
+`local_file_context_too_large` is reported before planning/answer calls. The normal
+turn route may already have returned 201: the SSE error and turn `errorCode` carry
+the same code, with settled zero model usage and preserved retry input. Its HTTP
+error mapping is 413. Actual billable usage always comes from the supplier receipt;
+unknown delivery stays pending and is never implicitly resent.
+
+
+### Compact full-file model input and invalid retrieval links
+
+Explicit files still supply every published position and exact text in the same
+answer request. The internal model input now uses request-local `F1`/`S1` labels;
+full file/version/location identities and precise citation receipts stay on the
+server. Each file supplies `name`, `version`, `positionKind`, and one page table
+`[page,width,height,rotation]`. Ordered `segments` are
+`[sourceID,position,representation,aiReviewed,exactText]`. PDF positions are
+`[page,bbox,charStart?,charEnd?,extra?]`; text positions are
+`[lineStart,lineEnd,paragraph,charStart,charEnd,heading?,extra?]`. Absent trailing
+values are omitted; unfamiliar position objects/fields remain lossless.
+
+Each segment declares its source ID directly, so its file identity and geometry
+are not repeated in `sourceCatalog`. The catalog still covers other actual
+materials. Existing paragraph output, history and reader citation objects are
+unchanged: the server validates the model's short ID and restores the complete
+versioned source object. This internal input format is not a frontend API.
+
+Coverage shares `[code,category]` reasons and groups precise unavailable positions
+as `[reasonIndex,parentRegion,precisePositions]`; issues and original visual
+regions retain their positions. Grouping does not declare a partially usable page
+unavailable or remove any unavailable area. Full diagnostic messages, retry flags,
+parser version and metrics remain in the file-management/retry data, not the model
+request. Repeated tool summaries for the same selected file are omitted. The inner
+evidence JSON and HTTP payload use compact UTF-8 JSON; context/output and account
+checks still run against the actual encoded request without trimming required text.
+
+Public retrieval adapters validate each URL before accepting its item. Unsafe
+schemes, credential URLs and other links rejected by the existing public-link
+policy drop that item; other valid results remain available. An empty accepted
+list retains the existing no-results behavior. This filtering catches only link
+validation errors, preserving authorization, provider and billing failures.

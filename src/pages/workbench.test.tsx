@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Blob as NodeBlob } from "node:buffer";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -23,6 +24,7 @@ function show(path = "/research?study=s1", strict = false) {
 function wireJob(job: Job) { return { ...job, quality: job.quality ? { reviewStatus: job.quality.reviewOutcome, synthesisStatus: job.quality.synthesisOutcome, issues: job.quality.issues, issuesTruncated: job.quality.issuesTruncated } : { reviewStatus: job.reviewOutcome ?? job.reviewStatus, synthesisStatus: job.synthesisOutcome ?? job.synthesisStatus, issues: [], issuesTruncated: false } }; }
 function summarize(study: Study) { return { ...study, reportCount: jobs.filter((j) => j.studyId === study.id && j.status === "complete" && !j.reportExpired).length, activeJobCount: jobs.filter((j) => j.studyId === study.id && ["running", "queued"].includes(j.status)).length }; }
 beforeEach(() => {
+  vi.stubGlobal("Blob", NodeBlob);
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-29T00:00:00Z"));
   vi.stubEnv("VITE_WORKBENCH_MODE", "enabled");
   vi.stubEnv("VITE_WORKBENCH_ORIGIN", "");
@@ -42,6 +44,7 @@ beforeEach(() => {
     if (path.startsWith("/api/session/logout")) { sessionStatus = 401; return new Response(null, { status: 204 }); }
     if (path === "/api/research/usage") return json({ accepted: charged, charged, refunded: 0, succeeded: 2, failed: 0, active: jobs.filter((j) => ["queued", "running"].includes(j.status)).length, dailyGenerationLimit: session.member.daily_generation_limit, activeJobLimit: session.member.active_job_limit, resetsAt: "2026-11-28T16:00:00Z" });
     if (path.startsWith("/api/research/archives/") && method === "DELETE") { const reportId = path.split("/").at(-1)!; jobs = jobs.filter(job => job.id !== reportId); return json({ reportId, deleteState: "pending", operationId: "purge-" + reportId }, 202); }
+    if (path === "/api/admin/local-files/limits") return json({ limits: { accountBytes: 209715200, accountFiles: 100, singleFileBytes: { pdf: 20971520, txt: 10485760, md: 10485760, html: 10485760 } } });
     if (path === "/api/admin/members/resolve") return json({ identity: { github_id: 22, github_login: "controlled-new" }, confirmation_token: "controlled-confirmation" });
     if (path === "/api/admin/members" && method === "POST") return json({ member });
     if (url.pathname === "/api/admin/members") return json({ members: adminMembers, next_offset: null });
@@ -624,10 +627,10 @@ describe("compact member table and row-owned operations", () => {
     adminMembers = [{ ...member, is_admin: true }, { ...member, user_id: "member-b", github_id: 22, github_login: "controlled-long-member-name-123456789" }];
     show("/research/admin");
   }
-  it("uses six clear columns with independent role and real membership state, without the removed explanation", async () => {
+  it("uses eight clear columns with independent role and real membership state, without the removed explanation", async () => {
     members(); await screen.findByTestId("member-row-member-a");
     const table = screen.getByRole("table", { name: "成员与额度" });
-    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["用户名", "身份", "状态", "每日生成上限", "未完成任务上限", "操作"]);
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["用户名", "身份", "状态", "每日生成上限", "未完成任务上限", "上传容量上限（MiB）", "文件数上限", "操作"]);
     expect(within(screen.getByTestId("member-row-member-a")).getByText("管理员")).toBeTruthy();
     expect(within(screen.getByTestId("member-row-member-b")).getByText("成员", { exact: true })).toBeTruthy();
     expect(within(screen.getByTestId("member-row-member-b")).getByText("已开通")).toBeTruthy();

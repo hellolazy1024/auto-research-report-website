@@ -1,7 +1,8 @@
 """Content-free, durable site wallet. All mutations share SQLite's writer lock.
 
 Namespaced runtime metadata keeps the existing v4 schema/backup contract intact.
-An uncertain sent call never expires: only definitive provider usage can release it.
+An uncertain sent call never expires. Definitive usage or an explicit audited
+administrative write-off is required to release it.
 """
 
 import json
@@ -177,6 +178,10 @@ class SiteBudget:
                 return
             if not row or track is not None and row["track"] != track:
                 raise SiteBudgetError("idempotency_conflict")
+            if row.get("settlement_kind") == "unverifiable_write_off":
+                raise SiteBudgetError("idempotency_conflict")
+            if row["state"] not in {"reserved", "sent", "settled"}:
+                raise SiteBudgetError("idempotency_conflict")
             if row["state"] == "settled":
                 if row["actual"] != actual:
                     raise SiteBudgetError("idempotency_conflict")
@@ -191,3 +196,25 @@ class SiteBudget:
             self._write(db, "day:" + row["day"], {key: used[key] + actual[key] for key in actual})
             row.update(state="settled", actual=actual)
             self._write(db, "call:" + identity, row)
+
+    def write_off_unverifiable(self, identity, *, approval_ref, reason, db):
+        """Release held liability, preserving its bound and unverified usage basis.
+
+        The ledger owns eligibility and the audit receipt in this same transaction.
+        No provider cost or token split is manufactured, and no breach is cleared.
+        """
+        row = self._read(db, "call:" + identity)
+        if not row or row["track"] != "agent" or row["state"] != "sent":
+            raise SiteBudgetError("idempotency_conflict")
+        held = self._read(db, "held")
+        if not held or any(amount(held[k]) < amount(row[k]) for k in ("tokens", "cost_nusd")):
+            raise SiteBudgetError("idempotency_conflict")
+        self._write(db, "held", {key: held[key] - row[key] for key in ("tokens", "cost_nusd")})
+        row.update(
+            state="settled",
+            settlement_kind="unverifiable_write_off",
+            actual=dict(tokens=0, cost_nusd=0),
+            usage_verified=False,
+            write_off=dict(approval_ref=approval_ref, reason=reason),
+        )
+        self._write(db, "call:" + identity, row)

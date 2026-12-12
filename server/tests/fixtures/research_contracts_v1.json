@@ -1,0 +1,4652 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "PaperIdentity valid",
+      "model": "PaperIdentity",
+      "valid": true,
+      "value": {
+        "arxivId": "2501.12345",
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "PaperIdentity rejects extra",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": "2501.12345",
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "PaperIdentity rejects weak type",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": false,
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "Conditions valid",
+      "model": "Conditions",
+      "valid": true,
+      "value": {
+        "hardware": "A100",
+        "model": "MoE",
+        "precision": "bf16",
+        "parallelism": "tp=2",
+        "workload": "batch=8",
+        "memoryBudget": "40GiB",
+        "baselineTuning": "independently tuned",
+        "metric": "p99 latency",
+        "unknownFields": []
+      }
+    },
+    {
+      "name": "Conditions rejects extra",
+      "model": "Conditions",
+      "valid": false,
+      "value": {
+        "hardware": "A100",
+        "model": "MoE",
+        "precision": "bf16",
+        "parallelism": "tp=2",
+        "workload": "batch=8",
+        "memoryBudget": "40GiB",
+        "baselineTuning": "independently tuned",
+        "metric": "p99 latency",
+        "unknownFields": [],
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "Conditions rejects weak type",
+      "model": "Conditions",
+      "valid": false,
+      "value": {
+        "hardware": false,
+        "model": "MoE",
+        "precision": "bf16",
+        "parallelism": "tp=2",
+        "workload": "batch=8",
+        "memoryBudget": "40GiB",
+        "baselineTuning": "independently tuned",
+        "metric": "p99 latency",
+        "unknownFields": []
+      }
+    },
+    {
+      "name": "EvidenceLocator valid",
+      "model": "EvidenceLocator",
+      "valid": true,
+      "value": {
+        "page": 3,
+        "section": null,
+        "locationId": "location-1",
+        "parseVersion": "parse-v2"
+      }
+    },
+    {
+      "name": "EvidenceLocator rejects extra",
+      "model": "EvidenceLocator",
+      "valid": false,
+      "value": {
+        "page": 3,
+        "section": null,
+        "locationId": "location-1",
+        "parseVersion": "parse-v2",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "EvidenceLocator rejects weak type",
+      "model": "EvidenceLocator",
+      "valid": false,
+      "value": {
+        "page": false,
+        "section": null,
+        "locationId": "location-1",
+        "parseVersion": "parse-v2"
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem valid",
+      "model": "ProjectEvidenceItem",
+      "valid": true,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 1
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects extra",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 1,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects weak type",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": false,
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 1
+      }
+    },
+    {
+      "name": "MaterialSelection valid",
+      "model": "MaterialSelection",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selected": true,
+        "expectedUse": "public_lookup",
+        "exclusionReason": null
+      }
+    },
+    {
+      "name": "MaterialSelection rejects extra",
+      "model": "MaterialSelection",
+      "valid": false,
+      "value": {
+        "evidenceId": "e1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selected": true,
+        "expectedUse": "public_lookup",
+        "exclusionReason": null,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "MaterialSelection rejects weak type",
+      "model": "MaterialSelection",
+      "valid": false,
+      "value": {
+        "evidenceId": false,
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selected": true,
+        "expectedUse": "public_lookup",
+        "exclusionReason": null
+      }
+    },
+    {
+      "name": "MaterialReceipt valid",
+      "model": "MaterialReceipt",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "status": "not_sent",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "MaterialReceipt rejects extra",
+      "model": "MaterialReceipt",
+      "valid": false,
+      "value": {
+        "evidenceId": "e1",
+        "status": "not_sent",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "MaterialReceipt rejects weak type",
+      "model": "MaterialReceipt",
+      "valid": false,
+      "value": {
+        "evidenceId": false,
+        "status": "not_sent",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest valid",
+      "model": "ResearchRunMaterialManifest",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects extra",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ],
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects weak type",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": false,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "RouteFields valid",
+      "model": "RouteFields",
+      "valid": true,
+      "value": {
+        "nearestWorkGap": "Untested under a fixed memory budget",
+        "sourceEvidence": "e1, page 3",
+        "brokenAssumption": "Expert transfers overlap computation",
+        "coreBarrier": "Graph capture fixes the address layout",
+        "criticalConditions": "Measure under the same memory budget",
+        "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+      }
+    },
+    {
+      "name": "RouteFields rejects extra",
+      "model": "RouteFields",
+      "valid": false,
+      "value": {
+        "nearestWorkGap": "Untested under a fixed memory budget",
+        "sourceEvidence": "e1, page 3",
+        "brokenAssumption": "Expert transfers overlap computation",
+        "coreBarrier": "Graph capture fixes the address layout",
+        "criticalConditions": "Measure under the same memory budget",
+        "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "RouteFields rejects weak type",
+      "model": "RouteFields",
+      "valid": false,
+      "value": {
+        "nearestWorkGap": false,
+        "sourceEvidence": "e1, page 3",
+        "brokenAssumption": "Expert transfers overlap computation",
+        "coreBarrier": "Graph capture fixes the address layout",
+        "criticalConditions": "Measure under the same memory budget",
+        "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+      }
+    },
+    {
+      "name": "ExperimentPlan valid",
+      "model": "ExperimentPlan",
+      "valid": true,
+      "value": {
+        "baseline": "Independently tuned eager execution",
+        "intervention": "Pinned offload buffers",
+        "metric": "p99 latency at fixed throughput",
+        "decisionRule": "Withdraw if the baseline removes the gain",
+        "executionEvidenceIds": []
+      }
+    },
+    {
+      "name": "ExperimentPlan rejects extra",
+      "model": "ExperimentPlan",
+      "valid": false,
+      "value": {
+        "baseline": "Independently tuned eager execution",
+        "intervention": "Pinned offload buffers",
+        "metric": "p99 latency at fixed throughput",
+        "decisionRule": "Withdraw if the baseline removes the gain",
+        "executionEvidenceIds": [],
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "ExperimentPlan rejects weak type",
+      "model": "ExperimentPlan",
+      "valid": false,
+      "value": {
+        "baseline": false,
+        "intervention": "Pinned offload buffers",
+        "metric": "p99 latency at fixed throughput",
+        "decisionRule": "Withdraw if the baseline removes the gain",
+        "executionEvidenceIds": []
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard valid",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects extra",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects weak type",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": false,
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "JudgmentValidationError valid",
+      "model": "JudgmentValidationError",
+      "valid": true,
+      "value": {
+        "field": "route.sourceEvidence",
+        "code": "required",
+        "message": "A value is required"
+      }
+    },
+    {
+      "name": "JudgmentValidationError rejects extra",
+      "model": "JudgmentValidationError",
+      "valid": false,
+      "value": {
+        "field": "route.sourceEvidence",
+        "code": "required",
+        "message": "A value is required",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "JudgmentValidationError rejects weak type",
+      "model": "JudgmentValidationError",
+      "valid": false,
+      "value": {
+        "field": false,
+        "code": "required",
+        "message": "A value is required"
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry valid",
+      "model": "MechanismMatrixEntry",
+      "valid": true,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry rejects extra",
+      "model": "MechanismMatrixEntry",
+      "valid": false,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry rejects weak type",
+      "model": "MechanismMatrixEntry",
+      "valid": false,
+      "value": {
+        "judgmentId": false,
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "SkillRun valid",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun rejects extra",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "SkillRun rejects weak type",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": false,
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillArtifact valid",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact rejects extra",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null,
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "SkillArtifact rejects weak type",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": false,
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "RunPhaseData valid",
+      "model": "RunPhaseData",
+      "valid": true,
+      "value": {
+        "phase": "read"
+      }
+    },
+    {
+      "name": "RunPhaseData rejects extra",
+      "model": "RunPhaseData",
+      "valid": false,
+      "value": {
+        "phase": "read",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "RunPhaseData rejects weak type",
+      "model": "RunPhaseData",
+      "valid": false,
+      "value": {
+        "phase": false
+      }
+    },
+    {
+      "name": "RunHeartbeatData valid",
+      "model": "RunHeartbeatData",
+      "valid": true,
+      "value": {
+        "heartbeatAt": "2026-12-10T12:00:00Z"
+      }
+    },
+    {
+      "name": "RunHeartbeatData rejects extra",
+      "model": "RunHeartbeatData",
+      "valid": false,
+      "value": {
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "RunHeartbeatData rejects weak type",
+      "model": "RunHeartbeatData",
+      "valid": false,
+      "value": {
+        "heartbeatAt": false
+      }
+    },
+    {
+      "name": "ArtifactUpdatedData valid",
+      "model": "ArtifactUpdatedData",
+      "valid": true,
+      "value": {
+        "artifactId": "a1",
+        "artifactRevision": 1,
+        "state": "partial"
+      }
+    },
+    {
+      "name": "ArtifactUpdatedData rejects extra",
+      "model": "ArtifactUpdatedData",
+      "valid": false,
+      "value": {
+        "artifactId": "a1",
+        "artifactRevision": 1,
+        "state": "partial",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "ArtifactUpdatedData rejects weak type",
+      "model": "ArtifactUpdatedData",
+      "valid": false,
+      "value": {
+        "artifactId": false,
+        "artifactRevision": 1,
+        "state": "partial"
+      }
+    },
+    {
+      "name": "RunTerminalData valid",
+      "model": "RunTerminalData",
+      "valid": true,
+      "value": {
+        "state": "partial",
+        "nextStage": "read",
+        "errorCode": "phase_timeout"
+      }
+    },
+    {
+      "name": "RunTerminalData rejects extra",
+      "model": "RunTerminalData",
+      "valid": false,
+      "value": {
+        "state": "partial",
+        "nextStage": "read",
+        "errorCode": "phase_timeout",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "RunTerminalData rejects weak type",
+      "model": "RunTerminalData",
+      "valid": false,
+      "value": {
+        "state": false,
+        "nextStage": "read",
+        "errorCode": "phase_timeout"
+      }
+    },
+    {
+      "name": "SourceRevokedData valid",
+      "model": "SourceRevokedData",
+      "valid": true,
+      "value": {
+        "sourceKey": "local_file:f2",
+        "reason": "source_deleted"
+      }
+    },
+    {
+      "name": "SourceRevokedData rejects extra",
+      "model": "SourceRevokedData",
+      "valid": false,
+      "value": {
+        "sourceKey": "local_file:f2",
+        "reason": "source_deleted",
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "SourceRevokedData rejects weak type",
+      "model": "SourceRevokedData",
+      "valid": false,
+      "value": {
+        "sourceKey": false,
+        "reason": "source_deleted"
+      }
+    },
+    {
+      "name": "SkillSseEnvelope valid",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.phase",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "SkillSseEnvelope rejects extra",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.phase",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        },
+        "unexpected": "forbidden"
+      }
+    },
+    {
+      "name": "SkillSseEnvelope rejects weak type",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": false,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.phase",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "run.phase event",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.phase",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "run.phase rejects wrong payload",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.phase",
+        "revision": 1,
+        "data": {
+          "heartbeatAt": "2026-12-10T12:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "run.heartbeat event",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.heartbeat",
+        "revision": 1,
+        "data": {
+          "heartbeatAt": "2026-12-10T12:00:00Z"
+        }
+      }
+    },
+    {
+      "name": "run.heartbeat rejects wrong payload",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.heartbeat",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "artifact.updated event",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "artifact.updated",
+        "revision": 1,
+        "data": {
+          "artifactId": "a1",
+          "artifactRevision": 1,
+          "state": "partial"
+        }
+      }
+    },
+    {
+      "name": "artifact.updated rejects wrong payload",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "artifact.updated",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "run.terminal event",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.terminal",
+        "revision": 1,
+        "data": {
+          "state": "partial",
+          "nextStage": "read",
+          "errorCode": "phase_timeout"
+        }
+      }
+    },
+    {
+      "name": "run.terminal rejects wrong payload",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.terminal",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "source.revoked event",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "source.revoked",
+        "revision": 1,
+        "data": {
+          "sourceKey": "local_file:f2",
+          "reason": "source_deleted"
+        }
+      }
+    },
+    {
+      "name": "source.revoked rejects wrong payload",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "source.revoked",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "heartbeat cannot change phase",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "run.heartbeat",
+        "revision": 1,
+        "data": {
+          "heartbeatAt": "2026-12-10T12:00:00Z",
+          "phase": "synthesize"
+        }
+      }
+    },
+    {
+      "name": "unknown event",
+      "model": "SkillSseEnvelope",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 1,
+        "type": "turn.completed",
+        "revision": 1,
+        "data": {
+          "phase": "read"
+        }
+      }
+    },
+    {
+      "name": "bare identity does not infer version",
+      "model": "PaperIdentity",
+      "valid": true,
+      "value": {
+        "arxivId": "2501.12345",
+        "version": null,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "old arxiv identity",
+      "model": "PaperIdentity",
+      "valid": true,
+      "value": {
+        "arxivId": "hep-th/9901001",
+        "version": 3,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "PR identity",
+      "model": "PaperIdentity",
+      "valid": true,
+      "value": {
+        "arxivId": null,
+        "version": null,
+        "prKey": "intellistream/auto-research-report#48",
+        "baseSha": "1111111111111111111111111111111111111111",
+        "headSha": "2222222222222222222222222222222222222222",
+        "checkedAt": "2026-12-10T20:00:00+08:00"
+      }
+    },
+    {
+      "name": "rejects noncanonical arXiv:2501.12345v2",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": "arXiv:2501.12345v2",
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "rejects noncanonical 2501.12345v2",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": "2501.12345v2",
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "rejects noncanonical https://arxiv.org/abs/2501.12345",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": "https://arxiv.org/abs/2501.12345",
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "rejects noncanonical not an ID",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": "not an ID",
+        "version": 2,
+        "prKey": null,
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "rejects uppercase PR key",
+      "model": "PaperIdentity",
+      "valid": false,
+      "value": {
+        "arxivId": "2501.12345",
+        "version": 2,
+        "prKey": "Owner/Repo#1",
+        "baseSha": null,
+        "headSha": null,
+        "checkedAt": null
+      }
+    },
+    {
+      "name": "unknown conditions allowed",
+      "model": "Conditions",
+      "valid": true,
+      "value": {
+        "hardware": null,
+        "model": null,
+        "precision": null,
+        "parallelism": null,
+        "workload": null,
+        "memoryBudget": null,
+        "baselineTuning": null,
+        "metric": null,
+        "unknownFields": [
+          "hardware",
+          "metric"
+        ]
+      }
+    },
+    {
+      "name": "rejects blank condition",
+      "model": "Conditions",
+      "valid": false,
+      "value": {
+        "hardware": "A100",
+        "model": "MoE",
+        "precision": "bf16",
+        "parallelism": "tp=2",
+        "workload": "batch=8",
+        "memoryBudget": "40GiB",
+        "baselineTuning": "independently tuned",
+        "metric": "   ",
+        "unknownFields": []
+      }
+    },
+    {
+      "name": "complete comparison",
+      "model": "MechanismMatrixEntry",
+      "valid": true,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": true,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "rejects incomplete comparison",
+      "model": "MechanismMatrixEntry",
+      "valid": false,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": true,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "rejects declared mismatch",
+      "model": "MechanismMatrixEntry",
+      "valid": false,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": true,
+        "conditionMismatch": [
+          "precision"
+        ],
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "unknown is not refutes",
+      "model": "MechanismMatrixEntry",
+      "valid": false,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": false,
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "draft may be incomplete",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {},
+        "experiment": null,
+        "supportingEvidenceIds": [],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects revision 0",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 0
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects revision \"1\"",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": "1"
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects revision 1.5",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 1.5
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects revision true",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": true
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects long ID",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 1
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects revision 0",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 0,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects revision \"1\"",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": "1",
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects revision 1.5",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1.5,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects revision true",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": true,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResearchRunMaterialManifest rejects long ID",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects revision 0",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 0,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects revision \"1\"",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": "1",
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects revision 1.5",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1.5,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects revision true",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": true,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard rejects long ID",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "SkillRun rejects revision 0",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 0,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun rejects revision \"1\"",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": "1",
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun rejects revision 1.5",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1.5,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun rejects revision true",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": true,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun rejects long ID",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillArtifact rejects revision 0",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 0,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact rejects revision \"1\"",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": "1",
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact rejects revision 1.5",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1.5,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact rejects revision true",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": true,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact rejects long ID",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "MaterialSelection rejects weak page",
+      "model": "MaterialSelection",
+      "valid": false,
+      "value": {
+        "evidenceId": "e1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "locator": {
+          "page": "3",
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selected": true,
+        "expectedUse": "public_lookup",
+        "exclusionReason": null
+      }
+    },
+    {
+      "name": "ProjectEvidenceItem rejects weak page",
+      "model": "ProjectEvidenceItem",
+      "valid": false,
+      "value": {
+        "id": "e1",
+        "projectId": "p1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "kind": "arxiv",
+        "paperIdentity": {
+          "arxivId": "2501.12345",
+          "version": 2,
+          "prKey": null,
+          "baseSha": null,
+          "headSha": null,
+          "checkedAt": null
+        },
+        "locator": {
+          "page": "3",
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "readDepth": "sections",
+        "evidenceLevel": "measured",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "limitations": [
+          "Visuals not checked"
+        ],
+        "revision": 1
+      }
+    },
+    {
+      "name": "requires content SHA256",
+      "model": "MaterialSelection",
+      "valid": false,
+      "value": {
+        "evidenceId": "e1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "contentDigest": "sha",
+        "selected": true,
+        "expectedUse": "public_lookup",
+        "exclusionReason": null
+      }
+    },
+    {
+      "name": "selected is a boolean",
+      "model": "MaterialSelection",
+      "valid": false,
+      "value": {
+        "evidenceId": "e1",
+        "sourceKey": "arxiv:2501.12345",
+        "pinnedRevision": "v2",
+        "locator": {
+          "page": 3,
+          "section": null,
+          "locationId": "location-1",
+          "parseVersion": "parse-v2"
+        },
+        "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selected": "true",
+        "expectedUse": "public_lookup",
+        "exclusionReason": null
+      }
+    },
+    {
+      "name": "schema version cannot be boolean",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": true,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "days cannot coerce",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": "30",
+        "mode": "public_only",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown mode",
+      "model": "ResearchRunMaterialManifest",
+      "valid": false,
+      "value": {
+        "schemaVersion": 1,
+        "id": "m1",
+        "ownerId": "owner-1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "authzVersion": 2,
+        "query": "MoE offload 确认",
+        "days": 30,
+        "mode": "silently_send_private",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "materials": [
+          {
+            "evidenceId": "e1",
+            "sourceKey": "arxiv:2501.12345",
+            "pinnedRevision": "v2",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "selected": true,
+            "expectedUse": "public_lookup",
+            "exclusionReason": null
+          },
+          {
+            "evidenceId": "e2",
+            "sourceKey": "local_file:f2",
+            "pinnedRevision": "parse-v3",
+            "locator": {
+              "page": 3,
+              "section": null,
+              "locationId": "location-1",
+              "parseVersion": "parse-v2"
+            },
+            "contentDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "selected": true,
+            "expectedUse": "private_context",
+            "exclusionReason": null
+          }
+        ],
+        "receipts": [
+          {
+            "evidenceId": "e1",
+            "status": "not_sent",
+            "reason": "engine_materials_unsupported",
+            "consumedDigest": null,
+            "consumerStage": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "MaterialReceipt status not_sent",
+      "model": "MaterialReceipt",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "status": "not_sent",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "MaterialReceipt status received",
+      "model": "MaterialReceipt",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "status": "received",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "MaterialReceipt status consumed",
+      "model": "MaterialReceipt",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "status": "consumed",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "MaterialReceipt status excluded",
+      "model": "MaterialReceipt",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "status": "excluded",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "MaterialReceipt status failed",
+      "model": "MaterialReceipt",
+      "valid": true,
+      "value": {
+        "evidenceId": "e1",
+        "status": "failed",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "MaterialReceipt invalid status",
+      "model": "MaterialReceipt",
+      "valid": false,
+      "value": {
+        "evidenceId": "e1",
+        "status": "invalid",
+        "reason": "engine_materials_unsupported",
+        "consumedDigest": null,
+        "consumerStage": null
+      }
+    },
+    {
+      "name": "SkillRun state queued",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "queued",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun state running",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun state partial",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "partial",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun state completed",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "completed",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun state failed",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "failed",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun state cancelled",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "cancelled",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun state revoked",
+      "model": "SkillRun",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "revoked",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillRun invalid state",
+      "model": "SkillRun",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "invalid",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null
+      }
+    },
+    {
+      "name": "SkillArtifact state partial",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact state ready",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "ready",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact state revoked",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "revoked",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact invalid state",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "invalid",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact retentionClass metadata",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "metadata",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact retentionClass source_excerpt",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "source_excerpt",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact retentionClass user_summary",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_summary",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact retentionClass user_note",
+      "model": "SkillArtifact",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "user_note",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "SkillArtifact invalid retentionClass",
+      "model": "SkillArtifact",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "runId": "r1",
+        "revision": 1,
+        "schemaVersion": 1,
+        "kind": "reading_note",
+        "markdown": "Partial reading note",
+        "evidenceIds": [
+          "e1"
+        ],
+        "judgmentIds": [
+          "j1"
+        ],
+        "state": "partial",
+        "readLimitations": [
+          "Visuals not checked"
+        ],
+        "retentionClass": "invalid",
+        "readableUntil": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard lifecycle active",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard lifecycle superseded",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "superseded",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard lifecycle retracted",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "retracted",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard invalid lifecycle",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "invalid",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard epistemicStatus hypothesis",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard epistemicStatus supported_in_scope",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "supported_in_scope",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard epistemicStatus refuted",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "refuted",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard epistemicStatus inconclusive",
+      "model": "FalsifiableJudgmentCard",
+      "valid": true,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "inconclusive",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "FalsifiableJudgmentCard invalid epistemicStatus",
+      "model": "FalsifiableJudgmentCard",
+      "valid": false,
+      "value": {
+        "id": "j1",
+        "projectId": "p1",
+        "revision": 1,
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "invalid",
+        "lifecycle": "active",
+        "supersedesRevision": null,
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "memoryId": null,
+        "noteId": null
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry relation supports",
+      "model": "MechanismMatrixEntry",
+      "valid": true,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "supports",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry relation refutes",
+      "model": "MechanismMatrixEntry",
+      "valid": true,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "refutes",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry relation unknown",
+      "model": "MechanismMatrixEntry",
+      "valid": true,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "MechanismMatrixEntry invalid relation",
+      "model": "MechanismMatrixEntry",
+      "valid": false,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "invalid",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": false,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": null,
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": [
+            "hardware"
+          ]
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        }
+      }
+    },
+    {
+      "name": "complete comparison may omit default empty unknown fields",
+      "model": "MechanismMatrixEntry",
+      "valid": true,
+      "value": {
+        "judgmentId": "j1",
+        "judgmentRevision": 1,
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "locatorKey": "page:3",
+        "unknownReason": "Not measured on target hardware",
+        "comparable": true,
+        "conditionMismatch": [],
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency"
+        },
+        "evidenceConditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency"
+        }
+      }
+    },
+    {
+      "name": "WriteJudgment valid",
+      "model": "WriteJudgment",
+      "value": {
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": []
+      },
+      "valid": true
+    },
+    {
+      "name": "WriteJudgment extra",
+      "model": "WriteJudgment",
+      "value": {
+        "mechanismKey": "offload-graphs",
+        "claim": "Pinned buffers may allow graph replay",
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": [],
+        "ownerId": "forged"
+      },
+      "valid": false
+    },
+    {
+      "name": "WriteJudgment weak type",
+      "model": "WriteJudgment",
+      "value": {
+        "mechanismKey": "offload-graphs",
+        "claim": false,
+        "conditions": {
+          "hardware": "A100",
+          "model": "MoE",
+          "precision": "bf16",
+          "parallelism": "tp=2",
+          "workload": "batch=8",
+          "memoryBudget": "40GiB",
+          "baselineTuning": "independently tuned",
+          "metric": "p99 latency",
+          "unknownFields": []
+        },
+        "epistemicStatus": "hypothesis",
+        "lifecycle": "active",
+        "route": {
+          "nearestWorkGap": "Untested under a fixed memory budget",
+          "sourceEvidence": "e1, page 3",
+          "brokenAssumption": "Expert transfers overlap computation",
+          "coreBarrier": "Graph capture fixes the address layout",
+          "criticalConditions": "Measure under the same memory budget",
+          "withdrawalCriterion": "Withdraw if the tuned baseline removes the gain"
+        },
+        "experiment": {
+          "baseline": "Independently tuned eager execution",
+          "intervention": "Pinned offload buffers",
+          "metric": "p99 latency at fixed throughput",
+          "decisionRule": "Withdraw if the baseline removes the gain",
+          "executionEvidenceIds": []
+        },
+        "supportingEvidenceIds": [
+          "e1"
+        ],
+        "counterEvidenceIds": []
+      },
+      "valid": false
+    },
+    {
+      "name": "JudgmentEvidenceRelation valid",
+      "model": "JudgmentEvidenceRelation",
+      "value": {
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "unknownReason": "No experiment yet"
+      },
+      "valid": true
+    },
+    {
+      "name": "JudgmentEvidenceRelation extra",
+      "model": "JudgmentEvidenceRelation",
+      "value": {
+        "evidenceId": "e1",
+        "relation": "unknown",
+        "unknownReason": "No experiment yet",
+        "ownerId": "forged"
+      },
+      "valid": false
+    },
+    {
+      "name": "JudgmentEvidenceRelation weak type",
+      "model": "JudgmentEvidenceRelation",
+      "value": {
+        "evidenceId": 1,
+        "relation": "unknown",
+        "unknownReason": "No experiment yet"
+      },
+      "valid": false
+    },
+    {
+      "name": "ManifestSelectionInput valid",
+      "model": "ManifestSelectionInput",
+      "value": {
+        "evidenceId": "e1",
+        "pinnedRevision": "v1",
+        "expectedUse": "public_lookup"
+      },
+      "valid": true
+    },
+    {
+      "name": "ManifestSelectionInput extra",
+      "model": "ManifestSelectionInput",
+      "value": {
+        "evidenceId": "e1",
+        "pinnedRevision": "v1",
+        "expectedUse": "public_lookup",
+        "extra": "forbidden"
+      },
+      "valid": false
+    },
+    {
+      "name": "ManifestSelectionInput weak type",
+      "model": "ManifestSelectionInput",
+      "value": {
+        "evidenceId": 1,
+        "pinnedRevision": "v1",
+        "expectedUse": "public_lookup"
+      },
+      "valid": false
+    },
+    {
+      "name": "CreateMaterialManifest valid",
+      "model": "CreateMaterialManifest",
+      "value": {
+        "projectId": "p1",
+        "query": "research",
+        "days": 7,
+        "selections": [
+          {
+            "evidenceId": "e1",
+            "pinnedRevision": "v1",
+            "expectedUse": "public_lookup"
+          }
+        ],
+        "mode": "deep_research"
+      },
+      "valid": true
+    },
+    {
+      "name": "CreateMaterialManifest extra",
+      "model": "CreateMaterialManifest",
+      "value": {
+        "projectId": "p1",
+        "query": "research",
+        "days": 7,
+        "selections": [
+          {
+            "evidenceId": "e1",
+            "pinnedRevision": "v1",
+            "expectedUse": "public_lookup"
+          }
+        ],
+        "mode": "deep_research",
+        "extra": "forbidden"
+      },
+      "valid": false
+    },
+    {
+      "name": "CreateMaterialManifest weak type",
+      "model": "CreateMaterialManifest",
+      "value": {
+        "projectId": "p1",
+        "query": "research",
+        "days": "1",
+        "selections": [
+          {
+            "evidenceId": "e1",
+            "pinnedRevision": "v1",
+            "expectedUse": "public_lookup"
+          }
+        ],
+        "mode": "deep_research"
+      },
+      "valid": false
+    },
+    {
+      "name": "MaterialManifestView valid",
+      "model": "MaterialManifestView",
+      "value": {
+        "id": "m1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "state": "revoked",
+        "manifest": null,
+        "receipts": [],
+        "unsupported": [],
+        "canConfirm": false,
+        "invalidationReason": "source_unavailable"
+      },
+      "valid": true
+    },
+    {
+      "name": "MaterialManifestView extra",
+      "model": "MaterialManifestView",
+      "value": {
+        "id": "m1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": 1,
+        "state": "revoked",
+        "manifest": null,
+        "receipts": [],
+        "unsupported": [],
+        "canConfirm": false,
+        "invalidationReason": "source_unavailable",
+        "extra": "forbidden"
+      },
+      "valid": false
+    },
+    {
+      "name": "MaterialManifestView weak type",
+      "model": "MaterialManifestView",
+      "value": {
+        "id": "m1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "revision": "1",
+        "state": "revoked",
+        "manifest": null,
+        "receipts": [],
+        "unsupported": [],
+        "canConfirm": false,
+        "invalidationReason": "source_unavailable"
+      },
+      "valid": false
+    },
+    {
+      "name": "CreateSkillRun valid",
+      "model": "CreateSkillRun",
+      "valid": true,
+      "value": {
+        "skillKey": "paper_reading",
+        "workflowVersion": "v1",
+        "manifestId": "m1",
+        "requestKey": "once"
+      }
+    },
+    {
+      "name": "CreateSkillRun extra",
+      "model": "CreateSkillRun",
+      "valid": false,
+      "value": {
+        "skillKey": "paper_reading",
+        "workflowVersion": "v1",
+        "manifestId": "m1",
+        "requestKey": "once",
+        "extra": "forbidden"
+      }
+    },
+    {
+      "name": "CreateSkillRun weak type",
+      "model": "CreateSkillRun",
+      "valid": false,
+      "value": {
+        "skillKey": "paper_reading",
+        "workflowVersion": 1,
+        "manifestId": "m1",
+        "requestKey": "once"
+      }
+    },
+    {
+      "name": "ResumeSkillRun valid",
+      "model": "ResumeSkillRun",
+      "valid": true,
+      "value": {
+        "expectedRevision": 1,
+        "requestKey": "resume-once"
+      }
+    },
+    {
+      "name": "ResumeSkillRun extra",
+      "model": "ResumeSkillRun",
+      "valid": false,
+      "value": {
+        "expectedRevision": 1,
+        "requestKey": "resume-once",
+        "extra": "forbidden"
+      }
+    },
+    {
+      "name": "ResumeSkillRun weak type",
+      "model": "ResumeSkillRun",
+      "valid": false,
+      "value": {
+        "expectedRevision": "1",
+        "requestKey": "resume-once"
+      }
+    },
+    {
+      "name": "CancelSkillRun valid",
+      "model": "CancelSkillRun",
+      "valid": true,
+      "value": {
+        "expectedRevision": 1
+      }
+    },
+    {
+      "name": "CancelSkillRun extra",
+      "model": "CancelSkillRun",
+      "valid": false,
+      "value": {
+        "expectedRevision": 1,
+        "extra": "forbidden"
+      }
+    },
+    {
+      "name": "CancelSkillRun weak type",
+      "model": "CancelSkillRun",
+      "valid": false,
+      "value": {
+        "expectedRevision": true
+      }
+    },
+    {
+      "name": "SkillArtifactIndex valid",
+      "model": "SkillArtifactIndex",
+      "valid": true,
+      "value": {
+        "id": "a1",
+        "revision": 1,
+        "kind": "reading_note",
+        "state": "partial"
+      }
+    },
+    {
+      "name": "SkillArtifactIndex extra",
+      "model": "SkillArtifactIndex",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "revision": 1,
+        "kind": "reading_note",
+        "state": "partial",
+        "extra": "forbidden"
+      }
+    },
+    {
+      "name": "SkillArtifactIndex weak type",
+      "model": "SkillArtifactIndex",
+      "valid": false,
+      "value": {
+        "id": "a1",
+        "revision": "1",
+        "kind": "reading_note",
+        "state": "partial"
+      }
+    },
+    {
+      "name": "SkillRunView valid",
+      "model": "SkillRunView",
+      "valid": true,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null,
+        "artifacts": [],
+        "receipts": [],
+        "sourceRedacted": false
+      }
+    },
+    {
+      "name": "SkillRunView extra",
+      "model": "SkillRunView",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null,
+        "artifacts": [],
+        "receipts": [],
+        "sourceRedacted": false,
+        "extra": "forbidden"
+      }
+    },
+    {
+      "name": "SkillRunView weak type",
+      "model": "SkillRunView",
+      "valid": false,
+      "value": {
+        "id": "r1",
+        "projectId": "p1",
+        "sessionId": "s1",
+        "manifestId": "m1",
+        "skillKey": "paper_reading",
+        "workflowVersion": "reading/1",
+        "revision": 1,
+        "state": "running",
+        "phase": "read",
+        "heartbeatAt": "2026-12-10T12:00:00Z",
+        "completedStages": [
+          "identify"
+        ],
+        "nextStage": "synthesize",
+        "errorCode": null,
+        "artifacts": [],
+        "receipts": [],
+        "sourceRedacted": 0
+      }
+    },
+    {
+      "name": "SnapshotRequiredData valid",
+      "model": "SnapshotRequiredData",
+      "valid": true,
+      "value": {
+        "snapshotPath": "/api/agent/skill-runs/r1"
+      }
+    },
+    {
+      "name": "SnapshotRequiredData extra",
+      "model": "SnapshotRequiredData",
+      "valid": false,
+      "value": {
+        "snapshotPath": "/api/agent/skill-runs/r1",
+        "extra": "forbidden"
+      }
+    },
+    {
+      "name": "SnapshotRequiredData weak type",
+      "model": "SnapshotRequiredData",
+      "valid": false,
+      "value": {
+        "snapshotPath": 1
+      }
+    },
+    {
+      "name": "snapshot required event",
+      "model": "SkillSseEnvelope",
+      "valid": true,
+      "value": {
+        "schemaVersion": 1,
+        "runId": "r1",
+        "seq": 7,
+        "type": "snapshot_required",
+        "revision": 2,
+        "data": {
+          "snapshotPath": "/api/agent/skill-runs/r1"
+        }
+      }
+    }
+  ],
+  "arxivCases": [
+    {
+      "input": "2501.12345",
+      "id": "2501.12345",
+      "version": null
+    },
+    {
+      "input": "arXiv:2501.12345v12",
+      "id": "2501.12345",
+      "version": 12
+    },
+    {
+      "input": "https://arxiv.org/abs/2501.12345v2",
+      "id": "2501.12345",
+      "version": 2
+    },
+    {
+      "input": "https://arxiv.org/pdf/2501.12345v3.pdf?download=1",
+      "id": "2501.12345",
+      "version": 3
+    },
+    {
+      "input": "hep-th/9901001",
+      "id": "hep-th/9901001",
+      "version": null
+    },
+    {
+      "input": "https://export.arxiv.org/pdf/hep-th/9901001v2",
+      "id": "hep-th/9901001",
+      "version": 2
+    },
+    {
+      "input": "2501.12345v0",
+      "error": true
+    },
+    {
+      "input": "https://evil.example/abs/2501.12345",
+      "error": true
+    },
+    {
+      "input": "A paper title",
+      "error": true
+    }
+  ],
+  "prCases": [
+    {
+      "input": " Owner/Repo#123 ",
+      "key": "owner/repo#123"
+    },
+    {
+      "input": "https://GitHub.com/Owner/Repo/pull/123",
+      "key": "owner/repo#123"
+    },
+    {
+      "input": "owner/repo#0",
+      "error": true
+    },
+    {
+      "input": "https://evil.example/owner/repo/pull/1",
+      "error": true
+    },
+    {
+      "input": "a paper title",
+      "error": true
+    }
+  ],
+  "manifestDigest": "134dcc4f812fd3d7f571ca143fa0ebe13338fe3969128a4aeb0e07ce02e754ae"
+}

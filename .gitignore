@@ -26,3 +26,28 @@ engine/build/
 engine/src/*.egg-info/
 .engine-venv/
 .test-producer/
+
+# Isolated local AI preview build
+/dist-ai-auto/
+
+# Local acceptance data and credentials must stay outside releases
+.local-preview/
+.env.local
+.env.*.local
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+admin-password.txt
+preview-ready.json
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Deployment-specific authorization policy; keep with the private database backup.
+read-only-users.json
+# Local literature backend validation
+.venv/
+.local-files-dev/

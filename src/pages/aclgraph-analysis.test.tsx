@@ -19,14 +19,95 @@ const topic = actualIndex.topics.find(row => row.id === "aclgraph") as unknown a
 const index = actualIndex as unknown as TopicIndex;
 const ssr = (element: React.ReactNode, path = "/topics/aclgraph") => renderToStaticMarkup(<MemoryRouter initialEntries={[path]}>{element}</MemoryRouter>);
 const escaped = (text: string) => renderToStaticMarkup(<>{text}</>);
+const evidenceMetadata = { level: "A", checkedAt: "2026-12-09", sourceRevision: "fixture-v1", applicability: "固定测试环境" };
+const assessment = {
+  status: "no_candidate", reason: "暂无明确独立研究候选，已有方案先作基线。",
+  observations: ["已有实现能处理固定尺寸重放。"], inference: "编辑综合：缺材料不证明新颖。",
+  validation: "同卡对比最佳静态计划与有限图族。", stopCondition: "没有可重复净收益时停止立题。",
+};
 
 describe("ACL Graph analysis schema", () => {
-  it("accepts complete six-problem fixtures and validates the live loader", () => {
+  it("accepts legacy fixtures and derives live statistics without quotas", () => {
     expect(validateAclGraphProblems(fixtureProblems)).toEqual([]);
     expect(validateAclGraphProblems(ACLGRAPH_PROBLEMS)).toEqual([]);
-    if (ACLGRAPH_PROBLEMS.length > 0) expect(getAclGraphAnalysisStats()).toEqual({
-      problems: 6, papers: 24, fulltextPapers: 24, prs: 24, ascendPrs: 12, upstreamPrs: 12, totalCards: 48,
+    const cards = getAclGraphCardEntries();
+    expect(getAclGraphAnalysisStats()).toMatchObject({
+      problems: ACLGRAPH_PROBLEMS.length,
+      papers: ACLGRAPH_PROBLEMS.reduce((n, p) => n + p.papers.length, 0),
+      prs: ACLGRAPH_PROBLEMS.reduce((n, p) => n + p.prs.length, 0),
+      totalCards: cards.length,
     });
+    expect(new Set(cards.map(({ card }) => card.id)).size).toBe(cards.length);
+    for (const { card } of cards) if (card.kind === "pr") expect(card.prId).toBe(`github:${card.repository}#${card.number}`);
+  });
+
+  it.each(["existing_solution", "needs_validation", "no_candidate"])("accepts %s and empty research opportunities with unequal card counts", status => {
+    const problems = makeAclGraphProblems().slice(0, 2);
+    problems[0].papers = [];
+    problems[1].prs = problems[1].prs.slice(0, 1);
+    problems[0].gap.researchOpportunity = "";
+    Object.assign(problems[0], { assessment: { ...assessment, status } });
+    expect(validateAclGraphProblems(problems)).toEqual([]);
+    expect(getAclGraphCardEntries(problems)).toHaveLength(9);
+    const html = ssr(<AclGraphAnalysis problems={problems} />);
+    expect(html).toContain(assessment.reason);
+    expect(html).not.toContain("48 张");
+  });
+
+  it("validates optional evidence metadata and all three claim levels without breaking legacy data", () => {
+    const problems = makeAclGraphProblems();
+    Object.assign(problems[0].papers[0].evidenceRefs[0], evidenceMetadata);
+    Object.assign(problems[0], { assessment: structuredClone(assessment) });
+    expect(validateAclGraphProblems(problems)).toEqual([]);
+    for (const level of ["A", "B", "C"]) {
+      Object.assign(problems[0].papers[0].evidenceRefs[0], { level });
+      expect(validateAclGraphProblems(problems)).toEqual([]);
+    }
+    Object.assign(problems[0].papers[0].evidenceRefs[0], { level: "proven", checkedAt: "2026-02-30", sourceRevision: "" });
+    Object.assign(problems[0], { assessment: { ...assessment, status: "solved_everywhere", validation: "" } });
+    const errors = validateAclGraphProblems(problems).join("\n");
+    for (const field of ["level", "checkedAt", "sourceRevision", "assessment.status", "assessment.validation"]) expect(errors).toContain(field);
+  });
+
+  it("keeps new counterexamples versioned and open proposals distinct from merged work", () => {
+    for (const problem of ACLGRAPH_PROBLEMS) {
+      expect(problem).toHaveProperty("definition.scenario");
+      expect(problem).toHaveProperty("assessment.observations");
+      expect(Object.keys(problem.definition ?? {})).toEqual(["scenario", "trigger", "object", "currentBehavior", "impact", "constraints", "priorWorkBoundary"]);
+      for (const ref of problem.assessment?.sourceRefs ?? []) {
+        expect(ref).toMatchObject({ level: "A", checkedAt: "2026-12-09", sourceRevision: expect.any(String), applicability: expect.any(String) });
+        expect(safeAnalysisUrl(ref.sourceUrl)).toBeTruthy();
+      }
+      expect(JSON.stringify(problem.gap)).not.toMatch(/仍然没有彻底解决|材料未覆盖\s*=\s*尚未彻底解决/);
+    }
+    for (const [id, state] of [
+      ["pr-vllm-ascend-22737", "merged"], ["pr-vllm-ascend-23481", "open"],
+      ["pr-vllm-ascend-23804", "open"], ["pr-vllm-63155", "merged"], ["pr-vllm-ascend-20427", "open"],
+    ]) {
+      const card = findAclGraphCardById(id)?.card;
+      expect(card).toMatchObject({ state });
+      expect(card?.evidenceRefs[0]).toMatchObject({ ...evidenceMetadata, sourceRevision: expect.any(String), applicability: expect.any(String) });
+      const html = ssr(<AclGraphAnalysis />, `?view=analysis&card=${id}`);
+      expect(html).toContain("2026-12-09");
+      expect(html).toContain("证据版本");
+    }
+    expect(findAclGraphCardById("paper-wisp2026")?.card).toMatchObject({ arxivId: "2606.21868v2", readDepth: "sections" });
+    expect(findAclGraphCardById("paper-freetoken2026")?.card).toMatchObject({ arxivId: "2608.16157v1", readDepth: "sections" });
+    expect(ACLGRAPH_PROBLEMS.find(p => p.id === "p6")).toHaveProperty("assessment.status", "no_candidate");
+    expect(ACLGRAPH_PROBLEMS.find(p => p.id === "p6")?.gap.researchOpportunity).toBe("");
+    expect(JSON.stringify(findAclGraphCardById("pr-vllm-ascend-23481")?.card)).toContain("0a7b5a3716f952c9f92e52f8c598a59d2ea4be99");
+    expect(JSON.stringify(findAclGraphCardById("pr-vllm-ascend-22737")?.card)).toContain("NPU 性能验证未完成");
+    expect(JSON.stringify(findAclGraphCardById("pr-vllm-ascend-20427")?.card)).toContain("测试在最新 main 同步前");
+    expect(JSON.stringify(findAclGraphCardById("pr-vllm-67279")?.card)).toContain("没有 Ascend 同类泄漏证明");
+  });
+
+  it("rejects incomplete suggested definitions and keeps state-only topics searchable", () => {
+    const problems = makeAclGraphProblems().slice(0, 1);
+    problems[0].papers = [];
+    problems[0].prs = [];
+    Object.assign(problems[0], { definition: { scenario: "场景" }, assessment: { ...assessment, reason: "已有控制器可以使用。" } });
+    expect(validateAclGraphProblems(problems).some(error => error.includes("definition.trigger"))).toBe(true);
+    expect(filterAclGraphProblems(problems, "all", "已有控制器").map(row => row.problem.id)).toEqual([problems[0].id]);
   });
 
   it.each<[string, (problems: AclGraphProblem[]) => void, string]>([
@@ -39,7 +120,7 @@ describe("ACL Graph analysis schema", () => {
     ["problem index", p => { p[1].index = p[0].index; }, "index: duplicate"],
     ["blank title", p => { p[0].title = " \t"; }, "title: expected a non-empty string"],
     ["blank summary", p => { p[0].papers[0].summaryLine = ""; }, "summaryLine: expected a non-empty string"],
-    ["blank gap", p => { p[0].gap.researchOpportunity = " "; }, "researchOpportunity: expected"],
+    ["missing opportunity field", p => { Reflect.deleteProperty(p[0].gap, "researchOpportunity"); }, "researchOpportunity: expected"],
     ["blank key takeaway", p => { p[0].gap.keyTakeaway = " "; }, "keyTakeaway: expected"],
     ["blank PR prose", p => { p[0].prs[0].optimization = ""; }, "optimization: expected"],
     ["blank paper method", p => { p[0].papers[0].method.keyIdea = ""; }, "keyIdea: expected"],
@@ -259,9 +340,12 @@ describe("analysis summaries and deep-linked modal content", () => {
         expect(html).not.toContain(escaped(card.evidenceRefs[0].quoteExcerpt));
       }
     }
-    for (const heading of ["背景（痛点与场景）", "现有工作局限", "研究机会（Research Gap）"]) expect(html.split(`<h3>${heading}</h3>`)).toHaveLength(7);
+    for (const heading of ["背景（痛点与场景）", "现有工作局限", "研究机会（Research Gap）"]) expect(html.split(`>${heading}</h3>`)).toHaveLength(7);
     for (const label of ["全文精读", "CCF-A · OSDI", "arXiv 预印本", "主干已合入", "原生支持"]) expect(html).toContain(label);
     for (const modalOnly of ["role=\"dialog\"", "Key Idea", "Design 1", "Ascend 适用性依据", fixtureProblems[0].prs[0].problem]) expect(html).not.toContain(modalOnly);
+    expect(html).toContain('class="acl-summary-authors"');
+    expect(html).toContain('class="acl-summary-orig"');
+    expect(html).not.toContain("证据版本");
   });
 
   it("opens a paper's complete three-part analysis and evidence from its deep link", () => {

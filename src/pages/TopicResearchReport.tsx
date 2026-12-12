@@ -1,8 +1,10 @@
+import PublicContentSelection from "./PublicContentSelection";
+import PublicNotesDrawer from "./PublicNotesDrawer";
+import { projectTopic, type PublicSelection } from "./public-content-source";
 import { ArrowRight, ArrowUpRight, BookOpen, Download, FileText, GitPullRequest, Sparkles } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import type { Topic } from "./TopicPages";
 import { safeTopicSource, loadFrozenVersion, revealTopicPart, reportOverview, sectionLead, type EvidenceDetail, type FrozenVersion, type Reference, type ResearchReport } from "./topic-report";
 import { EvidenceList, EvidenceTimeline } from "./TopicEvidence";
@@ -251,31 +253,17 @@ function ReportUpdateOverview({ report, topic }: { report: ResearchReport; topic
   </>;
 }
 
-export function TopicReportCard({ topic, report }: { topic: Topic; report: ResearchReport }) {
-  const papers = report.references.filter(ref => ref.kind === "paper").length;
-  return (
-    <TopicDirectoryCard
-      title={report.title}
-      description={report.abstract}
-      path={`/topics/${topic.id}`}
-      status="动态综述"
-      summary={<time dateTime={report.asOf}>{report.asOf}</time>}
-      detail={<>
-        {papers} 篇论文 · {report.gaps.length} 个研究方向 · 修订 {report.revision}
-        {report.researchQuestions[0] && <span>核心研究问题：{report.researchQuestions[0]}</span>}
-      </>}
-      repositories={topic.counts.byRepository}
-      sections={[{ label: "阅读报告" }]}
-    />
-  );
-}
+export { TopicReportCard } from "./TopicDirectoryCards";
 
 export default function TopicResearchReport({ topic, report, embedded = false }: { topic: Topic; report: ResearchReport; embedded?: boolean }) {
   const [query, setQuery] = useSearchParams();
+  const projection = useMemo(() => projectTopic(report), [report]);
   const read = query.get("read");
   const mode = read === "full" || (!embedded && read !== "brief") ? "full" : "brief";
   const [analysisOpen, setAnalysisOpen] = useState(mode === "full");
   const [historyRequested, setHistoryRequested] = useState(false);
+  const [noteSelection, setNoteSelection] = useState<PublicSelection | null>(null);
+  const [requestedNotes, setRequestedNotes] = useState<string[] | null>(null);
   useEffect(() => {
     if (mode === "full") setAnalysisOpen(true);
   }, [mode]);
@@ -334,10 +322,12 @@ export default function TopicResearchReport({ topic, report, embedded = false }:
     <button type="button" aria-pressed={mode === "brief"} onClick={() => changeMode("brief")}><Sparkles size={14} aria-hidden="true" />快速阅读</button>
   </div>;
   const body = (
+    <PublicContentSelection source={{ kind: "topic", id: topic.id, version: report.version }} blocks={projection}
+      onAddNote={setNoteSelection} onOpenNotes={setRequestedNotes}>
     <div className="survey-layout"><nav className="survey-toc" aria-label="专题报告目录"><span>本报告</span>{toc.map((part, index) => <ReportJump key={part.id} id={part.id} aria-current={query.get("part") === part.id ? "location" : undefined}><small>{String(index + 1).padStart(2, "0")}</small>{part.title}</ReportJump>)}<div className="survey-toc-note">可按研究问题阅读，引用编号可定位到对应来源。</div></nav><article id="survey-paper" tabIndex={-1} className="survey-paper" aria-label="动态报告正文">
       {embedded && <h2>{report.title}</h2>}
       <section id="survey-abstract" tabIndex={-1} className="survey-abstract">
-        <div className="survey-kicker">OVERVIEW</div><h2>摘要</h2><p>{report.abstract}</p>
+        <div className="survey-kicker">OVERVIEW</div><h2>摘要</h2><p data-report-pointer="/abstract">{report.abstract}</p>
         <div className="survey-questions">
           <h3>{isSpec ? "研究问题" : "这份报告回答什么"}</h3>
           {isSpec && <p className="specdec-academic-prose">推测解码的系统优化以保持目标模型输出与内部状态合法性为前提。本文先界定正确性，再考察候选生成和验证预算如何改变真实计算成本，最后讨论这些局部变化能否转化为可归因的服务性能收益。以下四个问题依此递进。</p>}
@@ -391,12 +381,12 @@ export default function TopicResearchReport({ topic, report, embedded = false }:
         </>}
       </section>
       <EvidenceDetails report={report} topicId={topic.id} />
-      {report.sections.map((section, index) => <details key={`${mode}-${section.id}`} open={mode === "full"} id={`survey-section-${index}`} tabIndex={-1} className="survey-body-section"><summary><span className="survey-kicker">{isSpec ? "章节" : "ANALYSIS"} {String(index + 1).padStart(2, "0")}</span><h2>{sectionTitle(section)}</h2>{mode === "brief" && <span className="survey-section-lead">{sectionLead(section.paragraphs[0] ?? "")}<span>展开分析</span></span>}</summary>{section.paragraphs.map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>)}{section.subsections?.map((subsection, subsectionIndex) => <section className="survey-analytical-subsection" key={subsection.title}>
+      {report.sections.map((section, index) => <details key={`${mode}-${section.id}`} open={mode === "full"} id={`survey-section-${index}`} tabIndex={-1} className="survey-body-section"><summary><span className="survey-kicker">{isSpec ? "章节" : "ANALYSIS"} {String(index + 1).padStart(2, "0")}</span><h2>{sectionTitle(section)}</h2>{mode === "brief" && <span className="survey-section-lead">{sectionLead(section.paragraphs[0] ?? "")}<span>展开分析</span></span>}</summary>{section.paragraphs.map((paragraph, paragraphIndex) => <p key={paragraphIndex} data-report-pointer={`/sections/${index}/paragraphs/${paragraphIndex}`}>{paragraph}</p>)}{section.subsections?.map((subsection, subsectionIndex) => <section className="survey-analytical-subsection" key={subsection.title}>
         <h3>{isSpec ? displaySpecDecSubsectionTitle(section.id, subsectionIndex, subsection.title) : subsection.title}</h3>
-        {subsection.paragraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}
+        {subsection.paragraphs.map((paragraph, i) => <p key={i} data-report-pointer={`/sections/${index}/subsections/${subsectionIndex}/paragraphs/${i}`}>{paragraph}</p>)}
         <div className="survey-section-sources"><span>小节依据</span><Citations ids={subsection.sourceIds} references={report.references} /></div>
       </section>)}
-      {section.conclusion && <p className="survey-chapter-conclusion"><strong>本章综合判断：</strong>{section.conclusion}</p>}
+      {section.conclusion && <p className="survey-chapter-conclusion" data-report-pointer={`/sections/${index}/conclusion`}><strong data-selection-ignore="true">本章综合判断：</strong>{section.conclusion}</p>}
       <div className="survey-section-sources"><span>本章来源</span><Citations ids={section.sourceIds} references={report.references} /></div></details>)}
       <section id="survey-gaps" tabIndex={-1}><div className="survey-kicker">RESEARCH AGENDA</div><h2>未解问题与未来方向</h2><p className="survey-muted">以下问题由本报告的证据推导，按可验证的研究假设呈现。证据覆盖不足不等于全领域尚无人解决；验证路径是后续研究方案。</p><div className="survey-gap-list">{report.gaps.map((gap, index) => <div className="survey-gap" key={gap.id} id={`survey-gap-${gap.id}`} tabIndex={-1}><header><span className="survey-gap-number">G{index + 1}</span><h3>{gap.title}</h3><span className={`survey-gap-status ${gap.status === "resolved" ? "resolved" : ""}`}>{gap.researchType === "evaluation-method" ? "统一评估方法" : gap.researchType === "mechanism-gap" ? "机制衔接缺口" : gapStatus[gap.status] ?? "待研究"}</span></header><dl><dt>观察与证据边界</dt><dd>{gap.observation}<Citations ids={gap.sourceIds} references={report.references} /></dd><dt>{gap.status === "hypothesis" ? "待验证假设" : "待回答的问题"}</dt><dd>{gap.question}</dd><dt>如何验证（方案）</dt><dd>{gap.validation}</dd>
 {gap.strongestKnown && <><dt>已有方法</dt><dd>{gap.strongestKnown}</dd></>}
@@ -406,7 +396,7 @@ export default function TopicResearchReport({ topic, report, embedded = false }:
 {gap.metrics && <><dt>观测指标</dt><dd>{gap.metrics}</dd></>}
 {gap.falsification && <><dt>证伪条件</dt><dd>{gap.falsification}</dd></>}
 </dl></div>)}</div></section>
-      <section id="survey-limitations" tabIndex={-1} className="survey-limitations"><h2>局限与证据边界</h2><ul>{report.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul></section>
+      <section id="survey-limitations" tabIndex={-1} className="survey-limitations"><h2>局限与证据边界</h2><ul>{report.limitations.map((limitation, i) => <li key={limitation} data-report-pointer={`/limitations/${i}`}>{limitation}</li>)}</ul></section>
       <IndependentReview report={report} />
       <section id="survey-references" tabIndex={-1}><div className="survey-kicker">REFERENCES</div><h2>参考文献与工程来源</h2><ol className="survey-references">{report.references.map((reference, index) => {
         const href = safeTopicSource(reference.url);
@@ -422,7 +412,11 @@ export default function TopicResearchReport({ topic, report, embedded = false }:
       {!embedded && <details id="survey-appendix" tabIndex={-1} className="survey-details survey-appendix"><summary><span>取材证据附录</span><small>{topic.entries.length} 项归档线索 · 可筛选并回溯日报</small></summary><p className="survey-muted">关键词归类用于发现线索，部分条目可能仅间接相关；报告采用的证据以参考文献和正文引用为准。归档覆盖 {topic.coverage.firstDay} 至 {topic.coverage.lastDay}。</p><EvidenceList entries={topic.entries} labels={topic.labels} /></details>}
       <ReportJump id="survey-top">返回报告开头 ↑</ReportJump><footer className="survey-footer">专题报告是研究交付物。可供下游团队引用、评估与继续研究；研究结论随新证据修订。</footer>
     </article></div>
+    </PublicContentSelection>
   );
+  const notesDrawer = <PublicNotesDrawer source={{ kind: "topic", id: topic.id, version: report.version }} selection={noteSelection}
+    onSelectionHandled={() => setNoteSelection(null)}
+    requestedNotes={requestedNotes} onRequestedNotesHandled={() => setRequestedNotes(null)} />;
   const previousRevision = readingSurvey(topic)?.update.previousRevision;
 
   const updateDate = report.changelog[report.changelog.length - 1]?.date;
@@ -468,6 +462,7 @@ export default function TopicResearchReport({ topic, report, embedded = false }:
         <ReportHistory topic={topic} report={report} current={current?.data} embedded requested={historyRequested} />
       </div>
     </details>
+    {notesDrawer}
   </div>;
 
   return <TopicDetailLayout
@@ -487,6 +482,7 @@ export default function TopicResearchReport({ topic, report, embedded = false }:
         <div className="survey-toolbar">{modeSwitch}{downloads}</div><p className="survey-reading-note" role="status">{mode === "brief" ? "速读：保留摘要、路线比较与研究问题；8节分析可逐节展开。".replace("8", String(report.sections.length)) : "精读：展开全部技术分析；可随时单独折叠。"} 引用编号可跳转来源并返回引用位置。</p><p className="survey-artifact-note" role="status">{current?.error ?? (current?.data ? `已核对网页与冻结稿一致 · 修订 ${report.revision} · ${report.version.slice(0, 12)}。下载文件与此版本绑定。` : "正在核对网页内容与冻结稿；核验完成后提供下载。")}</p>
       </div>
       {body}
+      {notesDrawer}
     </div>
   </TopicDetailLayout>;
 }

@@ -175,6 +175,9 @@ def authorize_answer_send(service, state, call_id):
                     )
                     if not state.allow_new_side_effects:
                         raise fail("stream_conflict")
+                    from ..local_files.policy import verify_selected_versions
+
+                    verify_selected_versions(db, control, state)
                     service.journal.verify_sources(
                         owner,
                         state.source_ids,

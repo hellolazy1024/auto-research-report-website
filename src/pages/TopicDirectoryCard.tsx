@@ -10,15 +10,29 @@ type Props = {
   summary?: ReactNode;
   detail?: ReactNode;
   repositories?: Readonly<Record<string, number>>;
+  repositoryLabels?: Readonly<Record<string, string>>;
   sections?: readonly { label: string; search?: string }[];
 };
 
+const repositoryColors = ["topic-directory-vllm", "topic-directory-ascend", "topic-directory-paper", "topic-directory-blue"];
+
 export default function TopicDirectoryCard({
-  title, description, path, status = "技术专题", summary, detail, repositories, sections,
+  title, description, path, status = "技术专题", summary, detail, repositories,
+  repositoryLabels = { vllm: "vLLM", "vllm-ascend": "vLLM Ascend" }, sections,
 }: Props) {
-  const vllmCount = repositories?.vllm ?? 0;
-  const ascendCount = repositories?.["vllm-ascend"] ?? 0;
-  const otherRepositories = Object.entries(repositories ?? {}).filter(([repository, count]) => !["vllm", "vllm-ascend"].includes(repository) && count > 0);
+  const breakdown = repositories && Object.entries(repositoryLabels).map(([id, label], index) => ({
+    id,
+    label,
+    count: repositories[id] ?? 0,
+    color: repositoryColors[index % repositoryColors.length],
+  }));
+  if (breakdown && repositories) {
+    for (const [id, count] of Object.entries(repositories)) {
+      if (!Object.hasOwn(repositoryLabels, id) && count > 0) {
+        breakdown.push({ id, label: id, count, color: "topic-directory-other" });
+      }
+    }
+  }
   return (
     <li className="topic-directory-card">
       <div className="topic-directory-card-top">
@@ -32,17 +46,13 @@ export default function TopicDirectoryCard({
         <p className="topic-directory-description">{description}</p>
         {detail && <p className="topic-directory-detail">{detail}</p>}
       </div>
-      {repositories && (
+      {breakdown && (
         <div className="topic-directory-evidence">
           <div className="topic-directory-ratio" aria-hidden="true">
-            {vllmCount > 0 && <span className="topic-directory-vllm" style={{ flex: vllmCount }} />}
-            {ascendCount > 0 && <span className="topic-directory-ascend" style={{ flex: ascendCount }} />}
-            {otherRepositories.map(([repository, count]) => <span key={repository} className="topic-directory-other" style={{ flex: count }} />)}
+            {breakdown.map(({ id, count, color }) => count > 0 && <span key={id} className={color} style={{ flex: count }} />)}
           </div>
           <div className="topic-directory-counts">
-            <span><i className="topic-directory-vllm" /> vLLM <strong>{vllmCount}</strong></span>
-            <span><i className="topic-directory-ascend" /> vLLM Ascend <strong>{ascendCount}</strong></span>
-            {otherRepositories.map(([repository, count]) => <span key={repository}><i className="topic-directory-other" /> {repository} <strong>{count}</strong></span>)}
+            {breakdown.map(({ id, label, count, color }) => <span key={id}><i className={color} /> {label} <strong>{count}</strong></span>)}
           </div>
         </div>
       )}

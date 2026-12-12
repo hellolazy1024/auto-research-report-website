@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from ..research.engine_client import EngineError
 from .cold_retention import PrivateJournalError
+from .control_schema import ControlSchemaError
 from .replay_scan import FIELD_KINDS, JSON_FIELDS, bounded_rows, references, replay_projection
 from .writer_metrics import writer_transaction
 
@@ -37,7 +38,16 @@ def _flock(fd, operation):
 
 Pathish = str | os.PathLike[str]
 RevocationKind = Literal[
-    "report", "note", "memory", "session", "kb_node", "pat", "role_epoch", "memory_suppression"
+    "report",
+    "note",
+    "memory",
+    "session",
+    "kb_node",
+    "pat",
+    "role_epoch",
+    "memory_suppression",
+    "local_file",
+    "judgment",
 ]
 MemberRole = Literal["viewer", "researcher", "maintainer", "admin"]
 MemberStatus = Literal["active", "disabled"]
@@ -47,9 +57,11 @@ KINDS = {
     "memory",
     "session",
     "kb_node",
+    "local_file",
     "pat",
     "role_epoch",
     "memory_suppression",
+    "judgment",
 }
 CONTROL_KINDS = {"report", "pat", "role_epoch"}
 PREFIX = "@revocation-v1:"
@@ -57,7 +69,7 @@ ZERO = "0" * 64
 MAX_FRAME = 16 * 1024
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _SELECTOR = re.compile(
-    r"(?:report|note|memory|session|kb_node|pat|role_epoch|memory_suppression|memory_scope|memory_condition):[0-9a-f]{64}\Z"
+    r"(?:report|note|memory|session|kb_node|pat|role_epoch|memory_suppression|memory_scope|memory_condition|local_file|judgment):[0-9a-f]{64}\Z"
 )
 _EVENT_KEYS = {
     "event_id",
@@ -1258,6 +1270,18 @@ def _meta_put(db, key, value, *, private=False):
 
 def _private_effect_present(db, event):
     kind, target = event["kind"], event["target_id"]
+    if (
+        kind == "judgment"
+        and not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='agent_research_judgments'"
+        ).fetchone()
+    ):
+        return private_identity_denied(db, kind, target)
+    if (
+        kind == "local_file"
+        and not db.execute("SELECT 1 FROM sqlite_master WHERE name='local_files'").fetchone()
+    ):
+        return False
     if kind == "memory_suppression":
         if event["min_version"] <= time():
             return True
@@ -1270,7 +1294,12 @@ def _private_effect_present(db, event):
     if not private_identity_denied(db, kind, target):
         return False
     for identity in _private_targets(db, event):
-        if kind == "note":
+        if kind == "judgment":
+            if db.execute(
+                "SELECT 1 FROM agent_research_judgments WHERE judgment_id=?", (identity,)
+            ).fetchone():
+                return False
+        elif kind == "note":
             if db.execute(
                 "SELECT 1 FROM highlight_notes WHERE note_id=? AND (deleted_at IS NULL OR highlight_text!='' OR note_markdown!='')",
                 (identity,),
@@ -1290,6 +1319,18 @@ def _private_effect_present(db, event):
                 return False
         elif kind == "kb_node":
             if db.execute("SELECT 1 FROM kb_nodes WHERE node_id=?", (identity,)).fetchone():
+                return False
+        elif kind == "local_file":
+            if db.execute(
+                "SELECT 1 FROM local_files WHERE file_id=? AND state!='deleted'", (identity,)
+            ).fetchone():
+                return False
+            database = next(
+                row[2] for row in db.execute("PRAGMA database_list") if row[1] == "main"
+            )
+            if _uuid(identity) and os.path.lexists(
+                Path(database).parent / "local-files" / (identity + ".raw")
+            ):
                 return False
         elif kind == "report":
             if db.execute(
@@ -1783,12 +1824,21 @@ def _scrub_note(store, db, identity, now, version):
 
 def _private_targets(db, event):
     kind, target = event["kind"], event["target_id"]
+    if (
+        kind == "judgment"
+        and not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='agent_research_judgments'"
+        ).fetchone()
+    ):
+        return set()
     table, column = {
         "report": ("kb_sources", "source_id"),
         "note": ("highlight_notes", "note_id"),
         "memory": ("agent_memories", "memory_id"),
         "session": ("agent_sessions", "session_id"),
         "kb_node": ("kb_nodes", "node_id"),
+        "local_file": ("local_files", "file_id"),
+        "judgment": ("agent_research_judgments", "judgment_id"),
     }[kind]
     targets = set(_targets(db, table, column, kind, target))
     if kind == "report" and not _uuid(target):
@@ -1842,7 +1892,17 @@ def _scrub_identity_copies(store, db, identities, now, *, kind=None):
         if row["source_id"] in identities
         or revocation_selector(kind, row["source_id"]) in identities
     }
+    if kind == "local_file":
+        from .user_kb_store import _derived_sources
+
+        sources |= {child for source in tuple(sources) for child in _derived_sources(db, source)}
     typed_identities = {kind: identities, "source": sources}
+
+    from ..agent_skills.material_manifest import revoke_manifests
+    from ..project_judgments.revocation import revoke_sources
+
+    revoke_manifests(db, sources)
+    revoke_sources(store, db, sources, now)
 
     def linked(target_type, target_id):
         return any(
@@ -1920,9 +1980,22 @@ def _scrub_identity_copies(store, db, identities, now, *, kind=None):
                     (row["_rowid"],),
                 )
             elif table == "kb_nodes":
+                if kind == "local_file":
+                    note = db.execute(
+                        "SELECT note_id,retention_class,kind FROM kb_nodes WHERE node_id=?",
+                        (target,),
+                    ).fetchone()
+                    if note and note["note_id"] and note["retention_class"] == "user_note":
+                        continue
                 store._delete_nodes(db, [target])
             elif table == "highlight_notes":
-                _scrub_note(store, db, target, now, row["version"])
+                if kind == "local_file":
+                    db.execute(
+                        "UPDATE highlight_notes SET highlight_text='',source_archived=1,updated_at=? WHERE note_id=?",
+                        (now, target),
+                    )
+                else:
+                    _scrub_note(store, db, target, now, row["version"])
 
 
 def _apply_private(db, event, data):
@@ -1937,6 +2010,27 @@ def _apply_private(db, event, data):
     kind, owner, target = event["kind"], event["owner_user_id"], event["target_id"]
     now, version = event["at_ns"] / 1_000_000_000, event["min_version"]
     store = _bound_kb(data, db)
+    if kind == "judgment":
+        from ..project_judgments.revocation import erase_judgment
+
+        with store.transaction(owner):
+            for identity in _private_targets(db, event):
+                erase_judgment(store, db, owner, identity, now)
+            _tombstone(db, kind, target, now, version)
+        return
+    if kind == "local_file":
+        from ..local_files.lifecycle import purge_file
+
+        with store.transaction(owner):
+            from ..local_files.schema import install_schema as install_local_files
+
+            install_local_files(db)
+            _tombstone(db, kind, target, now, version)
+            targets = _private_targets(db, event)
+        for identity in targets:
+            purge_file(store, db, owner, identity, now)
+        _rewrite_cold_sessions(store, owner, (kind, target), now=now)
+        return
     if kind == "memory_suppression":
         from .memory_records import replay_suppression
 
@@ -2011,6 +2105,9 @@ def _apply_private(db, event, data):
                     _tombstone(db, kind, revocation_selector(kind, descendant), now, version)
                 store._delete_nodes(db, descendants)
             elif kind == "session":
+                from ..agent_skills.run_revocation import revoke_scope
+
+                revoke_scope(db, reason="session_deleted", session=identity, now=now)
                 for row in db.execute(
                     "SELECT memory_id FROM agent_memories WHERE session_id=?", (identity,)
                 ):
@@ -2068,6 +2165,15 @@ def _owner_snapshot_apply(db, spool, cursors, data, owner):
         _reconcile_rewrites(store, owner)
     for frame in _frames(spool):
         event = frame["event"]
+        if (
+            event["owner_user_id"] == owner
+            and event["kind"] == "role_epoch"
+            and frame["seq"] > saved[frame["stream_id"]]["seq"]
+        ):
+            from ..agent_skills.run_revocation import revoke_scope
+
+            with writer_transaction(db):
+                revoke_scope(db, reason="authorization_revoked", epoch=event["min_epoch"])
         relevant = event["owner_user_id"] == owner and event["kind"] not in {
             "pat",
             "role_epoch",
@@ -2914,6 +3020,10 @@ def recovery_ready(
             cursors=cursors,
         )
     except RevocationError as exc:
+        return RecoveryStatus(
+            ready=False, code=exc.code, pending=None, owners_checked=checked, cursors=cursors
+        )
+    except ControlSchemaError as exc:
         return RecoveryStatus(
             ready=False, code=exc.code, pending=None, owners_checked=checked, cursors=cursors
         )

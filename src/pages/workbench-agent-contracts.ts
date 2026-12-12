@@ -1,5 +1,7 @@
+import type { LocalFileAnchor, LocalFileNoteTarget } from "./workbench-local-files-types";
 import type { RefObject } from "react";
 import { WorkbenchError, type WorkbenchApi, type MemberRole } from "./workbench-api";
+import type { ResearchQuality } from "./workbench-quality";
 
 export type { MemberRole } from "./workbench-api";
 export type AgentRole = MemberRole;
@@ -77,47 +79,81 @@ export interface AgentSession {
   consentVersion?: string | null; createdAt?: string; lastActiveAt?: string; archivedAt?: string | null; messageCount?: number;
 }
 export interface AgentSessionListPage { sessions: AgentSession[]; total?: number; limit?: number; offset?: number; hasMore?: boolean; }
+export interface AgentParagraph { text: string; citations: AgentCitation[]; }
 export interface AgentMessage {
   messageId: string; turnId: string; sessionId: string; role: "user" | "assistant" | "system";
   body: string; sourceRefs: string[]; createdAt: string; sourceRedacted?: boolean;
-  citations?: AgentCitation[]; references?: StructuredReferenceChip[];
+  paragraphs?: AgentParagraph[];
+  citations?: AgentCitation[]; citationNotice?: string | null; references?: StructuredReferenceChip[];
+  requestedSkill?: AgentSkillName | null;
 }
-export type AgentSessionDetail = AgentSession & { messages: AgentMessage[] };
-export type AgentTurnState = "prepared" | "reserved" | "running" | "completed" | "cancelled" | "failed";
+// Older injected clients may omit recovery fields; HTTP responses normalize them.
+export type AgentSessionDetail = AgentSession & { messages: AgentMessage[]; turns?: AgentTurn[]; turnsNextCursor?: string | null };
+export type AgentTurnState = "prepared" | "running" | "completed" | "cancelled" | "failed";
 export type AgentSettlementState = "pending" | "settled";
+export interface AgentSourceNotice { fileId: string; sourceState: "deleted" | "scope_unavailable"; message?: string; }
 export interface AgentTurn {
-  turnId: string; sessionId: string; state: AgentTurnState; eventsUrl?: string;
-  reservationId?: string; settlementState?: AgentSettlementState;
+  sourceNotices?: AgentSourceNotice[];
+  turnId: string; sessionId: string; state: AgentTurnState; errorCode: string | null; retryable: boolean;
+  settlementState: AgentSettlementState; lastEventId: string | null; eventsUrl: string;
+  createdAt: string; completedAt: string | null; userMessageId: string | null;
+  references: StructuredReferenceChip[]; excludedFileIds?: string[]; referencesUnavailable: boolean; replayStartSeq: number;
+  retryInput: (CreateAgentTurnInput & { references: StructuredReferenceChip[] }) | null;
+  requestedSkill?: AgentSkillName | null;
 }
-export type AgentSkillName = "kb_decision_search" | "report_section_reader" | "note_lookup" | "public_daily_search" | "research_query" | "decompose_report" | "compare_reports";
-export type StructuredReferenceKind = "report" | "section" | "note" | "daily_report";
+export const SAFE_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  invalid_request: "请求内容无效，请重新编辑。", state_conflict: "请求状态已改变，请刷新状态。",
+  version_conflict: "引用版本已改变，请重新选择资料。", unauthenticated: "请重新登录。",
+  authz_stale: "权限已更新，请重新登录。", forbidden: "当前无权执行此操作。", not_found: "请求或资料已不可用。",
+  idempotency_conflict: "原请求正在核对，请刷新状态。", stream_conflict: "当前连接较多，请刷新状态。",
+  stream_resume_unavailable: "执行状态已恢复，部分过程无法回放", stream_start_timeout: "连接未能及时建立，请重新提交请求。",
+  site_budget_exhausted: "全站试用额度暂不可用，请稍后重试或联系管理员", quota_exceeded: "当前请求次数较多，请稍后再试。",
+  rate_limited: "请求较频繁，请稍后再试。", provider_unavailable: "回答服务暂不可用，请稍后重试。",
+  answer_timeout: "回答生成超时，已停止本次请求。", answer_stream_interrupted: "回答连接中断，未能完成本次回答。",
+  answer_invalid_response: "回答服务返回的数据异常，本次回答未完成。", answer_empty: "回答服务未返回可用正文。",
+  tool_failed: "工具未能完成执行，请稍后重试。", internal_error: "请求未能完成，请稍后重试。",
+  cancelled: "已取消，未记录更细原因",
+  local_file_context_too_large: "所选内容超出本轮可处理范围，请缩小页码或问题范围；如勾选了多份文件，可适当减少选中文件。",
+};
+export function agentTurnErrorMessage(code: string | null): string {
+  return code && Object.hasOwn(SAFE_ERROR_MESSAGES, code) ? SAFE_ERROR_MESSAGES[code] : SAFE_ERROR_MESSAGES.internal_error;
+}
+export type AgentSkillName = "auto_retrieval" | "kb_decision_search" | "report_section_reader" | "note_lookup" | "feedback_lookup" | "public_daily_search" | "research_query" | "decompose_report" | "compare_reports";
+export type StructuredReferenceKind = "report" | "section" | "note" | "daily_report" | "public_selection" | "local_file";
 export interface StructuredReferenceChip {
   id: string; kind: StructuredReferenceKind; label: string; reportId?: string; reportVersion?: string;
   jsonPointer?: string; sectionId?: string; sectionTitle?: string; nodeId?: string; noteId?: string;
-  dailyReportId?: string; studyId?: string;
+  dailyReportId?: string; studyId?: string; anchor?: string; fileId?: string; parseVersion?: string;
 }
-export interface RetrievalTraceHit {
+export interface RetrievalTraceHit extends Partial<LocalFileAnchor> {
   resourceId: string; text: string; sourceId: string; sourceArchived: boolean; score: number | null;
   scoreKind?: "retrieval_relevance"; modelId: string | null; sourcePath: string; title: string; level: number;
   reportId?: string; sectionId?: string; jsonPointer?: string;
+  sourceType?: string; day?: string; url?: string; reportUrl?: string;
 }
-export interface AgentCitation {
+export interface TurnEvidence {
+  turnId: string; sessionId: string; status: "ready" | "unavailable" | "not_recorded";
+  hits: RetrievalTraceHit[]; unavailableCount?: number; truncated?: boolean; callsTruncated?: boolean;
+}
+export interface AgentCitation extends Partial<LocalFileAnchor> {
+  sourceDeleted?: boolean;
+  publicTarget?: { dailyReportId: string; anchor: string };
   citationId?: string; messageId?: string; resourceId?: string; url?: string; title?: string;
   sourcePath?: string; reportId?: string; sectionId?: string; jsonPointer?: string;
 }
-export interface CreateAgentTurnInput { message: string; tool?: AgentSkillName; arguments?: Record<string, unknown>; references?: StructuredReferenceChip[]; }
+export interface CreateAgentTurnInput { excludedFileIds?: string[]; message: string; tool?: AgentSkillName; arguments?: Record<string, unknown>; references?: StructuredReferenceChip[]; }
 export type AgentThinkingPhase = "planning" | "searching" | "retrieving" | "synthesizing" | "verifying" | "finalizing";
 export type AgentThinkingStatus = "started" | "in_progress" | "completed";
 export const AGENT_SSE_EVENT_TYPES = ["turn.started", "thinking.delta", "tool.called", "tool.result", "message.delta", "citation.attached", "memory.proposed", "memory.updated", "usage.recorded", "error", "turn.completed"] as const;
 export type AgentSSEEventType = typeof AGENT_SSE_EVENT_TYPES[number];
 export interface AgentSSEPayloads {
-  "turn.started": { sessionId: string; messageId: string; reservationId: string };
+  "turn.started": { sessionId: string; messageId: string; reservationId: string; requestedSkill?: AgentSkillName | null };
   "thinking.delta": { phase: AgentThinkingPhase; status: AgentThinkingStatus };
   "tool.called": { callId: string; tool: AgentSkillName; status: "started" | "pending_confirmation";
     confirmationHash?: string; argumentsDigest?: string; projectId?: string; query?: string; days?: ResearchDays; confirmationExpiresAt?: number };
   "tool.result": { callId: string; status: "completed" | "pending_confirmation"; result: Record<string, unknown> & { hits?: RetrievalTraceHit[]; mode?: string; sourceArchived?: boolean }; sourceArchived: boolean };
-  "message.delta": { messageId: string; text: string; sourceArchived?: boolean };
-  "citation.attached": AgentCitation;
+  "message.delta": { messageId: string; text: string; sourceArchived?: boolean; paragraphIndex?: number };
+  "citation.attached": AgentCitation & { paragraphIndex?: number };
   "memory.proposed": { proposalId: string; body: string; memoryType?: AgentMemoryType; sourceRefs?: string[] };
   "memory.updated": { memoryId: string; version: number; operation: "created" | "updated" | "confirmed" | "retracted" };
   "usage.recorded": { usageId: string; inputTokens: number; outputTokens: number; cachedTokens: number; tokens: number;
@@ -157,7 +193,8 @@ export interface ResearchDraft {
   confirmStartedAt?: number; confirmedAt?: number; rejectedAt?: number; reason?: string; lastErrorCode?: string;
   estimatedDurationBasis?: string | null;
 }
-export interface ResearchCard extends ResearchDraft {
+export interface ResearchCard extends ResearchDraft, Partial<ResearchQuality> {
+  title?: string;
   jobId?: string; studyId?: string; reportId?: string | null; reused?: boolean;
   job?: Record<string, unknown>; jobStatus?: string; stage?: string | null; stageHistory?: string[];
   progressPhase?: ResearchProgressPhase; reportReady?: boolean; reportArchived?: boolean;
@@ -182,7 +219,7 @@ export interface ExternalWebNoteTarget {
   selectors: [TextQuoteSelector] | [TextPositionSelector] | [TextQuoteSelector, TextPositionSelector] | [TextPositionSelector, TextQuoteSelector];
   reportId?: never; reportVersion?: never; sectionId?: never; dailyReportId?: never; anchor?: never;
 }
-export type PrivateNoteTarget = ReportNoteTarget | DailyReportNoteTarget | ExternalWebNoteTarget;
+export type PrivateNoteTarget = ReportNoteTarget | DailyReportNoteTarget | ExternalWebNoteTarget | LocalFileNoteTarget;
 interface PrivateNoteIdentity { externalNoteId: string; sourceApp: string; version: number; visibility: "private"; createdAt: string; updatedAt: string; }
 export interface PrivateNoteUpsertEvent extends PrivateNoteIdentity {
   operation: "upsert"; projectId?: string; target: PrivateNoteTarget; highlightText: string;
@@ -190,11 +227,12 @@ export interface PrivateNoteUpsertEvent extends PrivateNoteIdentity {
 }
 export type PrivateNoteIndexState = "pending" | "indexed" | "deleted" | "not_indexed";
 export type PrivateNoteItem = (PrivateNoteUpsertEvent | (PrivateNoteIdentity & { operation: "delete"; deletedAt: string }))
-  & { noteId: string; indexState: PrivateNoteIndexState };
-export interface PrivateNoteListPage { items: PrivateNoteItem[]; nextCursor: string | null; hasMore: boolean; }
+  & { noteId: string; indexState: PrivateNoteIndexState; sourceDeleted?: boolean; sourceUnavailable?: boolean; sourceState?: "available" | "deleted" | "scope_unavailable"; sourceMessage?: string | null };
+export interface NoteQuota { used: number; limit: number; remaining: number; }
+export interface PrivateNoteListPage { quota?: NoteQuota; items: PrivateNoteItem[]; nextCursor: string | null; hasMore: boolean; }
 export interface PrivateNoteWriteReceipt {
   requestId: string; externalNoteId: string; sourceApp: string; version: number;
-  status: "applied" | "deleted" | "duplicate" | "ignored_stale" | "version_conflict" | "source_deleted" | "report_archived";
+  status: "applied" | "deleted" | "duplicate" | "ignored_stale" | "version_conflict" | "source_deleted" | "report_archived" | "note_limit_reached";
   noteId: string | null; indexState: PrivateNoteIndexState; currentVersion?: number; errorCode?: string;
 }
 export type NotesPatScope = "notes:read" | "notes:write";
@@ -220,10 +258,11 @@ export interface AgentMemoryItem {
 export interface AgentMemoryListPage { items: AgentMemoryItem[]; limit: number; offset: number; hasMore: boolean; }
 export interface AgentMemoryPatchInput { body: string; version: number; confirm?: boolean; memoryType?: AgentMemoryType; }
 export interface SessionMemoryModeResult { sessionId: string; memoryMode: MemoryMode; consentVersion: string | null; }
-export interface NotesListParams { sourceApp?: string; projectId?: string; reportId?: string; includeTombstones?: boolean; limit?: number; cursor?: string; }
+export interface NotesListParams { sourceApp?: string; projectId?: string; reportId?: string; fileId?: string; sessionId?: string; includeTombstones?: boolean; limit?: number; cursor?: string; }
 export interface MemoryListParams { status?: "proposed" | "committed" | "confirmed" | "retracted"; studyId?: string; projectId?: string; limit?: number; offset?: number; q?: string; kind?: "preference" | "research_finding"; }
 export interface AgentWriteOptions { idempotencyKey: string; signal?: AbortSignal; }
 export interface NotesClientLike {
+  getQuota?(signal?: AbortSignal): Promise<NoteQuota | undefined>;
   listItems(params?: NotesListParams, signal?: AbortSignal): Promise<PrivateNoteListPage>;
   getItem(externalNoteId: string, sourceApp: string, signal?: AbortSignal): Promise<PrivateNoteItem>;
   upsertItem(event: PrivateNoteUpsertEvent, options: AgentWriteOptions): Promise<PrivateNoteWriteReceipt>;

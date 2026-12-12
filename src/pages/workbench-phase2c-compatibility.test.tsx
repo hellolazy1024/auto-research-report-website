@@ -35,12 +35,26 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const denied = (status: number, code: string) => json({ detail: { code, message: "Access rejected" } }, status);
 class Channel {
   seq = 0;
+  body = "";
+  messageId = "";
   controller!: ReadableStreamDefaultController<Uint8Array>;
   cancelled = vi.fn();
   response = new Response(new ReadableStream<Uint8Array>({ start: controller => { this.controller = controller; }, cancel: this.cancelled }), { headers: { "Content-Type": "text/event-stream" } });
   constructor(readonly turnId: string) {}
   emit(event: AgentSSEEventType, payload: unknown) {
     const seq = ++this.seq;
+    // The completed answer is durable server history before the terminal frame.
+    if (event === "message.delta") {
+      const delta = payload as { messageId: string; text: string };
+      this.body += delta.text; this.messageId = delta.messageId;
+    }
+    if (event === "turn.completed") {
+      const detail = details[turnSessions[this.turnId]];
+      if (detail && this.body && !detail.messages.some(message => message.turnId === this.turnId && message.role === "assistant")) {
+        detail.messages.push({ messageId: this.messageId, turnId: this.turnId, sessionId: detail.sessionId,
+          role: "assistant", body: this.body, sourceRefs: [], createdAt: STAMP });
+      }
+    }
     const bytes = new TextEncoder().encode(`id: ${this.turnId}:${seq}\nevent: ${event}\ndata: ${JSON.stringify({ v: 1, turnId: this.turnId, seq, at: STAMP, payload })}\n\n`);
     // Exercise the real decoder with byte boundaries inside Unicode strings.
     for (let start = 0; start < bytes.length; start += 7) this.controller.enqueue(bytes.slice(start, start + 7));
@@ -48,6 +62,7 @@ class Channel {
 }
 let session: Session | undefined;
 let details: Record<string, AgentSessionDetail>, memories: AgentMemoryItem[], notes: PrivateNoteItem[], cards: ResearchCard[];
+let turnSessions: Record<string, string>;
 let fetcher: ReturnType<typeof vi.fn<typeof fetch>>, channels: Channel[], archived: boolean;
 let intercept: ((path: string, init: RequestInit) => Response | Promise<Response> | undefined) | undefined;
 const memory = (memoryId = "m1", state: AgentMemoryItem["state"] = "committed"): AgentMemoryItem => ({ memoryId, sessionId: "s1", body: `PRIVATE_MEMORY_${memoryId}`,
@@ -83,7 +98,7 @@ beforeEach(async () => {
   const { Blob: FetchBlob } = await import(/* @vite-ignore */ bufferModule);
   vi.stubGlobal("Blob", FetchBlob);
   browserPrimitives(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(STAMP));
-  session = login(); archived = false; channels = []; notes = []; memories = [memory()]; cards = []; intercept = undefined;
+  session = login(); archived = false; channels = []; notes = []; memories = [memory()]; cards = []; turnSessions = {}; intercept = undefined;
   details = Object.fromEntries(["s1", "solo"].map(id => [id, { sessionId: id, studyId: id === "solo" ? null : "p1", title: id === "solo" ? "独立对话" : "集成对话",
     memoryMode: "confirm_first", consentVersion: null, createdAt: STAMP, messages: [] }]));
   fetcher = vi.fn(async (input, init = {}) => {
@@ -116,7 +131,11 @@ beforeEach(async () => {
     let match = /^\/api\/agent\/sessions\/([^/]+)\/memory-mode$/.exec(path);
     if (match) { const result = { sessionId: match[1], memoryMode: body.memoryMode, consentVersion: body.consentVersion ?? null }; details[match[1]] = { ...details[match[1]], ...result }; return json(result); }
     match = /^\/api\/agent\/sessions\/([^/]+)\/turns$/.exec(path);
-    if (match) { const turnId = `t${turnPosts().length}`; return json({ turnId, sessionId: match[1], state: "running", eventsUrl: `/api/agent/turns/${turnId}/events` }, 201); }
+    if (match) {
+      const turnId = `t${turnPosts().length}`; turnSessions[turnId] = match[1];
+      details[match[1]].messages.push({ messageId: `${turnId}:user`, turnId, sessionId: match[1], role: "user", body: body.message, sourceRefs: [], createdAt: STAMP, references: body.references });
+      return json({ turnId, sessionId: match[1], state: "running", eventsUrl: `/api/agent/turns/${turnId}/events` }, 201);
+    }
     match = /^\/api\/agent\/turns\/([^/]+)\/events$/.exec(path);
     if (match) { const channel = new Channel(match[1]); channels.push(channel); return channel.response; }
     match = /^\/api\/agent\/sessions\/([^/]+)\/research-cards$/.exec(path);
@@ -222,6 +241,8 @@ describe("Phase 2C real A/B/C compatibility", () => {
     await emit(channel, "memory.proposed", { proposalId: "m1", body: memories[0].body, memoryType: "conclusion", sourceRefs: ["j1"] });
     await emit(channel, "turn.completed", { status: "completed", settlementState: "settled" });
     expect(screen.getByText("PRIVATE_ASSISTANT_ANSWER📝")).toBeTruthy();
+    expect(calls("/api/agent/sessions/s1").length).toBeGreaterThanOrEqual(2);
+    expect(details.s1.messages.find(message => message.role === "assistant")?.body).toBe("PRIVATE_ASSISTANT_ANSWER📝");
     expect(screen.queryByRole("article", { name: "长期记忆提议" })).toBeNull();
     await click("我的记忆");
     const drawer = await screen.findByRole("dialog", { name: "我的记忆" }); await within(drawer).findByText("PRIVATE_MEMORY_m1");
@@ -250,11 +271,13 @@ describe("Phase 2C real A/B/C compatibility", () => {
     Object.assign(cards[0], { progressPhase: "ready", reportReady: true }); fireEvent.click(within(progress).getByRole("button", { name: "刷新研究状态" })); await settle();
     fireEvent.click(within(progress).getByRole("button", { name: "打开报告" })); await structured(); expect(calls(/\/j2\/report\.json$/)).toHaveLength(1);
   });
-  it("derives a nested section locally without a draft, turn, or billable confirmation", async () => {
+  it("explains unsupported nested section research without creating an unbound confirmation", async () => {
     mountWorkbench("/research?project=p1&session=s1&job=j1"); await readyAgent(); await structured();
     const section = document.querySelector<HTMLElement>(`[data-report-section-anchor="${NESTED_SECTION}"]`)!;
     fireEvent.click(within(section).getByRole("button", { name: "基于此节再做深度研究" })); await settle();
-    expect(screen.getByRole("region", { name: "深度研究确认" }).textContent).toContain("深度研究");
+    expect((within(section).getByRole("button", { name: "基于此节再做深度研究" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(section).getByText(/暂不支持携带报告章节来源/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "深度研究确认" })).toBeNull();
     expect(turnPosts()).toHaveLength(0); expect(calls(/\/research-drafts$/, "POST")).toHaveLength(0); expect(calls(/\/confirm$/, "POST")).toHaveLength(0);
   });
   it("retains authored notes after 30-day archival and preserves Viewer-only cleanup actions", async () => {

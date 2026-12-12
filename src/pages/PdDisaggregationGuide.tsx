@@ -157,6 +157,22 @@ export default function PdDisaggregationGuide() {
       <h2>什么时候应该允许 D 做 Prefill？</h2>
       <p>多轮工具调用后，D 可能已经保有长历史，只收到一小段新输入。继续使用专用 P 时，可在满足缓存身份和租约条件时把历史 KV 从 D 拉回 P，补算后再把新 KV 交给 D。让 D 就地补算可以避开往返，但会占用已有生成批次的时间。另一种需求是突发长队列，即使没有可复用历史，也可能把部分新请求转给 D，并按可接受的生成间隔限制每轮 Prefill 的工作量。</p>
       <p>这类<strong>灵活分离</strong>保有专用 P 池，同时允许部分请求使用兼顾 Prefill 的 D。调整每条请求的执行位置、改变单条请求使用的设备数、改变整个集群的 P/D 配比，是不同时间尺度上的决策。判断本地路径能否采用，要同时看新请求节省的等待和既有请求承担的生成时延。<Link to={topicLink("flexible-execution")}>阅读多轮路由与突发分流</Link></p>
+      <h3>已在 D₀ 算了几个 chunk，接下来谁算？</h3>
+      <p>设 D₀ 保存着一条会话的历史。工具返回一段长文本，D₀ 已为前两个输入块写好 KV。这时它的解码负载升高，而 D₁ 刚结束一批请求。后面的块既要访问历史，也要访问刚写好的前两个块。比较四条路径时，先查接收方<strong>实际缺失的有效块</strong>，再看由谁执行下一步 Decode。</p>
+      <dl className="pd-metrics">
+        <div><dt>D₀ 继续</dt><dd>复用已在本地的页。可缩小 chunk 或暂缓输入，为正在生成的其他请求留出步时延。剩余输入很短时，这条路径最省交接。</dd></div>
+        <div><dt>专用 P 代算，回 D₀ 生成</dt><dd>P 取得它缺的历史与本轮前缀，完成后缀。若 D₀ 保留原页，只需让它读到新生成的 KV。Memory Plane 同样可能加快这条路径。</dd></div>
+        <div><dt>D₁ 代算，回 D₀ 生成</dt><dd>D₁ 取得缺页，算完把新增 KV 交回。适合 D₀ 短时拥塞且会话仍应留在原处的情形。回传等待可能落在首、次 token 之间。</dd></div>
+        <div><dt>D₁ 接管后续生成</dt><dd>D₁ 取得缺页后完成 Prefill 并开始 Decode，省去本轮回传。还需预留输出增长的显存，并把下一轮路由到持有有效状态的位置。</dd></div>
+      </dl>
+      <p><strong>盈亏算例。</strong> 假设 D₁ 接管后续生成，可比留在 D₀ 少等和少算 25 ms。若固定交接耗时 5 ms，还剩 20 ms 搬数据。单向复制、无计算重叠时，缺 2 GB 的有效带宽须超过 100 GB/s 才能更快，若只缺 0.2 GB，则须超过 10 GB/s。这里用十进制 GB，均为教学假设。实测应取排队或计算掩盖后仍落在关键路径上的时间，并和同条件下的专用 P 比较。</p>
+      <p><strong>昇腾 Memory Plane 的条件。</strong> CloudMatrix384 的公开实现用 UB 访问共享 DRAM 中的历史 KV，活跃 P→D 交接则走独立 RDMA 平面。要让 D₁ 轮中续算，还需验证当前 chunk 各层均已写完、页在交接时保持有效、两端分片可用、同一进度只有一个写入者。分别测本地 HBM 命中、从池拉入 HBM，以及算子支持时直接读远端页。最后一种路径还可能在后续 chunk 或 Decode 中重复读。用正常解码和并发搬运下从 D₀ 提交到 D₁ 真正开算的 P99，判断空档能否利用。</p>
+      <ul className="pd-evidence-links" aria-label="轮中交接的调研与平台依据">
+        <li><Link to={topicLink("multiturn-handoff")}>比较已有切点策略、实验规模和轮中改派的验证方法</Link></li>
+        <li><a href="https://arxiv.org/html/2506.12708v3#S4.SS3.SSS3" target="_blank" rel="noreferrer">CloudMatrix-Infer §4.3.3 · 活跃 KV 交接</a></li>
+        <li><a href="https://arxiv.org/html/2506.12708v3#S4.SS4.SSS2" target="_blank" rel="noreferrer">CloudMatrix-Infer §4.4.2 · 历史 KV 池</a></li>
+        <li><a href="https://github.com/Ascend/memfabric_hybrid/blob/004d9317289fe99bd6bf13def0500b3fa3795ccc/README.md" target="_blank" rel="noreferrer">昇腾 MemFabric · 可用的传输方向与基准设置</a></li>
+      </ul>
     </section>
   </article>;
 }

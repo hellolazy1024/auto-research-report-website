@@ -4,26 +4,399 @@
     {
       "counts": {
         "byLabel": {
-          "capture": 4,
-          "lifecycle": 2,
-          "metadata": 3,
-          "resources": 2
+          "runtime": 6,
+          "metadata": 7,
+          "capture": 9,
+          "lifecycle": 6,
+          "resources": 6
         },
         "byRepository": {
-          "vllm-ascend": 11
+          "vllm-ascend": 19,
+          "vllm": 15
         },
         "manualExcluded": 0,
-        "manualIncluded": 8,
-        "total": 11
+        "manualIncluded": 31,
+        "total": 34
       },
       "coverage": {
-        "days": 21,
         "firstDay": "2026-10-22",
-        "lastDay": "2026-11-11",
-        "prs": 520
+        "lastDay": "2026-12-10",
+        "days": 50,
+        "prs": 1369,
+        "distinctPrs": 1334,
+        "calendarDays": 50,
+        "scope": "catalog_current_daily_reports; days=archived days; prs=flow occurrences, not selected candidates"
       },
       "description": "研究昇腾捕获与回放如何削减主机开销，以及动态元数据、执行顺序、图资源和证据归因的边界。",
       "entries": [
+        {
+          "day": "2026-12-06",
+          "version": "bc02be6b9a2e0e6ebe0dc1ae2f24f02de68e2f12848aca9fcb70a61b013b5b48",
+          "stage": "speculative",
+          "number": "A2",
+          "workId": "github:vllm-project/vllm-ascend#24770",
+          "title": "统一草稿请求计数以修复空闲数据并行位重放崩溃",
+          "label": "runtime",
+          "method": "manual",
+          "reason": "空闲数据并行位的草稿计数与重放（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：全量重放现在发布其准备使用的请求数，草稿注意力元数据构建统一通过共享取值接口读取该计数；没有发布计数时回退到实时批次。草稿与目标相关两条推测路径共用同一辅助模块，使全量重放、即时执行和图捕获路径采用同一请求数。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/24770",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-12-06",
+          "version": "bc02be6b9a2e0e6ebe0dc1ae2f24f02de68e2f12848aca9fcb70a61b013b5b48",
+          "stage": "startup",
+          "number": "V5",
+          "workId": "github:vllm-project/vllm#70926",
+          "title": "在捕获阶段写入令牌旋转索引以消除越界读取",
+          "label": "runtime",
+          "method": "manual",
+          "reason": "捕获时的旋转索引初始化与越界（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：在捕获期间执行急切断点时，将令牌旋转索引写为从零开始的连续序号，使索引器在首次读取前拿到有效范围；该写入仅在捕获激活且当前流未处于捕获时执行，重放与常规急切执行路径不变，服务期间不进入该分支。",
+          "url": "https://github.com/vllm-project/vllm/pull/70926",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-12-05",
+          "version": "6a4b20e193a5e05ad245b83d4946b221b242441542ab3fc3ad8674bb82d27012",
+          "stage": "decode",
+          "number": "A2",
+          "workId": "github:vllm-project/vllm-ascend#24588",
+          "title": "调整辅助流等待事件位置以修复图重放设备错误",
+          "label": "runtime",
+          "method": "manual",
+          "reason": "辅助流事件等待位置与重放错误（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：把辅助流等待事件移到流切换之前，修复图重放时的设备错误。原先在切换后的当前流上等待，重放时辅助流分配无法被图池跟踪。现在改为在捕获流上等待同一事件，使重放时能正确跟踪辅助流分配。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/24588",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-12-01",
+          "version": "de3a19ea352502dd9cc6181a86652eac5c40cbec385bdedc4bfc1e87a0d8e436",
+          "stage": "speculative",
+          "number": "A10",
+          "workId": "github:vllm-project/vllm-ascend#23110",
+          "title": "跳过全图重放前重复的草稿注意力元数据构建",
+          "label": "metadata",
+          "method": "manual",
+          "reason": "全图重放前草稿元数据重复构建（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：仅当提议走全图重放、使用昇腾 DFlash 图管理器且草稿后端集合非空并全部为 DeepSeek V4.1 缓存后端时，跳过第一次构建，由该图管理器沿用现有缓冲与填充形状为全图重放构建元数据；捕获、即时执行、分段以及混合或其他后端仍走原有路径。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/23110",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-12-01",
+          "version": "de3a19ea352502dd9cc6181a86652eac5c40cbec385bdedc4bfc1e87a0d8e436",
+          "stage": "startup",
+          "number": "V4",
+          "workId": "github:vllm-project/vllm#68467",
+          "title": "为仅量化专家层的 gpt-oss 自动启用可拆分 CUDA 图",
+          "label": "capture",
+          "method": "manual",
+          "reason": "专家量化与可拆分 CUDA 图配置（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：将自动启用检查改为仅额外放行 gpt-oss MXFP4，避免其 BF16 投影在编译前向中冻结运行时矩阵块查找；量化配置覆盖线性层时仍不启用，只量化专家层的配置仍可放行，普通 mxfp4 简写和其他量化方式继续排除。",
+          "url": "https://github.com/vllm-project/vllm/pull/68467",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-26",
+          "version": "c26613d67c825470d65ba07a533739ccf5e75ba3d347a43a05eb715d854b5605",
+          "stage": "scheduling",
+          "number": "V8",
+          "workId": "github:vllm-project/vllm#64311",
+          "title": "为DeepSeek-OCR2视觉编码器加入图捕获与重放",
+          "label": "capture",
+          "method": "manual",
+          "reason": "视觉编码器图捕获与重放（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：复用现有编码器图接口，为 DeepSeek-OCR2 视觉编码器加入 CUDA 图捕获与重放，并支持按词元预算和每批视觉项上限配置多路径图。",
+          "url": "https://github.com/vllm-project/vllm/pull/64311",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-25",
+          "version": "3d1b88ee7c7e21bb551bb18d8aeebe70ec2a1e817602c693581145e83c8c2f2b",
+          "stage": "decode",
+          "number": "A13",
+          "workId": "github:vllm-project/vllm-ascend#23192",
+          "title": "按物理行数重建 QSA 元数据以修复全图重放重复输出",
+          "label": "metadata",
+          "method": "manual",
+          "reason": "物理行数与全图元数据重建（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：在全图重放且输入行数多于活跃行数时，改用物理输入行数构建 QSA 元数据，使索引器与分块缓冲区对齐捕获形状；CPU 查询边界仍停在活跃词元数，填充行保持不映射。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/23192",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-25",
+          "version": "3d1b88ee7c7e21bb551bb18d8aeebe70ec2a1e817602c693581145e83c8c2f2b",
+          "stage": "scheduling",
+          "number": "V8",
+          "workId": "github:vllm-project/vllm#69795",
+          "title": "对齐 CUDA 图捕获与重放的输入参数",
+          "label": "metadata",
+          "method": "manual",
+          "reason": "捕获与重放的输入参数一致性（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：捕获时按运行时路径选择输入：首流水线级若模型支持多模态或提示嵌入且不要求原始标识，则清空输入标识并只保留嵌入，同时固定模型输入字典的键顺序。要求原始标识的视觉语言模型、非首流水线级及自备嵌入的模型状态仍沿用原有输入约定。",
+          "url": "https://github.com/vllm-project/vllm/pull/69795",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-24",
+          "version": "fc7c87d675badef2d4d3484f86c9b0e2b7d29d8c8f8285f3fe32888351cd1575",
+          "stage": "prefill",
+          "number": "V13",
+          "workId": "github:vllm-project/vllm#68944",
+          "title": "按缩减令牌数重放 Gemma3n 跨解码器分段图",
+          "label": "runtime",
+          "method": "manual",
+          "reason": "按实际令牌数重放跨解码器分段图（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：在调用跨解码器前，把前向上下文中的批描述符临时替换为缩减后的填充令牌数，使分段图按该尺寸派发，调用后恢复原描述符。快速预填充未启用、整图、微批或 LoRA 场景下该替换不改变行为。",
+          "url": "https://github.com/vllm-project/vllm/pull/68944",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-21",
+          "version": "bb57f3ab2ea26792c2b235d7d42e77f4817466f08347747392ccd9e5cbea06dc",
+          "stage": "scheduling",
+          "number": "V5",
+          "workId": "github:vllm-project/vllm#68831",
+          "title": "为 Qwen3-Omni 音频塔接入编码器 CUDA 图",
+          "label": "capture",
+          "method": "manual",
+          "reason": "音频塔编码器 CUDA 图（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：把音频塔的变换器层和输出投影纳入图捕获，卷积前端仍即时执行。仅为经验证的两类注意力后端启用图，超出词元预算或条目上限的批次回退即时执行。",
+          "url": "https://github.com/vllm-project/vllm/pull/68831",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-19",
+          "version": "71d8612205916e560ac76d3573aa68f5e0e0f44f5cbafa25f3a8ba2fa9a1939c",
+          "stage": "startup",
+          "number": "A1",
+          "workId": "github:vllm-project/vllm-ascend#21921",
+          "title": "在分段图模式下启用静态与超级内核编译",
+          "label": "lifecycle",
+          "method": "manual",
+          "reason": "分段图静态编译与启动准备成本（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：取消分段图模式下对静态内核与超级内核开关的强制关闭，让用户配置直接生效；同时把该模式下的符号范围改为图捕获尺寸，使预填形状按捕获尺寸编译，其余路径仍沿用解码批大小。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/21921",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-19",
+          "version": "71d8612205916e560ac76d3573aa68f5e0e0f44f5cbafa25f3a8ba2fa9a1939c",
+          "stage": "startup",
+          "number": "V6",
+          "workId": "github:vllm-project/vllm#66578",
+          "title": "在分段图中跳过融合解码并预热瘦矩阵乘法工作区",
+          "label": "lifecycle",
+          "method": "manual",
+          "reason": "分段图融合边界与工作区预热（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：在分段CUDA图内跳过融合解码路径，改走未融合路径；同时在分配KV缓存时提前预热瘦矩阵乘法工作区，使可扩展KV缓存这条自带分配回调、绕过原预热位置的路径也能在捕获前建好工作区。",
+          "url": "https://github.com/vllm-project/vllm/pull/66578",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-18",
+          "version": "d8db06dde8101c5c37ce91b1c26617052fa58a291440fd51816f4cd6130c4822",
+          "stage": "decode",
+          "number": "A7",
+          "workId": "github:vllm-project/vllm-ascend#18604",
+          "title": "为单卡昇腾引入精确专家卸载以容纳超显存 MoE 模型",
+          "label": "resources",
+          "method": "manual",
+          "reason": "专家卸载的稳定槽位与支持域（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：将路由专家权重和量化尺度放在锁页主机内存，按路由精确载入每层固定NPU槽位，不替换或丢弃专家；预填充、混合批次和解码溢出时复用全专家池。默认关闭，需设常驻槽位数；仅V2单工作进程的即时执行或解码ACL图。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/18604",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-17",
+          "version": "33661be8bbf3338c688d0227fd2c0322e4294d7de02334bb1ae3842fac99cfff",
+          "stage": "startup",
+          "number": "A1",
+          "workId": "github:vllm-project/vllm-ascend#21176",
+          "title": "同步批量不变注意力工作区查询以修复图捕获失败",
+          "label": "lifecycle",
+          "method": "manual",
+          "reason": "工作区查询与捕获前同步（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：初始化时把工作区查询一并绑定到批量不变版本，使图捕获按正确算子估算显存。若已安装的批量不变算子包不含该查询，则绑定一个首次调用即报错的占位实现，避免静默按非批量不变查询分配；即时执行与分段图捕获不调用该查询，不受影响。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/21176",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-17",
+          "version": "33661be8bbf3338c688d0227fd2c0322e4294d7de02334bb1ae3842fac99cfff",
+          "stage": "startup",
+          "number": "V5",
+          "workId": "github:vllm-project/vllm#67903",
+          "title": "解除混合图尺寸上限以恢复推测解码低延迟",
+          "label": "capture",
+          "method": "manual",
+          "reason": "混合图尺寸上限与推测解码（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：移除该保护条件，让混合分段图按全部配置尺寸重新捕获；宽于单请求校验容量的行由KDA元数据构建器转入非投机路径，不进入RecoverSSM校验。代价是每卡约增加零点五七吉布图池内存，GDN路径若未做同样分流则仍需保留上限。",
+          "url": "https://github.com/vllm-project/vllm/pull/67903",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-17",
+          "version": "33661be8bbf3338c688d0227fd2c0322e4294d7de02334bb1ae3842fac99cfff",
+          "stage": "decode",
+          "number": "V29",
+          "workId": "github:vllm-project/vllm#67489",
+          "title": "为超出图捕获的解码批次固定单次切分以消除显存溢出",
+          "label": "resources",
+          "method": "manual",
+          "reason": "捕获容量以外的解码切分与显存（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：把超出图捕获尺寸的解码批次切分数固定为 1，不再让 FA3 自行规划，从而去掉未使用的切分累加缓冲；图捕获尺寸以内的批次仍按原规则取最大切分数，分段图模式下保持 0。启用强制即时执行或关闭图模式时行为不变，KV 缓存容量前后均为 26766 块。",
+          "url": "https://github.com/vllm-project/vllm/pull/67489",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-17",
+          "version": "33661be8bbf3338c688d0227fd2c0322e4294d7de02334bb1ae3842fac99cfff",
+          "stage": "prefill",
+          "number": "V8",
+          "workId": "github:vllm-project/vllm#63086",
+          "title": "为 Kimi-K3 视觉塔接入编码器图重放",
+          "label": "capture",
+          "method": "manual",
+          "reason": "视觉塔编码器图重放（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：为 Kimi-K3 条件生成模型实现编码器图接口，把视觉塔与投影器的前向捕获成图后重放，按输出长度分档自动推断预算。该能力需显式开启，默认关闭；自动预算上限为 512 个词元，超出部分仍走原有逐算子路径。",
+          "url": "https://github.com/vllm-project/vllm/pull/63086",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-15",
+          "version": "2fc6b0de3c35895956e1390fa8c9d75a5559f4cfea599b553258b97df46f4153",
+          "stage": "decode",
+          "number": "V5",
+          "workId": "github:vllm-project/vllm#63483",
+          "title": "为纯张量并行引入双批次重叠以隐藏全归约等待",
+          "label": "resources",
+          "method": "manual",
+          "reason": "双批次重叠的通信与图执行边界（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：在新版模型运行器上启用双批次重叠：超过预填充阈值的长步拆成两个微批次，每个微批次的全归约在通信流上执行，同时另一微批次继续计算，两者交替让出。多模态模型的视觉编码器不参与拆分；拆分步不走计算图捕获，解码步在阈值高于批大小时保留计算图。",
+          "url": "https://github.com/vllm-project/vllm/pull/63483",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-13",
+          "version": "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb",
+          "stage": "scheduling",
+          "number": "A1",
+          "workId": "github:vllm-project/vllm-ascend#21475",
+          "title": "刷新图捕获填充掩码以修正解码重放",
+          "label": "metadata",
+          "method": "manual",
+          "reason": "捕获填充掩码与重放正确性（日报候选，待一手核验）",
+          "repository": "vllm-ascend",
+          "summary": "优化方法：在标准与 310P 的输入准备阶段，每个真实批次都按实际词元数重写掩码：有效行置假、填充行置真，并保持常驻存储地址不变。该刷新不受专家填充跳过开关控制，因为专家模块之外的使用方同样依赖准确掩码；张量并行尾部填充与按卡切片仍交给模型侧序列并行辅助处理。",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/21475",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-13",
+          "version": "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb",
+          "stage": "resource_reclaim",
+          "number": "V22",
+          "workId": "github:vllm-project/vllm#67279",
+          "title": "清理图捕获期缓存的 cuBLAS 工作区以修复进程内重启断言",
+          "label": "lifecycle",
+          "method": "manual",
+          "reason": "图对象与 cuBLAS 工作区的不同释放者（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：在模型运行器关闭时，于 CUDA 平台显式清除 cuBLAS 工作区，再清空显存缓存，使图池引用计数归零。该清理会一并丢弃池外工作区，仅在设备上仍有其他进程内引擎存活时有影响，而关闭流程本就不支持这种场景；ROCm 未测试，保持原样。",
+          "url": "https://github.com/vllm-project/vllm/pull/67279",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-13",
+          "version": "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb",
+          "stage": "startup",
+          "number": "V4",
+          "workId": "github:vllm-project/vllm#67181",
+          "title": "升级 DeepGEMM 子模块以修复 CUDA 图重放下的合并就绪问题",
+          "label": "runtime",
+          "method": "manual",
+          "reason": "CUDA 图重放与合并就绪状态（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：将 DeepGEMM 固定版本从 0f7698f 更新到 196f338。修复由 DeepGEMM 在现有分发屏障之前清除各 rank 的本地就绪标记来实现；vLLM 只更新依赖，没有新增屏障，不改工作区或 ABI。",
+          "url": "https://github.com/vllm-project/vllm/pull/67181",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-12",
+          "version": "112a1cfa2247762027a7002aab6f6d0a6524be18d58ca7ecad10dc6a37019864",
+          "stage": "startup",
+          "number": "V3",
+          "workId": "github:vllm-project/vllm#66523",
+          "title": "释放预热KV块以消除编码图捕获显存不足",
+          "label": "resources",
+          "method": "manual",
+          "reason": "预热物理块与图捕获峰值显存（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：在预热测完瞬时峰值后，将KV缓存收缩到仅保留空块，再执行图捕获；捕获完成后按捕获后可用显存重新提交缓存大小。捕获只寻址空块，视图在重新提交后仍有效，最终容量计入全部图显存。",
+          "url": "https://github.com/vllm-project/vllm/pull/66523",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
+        {
+          "day": "2026-11-12",
+          "version": "112a1cfa2247762027a7002aab6f6d0a6524be18d58ca7ecad10dc6a37019864",
+          "stage": "pd_transfer",
+          "number": "V16",
+          "workId": "github:vllm-project/vllm#66465",
+          "title": "按实际词元数传输流水线中间张量以消除填充行不匹配",
+          "label": "runtime",
+          "method": "manual",
+          "reason": "流水线实际行数与图填充行数的边界（日报候选，待一手核验）",
+          "repository": "vllm",
+          "summary": "优化方法：阶段间只发送实际词元行，接收端将其拷入常驻中间缓冲区，再按填充后行数取视图交给模型执行，填充行不再跨阶段传输。两种传输均按发送端行数确定接收张量大小；直接接收进常驻缓冲区的传输跳过拷贝。接收端填充行保留原内容，由既有注意力元数据与填充槽逻辑处理。",
+          "url": "https://github.com/vllm-project/vllm/pull/66465",
+          "sourceScope": "daily_report",
+          "verification": "pending_primary_review"
+        },
         {
           "day": "2026-11-11",
           "label": "capture",
@@ -111,20 +484,6 @@
         {
           "day": "2026-10-29",
           "label": "capture",
-          "method": "rule",
-          "number": "A8",
-          "reason": "日报原文匹配：ACL 执行图",
-          "repository": "vllm-ascend",
-          "stage": "speculative",
-          "summary": "预先复用固定工作空间，把四个算子记录为一张 ACL 执行图，并合并多份小元数据的复制。每轮用一次图提交复用这条处理链。",
-          "title": "用一次执行图提交完成候选接受处理",
-          "url": "https://github.com/vllm-project/vllm-ascend/pull/20254",
-          "version": "565a8ea2166d849b6bfa1178e8612e9747c3d51206f21b5f0156cb6b83d07b85",
-          "workId": "github:vllm-project/vllm-ascend#20254"
-        },
-        {
-          "day": "2026-10-29",
-          "label": "capture",
           "method": "manual",
           "number": "A9",
           "reason": "草稿ACL图管理接入与不支持配置回退；不能把路径接通当作测得加速。",
@@ -135,6 +494,20 @@
           "url": "https://github.com/vllm-project/vllm-ascend/pull/20279",
           "version": "565a8ea2166d849b6bfa1178e8612e9747c3d51206f21b5f0156cb6b83d07b85",
           "workId": "github:vllm-project/vllm-ascend#20279"
+        },
+        {
+          "day": "2026-10-29",
+          "label": "capture",
+          "method": "rule",
+          "number": "A8",
+          "reason": "日报原文匹配：ACL 执行图",
+          "repository": "vllm-ascend",
+          "stage": "speculative",
+          "summary": "预先复用固定工作空间，把四个算子记录为一张 ACL 执行图，并合并多份小元数据的复制。每轮用一次图提交复用这条处理链。",
+          "title": "用一次执行图提交完成候选接受处理",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/20254",
+          "version": "565a8ea2166d849b6bfa1178e8612e9747c3d51206f21b5f0156cb6b83d07b85",
+          "workId": "github:vllm-project/vllm-ascend#20254"
         },
         {
           "day": "2026-10-27",
@@ -1934,31 +2307,842 @@
             "missingEvidence": "分离主机提交、设备处理与拒绝长度变化，核对动态回放正确性和用户时延，不能用提交次数代替收益。"
           }
         ]
+      },
+      "evidenceIndex": {
+        "schemaVersion": 1,
+        "checkedAt": "2026-12-09",
+        "selectionSource": "topics/aclgraph/candidates.json",
+        "boundary": "明确选入的日报候选，不是穷尽检索，也不是已核验科研结论。外部固定版本继承 PR1 卡片核验记录，本次只做索引对账，不冒充重新核验上游。",
+        "dailyFrom": "2026-11-12",
+        "dailyThrough": "2026-12-10",
+        "analysisCounts": {
+          "problems": 6,
+          "papers": 26,
+          "prs": 29,
+          "cards": 55
+        },
+        "analysisPrs": [
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-ascend-18604",
+            "workId": "github:vllm-project/vllm-ascend#18604",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/18604",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-18",
+                "version": "d8db06dde8101c5c37ce91b1c26617052fa58a291440fd51816f4cd6130c4822",
+                "stage": "decode",
+                "number": "A7",
+                "workId": "github:vllm-project/vllm-ascend#18604",
+                "title": "为单卡昇腾引入精确专家卸载以容纳超显存 MoE 模型"
+              }
+            ],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/18604",
+                "sourceRevision": "f687e5ba2d672a9f10eebc6b516ddcc160060f05",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "A5；非 eager 使用 CompilationMode.NONE 配 FULL_DECODE_ONLY 或 NONE。"
+              },
+              {
+                "refId": "ev-main",
+                "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/distributed/expert_transfer/expert_offload_config.py",
+                "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "仅该提交支持域"
+              }
+            ]
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-ascend-22485",
+            "workId": "github:vllm-project/vllm-ascend#22485",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22485",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-20",
+                "version": "657b48f26fd401e93ce014ba59d8ab26cf53f118cfaedc8c09743be4a103af42",
+                "stage": "speculative",
+                "number": "A14",
+                "workId": "github:vllm-project/vllm-ascend#22485",
+                "title": "排除 DSpark 的隐藏态缓冲分配以释放 KV 缓存空间"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-66523",
+            "workId": "github:vllm-project/vllm#66523",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66523",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-12",
+                "version": "112a1cfa2247762027a7002aab6f6d0a6524be18d58ca7ecad10dc6a37019864",
+                "stage": "startup",
+                "number": "V3",
+                "workId": "github:vllm-project/vllm#66523",
+                "title": "释放预热KV块以消除编码图捕获显存不足"
+              }
+            ],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm/pull/66523",
+                "sourceRevision": "19dcc38f6befa839e955717d9dd24af6021a4c21",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "CUDA/H100 作者启动实验"
+              }
+            ]
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-68552",
+            "workId": "github:vllm-project/vllm#68552",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/68552",
+            "stateAtCardReview": "merged",
+            "sourceScope": "topic_card_unreviewed",
+            "dailyOccurrences": [],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-ascend-22737",
+            "workId": "github:vllm-project/vllm-ascend#22737",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22737",
+            "stateAtCardReview": "merged",
+            "sourceScope": "external_primary",
+            "dailyOccurrences": [],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22737",
+                "sourceRevision": "8214a600ff359a4b160e23dee533c0fbe1509edf",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "Ascend A5 专家卸载路径；固定 head 8214a600ff359a4b160e23dee533c0fbe1509edf。"
+              }
+            ]
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-ascend-23481",
+            "workId": "github:vllm-project/vllm-ascend#23481",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23481",
+            "stateAtCardReview": "open",
+            "sourceScope": "external_primary",
+            "dailyOccurrences": [],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23481",
+                "sourceRevision": "669f0805307ff48d0b1c64cc97fb291276352744",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "单卡 Ascend A5；BF16 条件图须运行时能力检查。作者历史性能测量使用 950PR/A5、r148 移植环境，stacked head 正确性另测。"
+              }
+            ]
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-ascend-23804",
+            "workId": "github:vllm-project/vllm-ascend#23804",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23804",
+            "stateAtCardReview": "open",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-12-09",
+                "version": "f73adeb7bc089e0a3346427079dcbb2b75eb5f034b0b4b4485f24b3afea63435",
+                "stage": "resource_reclaim",
+                "number": "A11",
+                "workId": "github:vllm-project/vllm-ascend#23804",
+                "title": "以最近路由热度替换专家卸载的逐槽淘汰"
+              }
+            ],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/23804",
+                "sourceRevision": "376e99b7ef6f0a73951eeb411e28059b05af69e0",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "Ascend A5 expert offload；固定 head 376e99b7ef6f0a73951eeb411e28059b05af69e0。"
+              }
+            ]
+          },
+          {
+            "problemId": "p1",
+            "cardId": "pr-vllm-63155",
+            "workId": "github:vllm-project/vllm#63155",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/63155",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-10-23",
+                "version": "9250ef7b7a8db0bde3ca85388a2e3de2ace9c07661ea5cb176bbd0e4acc080d0",
+                "stage": "startup",
+                "number": "V1",
+                "workId": "github:vllm-project/vllm#63155",
+                "title": "复用图捕获中的临时内存"
+              }
+            ],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm/pull/63155",
+                "sourceRevision": "c91b1d28cf7272cf8943b4796abb46cf5a837a42",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "GB200、DeepSeek-V4.1-Flash、v0.32.0 基础构建；作者每臂两次启动。"
+              }
+            ]
+          },
+          {
+            "problemId": "p2",
+            "cardId": "pr-vllm-ascend-21191",
+            "workId": "github:vllm-project/vllm-ascend#21191",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/21191",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-12",
+                "version": "112a1cfa2247762027a7002aab6f6d0a6524be18d58ca7ecad10dc6a37019864",
+                "stage": "scheduling",
+                "number": "A4",
+                "workId": "github:vllm-project/vllm-ascend#21191",
+                "title": "复用设备端查询边界以消除草稿解码重复拷贝"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p2",
+            "cardId": "pr-vllm-ascend-22156",
+            "workId": "github:vllm-project/vllm-ascend#22156",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22156",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-19",
+                "version": "71d8612205916e560ac76d3573aa68f5e0e0f44f5cbafa25f3a8ba2fa9a1939c",
+                "stage": "speculative",
+                "number": "A9",
+                "workId": "github:vllm-project/vllm-ascend#22156",
+                "title": "对齐推测解码填充请求的 KV 元数据"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p2",
+            "cardId": "pr-vllm-52440",
+            "workId": "github:vllm-project/vllm#52440",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/52440",
+            "stateAtCardReview": "open",
+            "sourceScope": "topic_card_unreviewed",
+            "dailyOccurrences": [],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p2",
+            "cardId": "pr-vllm-67181",
+            "workId": "github:vllm-project/vllm#67181",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/67181",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-13",
+                "version": "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb",
+                "stage": "startup",
+                "number": "V4",
+                "workId": "github:vllm-project/vllm#67181",
+                "title": "升级 DeepGEMM 子模块以修复 CUDA 图重放下的合并就绪问题"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p3",
+            "cardId": "pr-vllm-ascend-19716",
+            "workId": "github:vllm-project/vllm-ascend#19716",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/19716",
+            "stateAtCardReview": "open",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-10-24",
+                "version": "73d0302412d8b535dcc4acbf829bfa298830d4509d3a357b69fb7cc87c57b778",
+                "stage": "decode",
+                "number": "A7",
+                "workId": "github:vllm-project/vllm-ascend#19716",
+                "title": "把 Engram WKV 投影与专家分发重叠执行"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p3",
+            "cardId": "pr-vllm-ascend-19909",
+            "workId": "github:vllm-project/vllm-ascend#19909",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/19909",
+            "stateAtCardReview": "open",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-10-27",
+                "version": "dff5d350da31c9699c00b4471feb9ebec2297215412279a3138fb368c97ddefd",
+                "stage": "decode",
+                "number": "A10",
+                "workId": "github:vllm-project/vllm-ascend#19909",
+                "title": "给同时执行的注意力与打包任务分配合适资源"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p3",
+            "cardId": "pr-vllm-63483",
+            "workId": "github:vllm-project/vllm#63483",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/63483",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-15",
+                "version": "2fc6b0de3c35895956e1390fa8c9d75a5559f4cfea599b553258b97df46f4153",
+                "stage": "decode",
+                "number": "V5",
+                "workId": "github:vllm-project/vllm#63483",
+                "title": "为纯张量并行引入双批次重叠以隐藏全归约等待"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p3",
+            "cardId": "pr-vllm-66812",
+            "workId": "github:vllm-project/vllm#66812",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66812",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-20",
+                "version": "657b48f26fd401e93ce014ba59d8ab26cf53f118cfaedc8c09743be4a103af42",
+                "stage": "decode",
+                "number": "V34",
+                "workId": "github:vllm-project/vllm#66812",
+                "title": "为 GLM-5.3-Flash 在 SM90 上接入块 FP8 专家计算"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p4",
+            "cardId": "pr-vllm-ascend-20242",
+            "workId": "github:vllm-project/vllm-ascend#20242",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/20242",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-13",
+                "version": "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb",
+                "stage": "decode",
+                "number": "A2",
+                "workId": "github:vllm-project/vllm-ascend#20242",
+                "title": "跳过 MC2 解码图填充行以减轻专家热点"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p4",
+            "cardId": "pr-vllm-ascend-22200",
+            "workId": "github:vllm-project/vllm-ascend#22200",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22200",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-19",
+                "version": "71d8612205916e560ac76d3573aa68f5e0e0f44f5cbafa25f3a8ba2fa9a1939c",
+                "stage": "scheduling",
+                "number": "A2",
+                "workId": "github:vllm-project/vllm-ascend#22200",
+                "title": "让空闲数据并行档参与细粒度嵌入通信以消除挂起"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p4",
+            "cardId": "pr-vllm-66465",
+            "workId": "github:vllm-project/vllm#66465",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66465",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-12",
+                "version": "112a1cfa2247762027a7002aab6f6d0a6524be18d58ca7ecad10dc6a37019864",
+                "stage": "pd_transfer",
+                "number": "V16",
+                "workId": "github:vllm-project/vllm#66465",
+                "title": "按实际词元数传输流水线中间张量以消除填充行不匹配"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p4",
+            "cardId": "pr-vllm-66799",
+            "workId": "github:vllm-project/vllm#66799",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66799",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-14",
+                "version": "67e17707393e20c6375135036cfa85c8a1e592eda24ddb7688e3d6ab9c695ff8",
+                "stage": "decode",
+                "number": "V21",
+                "workId": "github:vllm-project/vllm#66799",
+                "title": "让分组路由默认屏蔽填充行以跳过无效专家计算"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p5",
+            "cardId": "pr-vllm-ascend-21921",
+            "workId": "github:vllm-project/vllm-ascend#21921",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/21921",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-19",
+                "version": "71d8612205916e560ac76d3573aa68f5e0e0f44f5cbafa25f3a8ba2fa9a1939c",
+                "stage": "startup",
+                "number": "A1",
+                "workId": "github:vllm-project/vllm-ascend#21921",
+                "title": "在分段图模式下启用静态与超级内核编译"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p5",
+            "cardId": "pr-vllm-ascend-22754",
+            "workId": "github:vllm-project/vllm-ascend#22754",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22754",
+            "stateAtCardReview": "closed",
+            "sourceScope": "topic_card_unreviewed",
+            "dailyOccurrences": [],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p5",
+            "cardId": "pr-vllm-67279",
+            "workId": "github:vllm-project/vllm#67279",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/67279",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-13",
+                "version": "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb",
+                "stage": "resource_reclaim",
+                "number": "V22",
+                "workId": "github:vllm-project/vllm#67279",
+                "title": "清理图捕获期缓存的 cuBLAS 工作区以修复进程内重启断言"
+              }
+            ],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm/pull/67279",
+                "sourceRevision": "5ce48661190f5af01d734dda28fcd8059b328f74",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "GB200、torch 2.14.0、Qwen/Qwen3.5-0.8B；作者使用进程内引擎关闭与再次捕获测试及 allocator snapshot。"
+              }
+            ]
+          },
+          {
+            "problemId": "p5",
+            "cardId": "pr-vllm-67583",
+            "workId": "github:vllm-project/vllm#67583",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/67583",
+            "stateAtCardReview": "open",
+            "sourceScope": "topic_card_unreviewed",
+            "dailyOccurrences": [],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p5",
+            "cardId": "pr-vllm-ascend-20427",
+            "workId": "github:vllm-project/vllm-ascend#20427",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/20427",
+            "stateAtCardReview": "open",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-10-31",
+                "version": "3577813b3ff83b548b215853ae8ed3fa21495ee4c8c7a10ae7b006281029456f",
+                "stage": "startup",
+                "number": "A1",
+                "workId": "github:vllm-project/vllm-ascend#20427",
+                "title": "休眠唤醒后复用已录制的执行图"
+              }
+            ],
+            "primaryEvidence": [
+              {
+                "refId": "ev-1",
+                "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/20427",
+                "sourceRevision": "575000fda83cf9c261aceeeecef589bf33b7cbf7",
+                "checkedAt": "2026-12-09",
+                "level": "A",
+                "applicability": "作者历史测试：950DT/A5，Qwen2.5-0.5B BF16、TP1，L1/L2 各十周期；测试在最新 main 同步前。"
+              }
+            ]
+          },
+          {
+            "problemId": "p6",
+            "cardId": "pr-vllm-ascend-22172",
+            "workId": "github:vllm-project/vllm-ascend#22172",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22172",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-24",
+                "version": "fc7c87d675badef2d4d3484f86c9b0e2b7d29d8c8f8285f3fe32888351cd1575",
+                "stage": "speculative",
+                "number": "A10",
+                "workId": "github:vllm-project/vllm-ascend#22172",
+                "title": "GLM-5.3-Flash 草稿模型可选用高效注意力与计算图"
+              }
+            ],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p6",
+            "cardId": "pr-vllm-ascend-22217",
+            "workId": "github:vllm-project/vllm-ascend#22217",
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/22217",
+            "stateAtCardReview": "open",
+            "sourceScope": "topic_card_unreviewed",
+            "dailyOccurrences": [],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p6",
+            "cardId": "pr-vllm-66067",
+            "workId": "github:vllm-project/vllm#66067",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/66067",
+            "stateAtCardReview": "merged",
+            "sourceScope": "topic_card_unreviewed",
+            "dailyOccurrences": [],
+            "primaryEvidence": []
+          },
+          {
+            "problemId": "p6",
+            "cardId": "pr-vllm-68831",
+            "workId": "github:vllm-project/vllm#68831",
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/68831",
+            "stateAtCardReview": "merged",
+            "sourceScope": "daily_report",
+            "dailyOccurrences": [
+              {
+                "day": "2026-11-21",
+                "version": "bb57f3ab2ea26792c2b235d7d42e77f4817466f08347747392ccd9e5cbea06dc",
+                "stage": "scheduling",
+                "number": "V5",
+                "workId": "github:vllm-project/vllm#68831",
+                "title": "为 Qwen3-Omni 音频塔接入编码器 CUDA 图"
+              }
+            ],
+            "primaryEvidence": []
+          }
+        ],
+        "analysisPapers": [
+          {
+            "problemId": "p1",
+            "cardId": "paper-kwon2023vllm",
+            "sourceUrl": "https://doi.org/10.1145/3600006.3613165"
+          },
+          {
+            "problemId": "p1",
+            "cardId": "paper-prabhu2025vattention",
+            "sourceUrl": "https://arxiv.org/abs/2405.04437v2"
+          },
+          {
+            "problemId": "p1",
+            "cardId": "paper-she2026plaserve",
+            "sourceUrl": "https://proceedings.mlsys.org/paper_files/paper/2026/hash/bbb7506579431a85861a05fff048d3e1-Abstract-Conference.html"
+          },
+          {
+            "problemId": "p1",
+            "cardId": "paper-liu2025xllm",
+            "sourceUrl": "https://arxiv.org/abs/2510.14686v2"
+          },
+          {
+            "problemId": "p1",
+            "cardId": "paper-wisp2026",
+            "sourceUrl": "https://arxiv.org/abs/2606.21868v2"
+          },
+          {
+            "problemId": "p1",
+            "cardId": "paper-freetoken2026",
+            "sourceUrl": "https://arxiv.org/abs/2608.16157v1"
+          },
+          {
+            "problemId": "p2",
+            "cardId": "paper-ghosh2026grace",
+            "sourceUrl": "https://www.usenix.org/conference/osdi26/presentation/ghosh"
+          },
+          {
+            "problemId": "p2",
+            "cardId": "paper-yang2026polygraph",
+            "sourceUrl": "https://arxiv.org/abs/2610.23861v1"
+          },
+          {
+            "problemId": "p2",
+            "cardId": "paper-jin2026eventtensor",
+            "sourceUrl": "https://proceedings.mlsys.org/paper_files/paper/2026/hash/53d3f45797970d323bd8a0d379c525aa-Abstract-Conference.html"
+          },
+          {
+            "problemId": "p2",
+            "cardId": "paper-zhang2026moonbright",
+            "sourceUrl": "https://www.usenix.org/conference/osdi26/presentation/zhang-yangyu"
+          },
+          {
+            "problemId": "p3",
+            "cardId": "paper-zhu2025nanoflow",
+            "sourceUrl": "https://www.usenix.org/conference/osdi25/presentation/zhu-kan"
+          },
+          {
+            "problemId": "p3",
+            "cardId": "paper-kamath2025pod",
+            "sourceUrl": "https://doi.org/10.1145/3676641.3715996"
+          },
+          {
+            "problemId": "p3",
+            "cardId": "paper-chen2025opara",
+            "sourceUrl": "https://doi.org/10.1109/TC.2024.3475589"
+          },
+          {
+            "problemId": "p3",
+            "cardId": "paper-zhao2023autograph",
+            "sourceUrl": "https://doi.org/10.1609/aaai.v37i9.26343"
+          },
+          {
+            "problemId": "p4",
+            "cardId": "paper-hong2026flashoverlap",
+            "sourceUrl": "https://doi.org/10.1145/3767295.3769370"
+          },
+          {
+            "problemId": "p4",
+            "cardId": "paper-aimuyo2025flashmoe",
+            "sourceUrl": "https://proceedings.neurips.cc/paper_files/paper/2025/hash/918d938bd209e5b56072777366f8a211-Abstract-Conference.html"
+          },
+          {
+            "problemId": "p4",
+            "cardId": "paper-zhu2025megascaleinfer",
+            "sourceUrl": "https://doi.org/10.1145/3718958.3750506"
+          },
+          {
+            "problemId": "p4",
+            "cardId": "paper-zuo2025cloudmatrix384",
+            "sourceUrl": "https://arxiv.org/abs/2506.12708v3"
+          },
+          {
+            "problemId": "p5",
+            "cardId": "paper-zeng2025medusa",
+            "sourceUrl": "https://minhui-xie.github.io/papers/asplos25-medusa.pdf"
+          },
+          {
+            "problemId": "p5",
+            "cardId": "paper-liu2026foundry",
+            "sourceUrl": "https://arxiv.org/abs/2604.06664v1"
+          },
+          {
+            "problemId": "p5",
+            "cardId": "paper-zeng2026gcr",
+            "sourceUrl": "https://www.usenix.org/conference/fast26/presentation/zeng"
+          },
+          {
+            "problemId": "p5",
+            "cardId": "paper-kabakibo2026breakingice",
+            "sourceUrl": "https://proceedings.mlsys.org/paper_files/paper/2026/hash/29416b66c2149872b9d1415a3fd2c5e0-Abstract-Conference.html"
+          },
+          {
+            "problemId": "p6",
+            "cardId": "paper-zheng2024sglang",
+            "sourceUrl": "https://proceedings.neurips.cc/paper_files/paper/2024/hash/724be4472168f31ba1c9ac630f15dec8-Abstract-Conference.html"
+          },
+          {
+            "problemId": "p6",
+            "cardId": "paper-miao2024specinfer",
+            "sourceUrl": "https://arxiv.org/abs/2305.09781v4"
+          },
+          {
+            "problemId": "p6",
+            "cardId": "paper-huang2022taskflow",
+            "sourceUrl": "https://doi.org/10.1109/TPDS.2021.3104255"
+          },
+          {
+            "problemId": "p6",
+            "cardId": "paper-fegade2024acrobat",
+            "sourceUrl": "https://proceedings.mlsys.org/paper_files/paper/2024/hash/096b1019463f34eb241e87cfce8dfe16-Abstract-Conference.html"
+          }
+        ],
+        "primaryReviewedPrs": 8,
+        "sourceScopeCounts": {
+          "daily_report": 21,
+          "topic_card_unreviewed": 6,
+          "external_primary": 2
+        }
       }
     },
     {
       "counts": {
         "byLabel": {
-          "verification": 37,
-          "methods": 78,
-          "runtime": 33
+          "verification": 40,
+          "runtime": 34,
+          "methods": 81
         },
         "byRepository": {
-          "vllm-ascend": 53,
-          "vllm": 95
+          "vllm": 100,
+          "vllm-ascend": 55
         },
         "manualExcluded": 0,
         "manualIncluded": 8,
-        "total": 148
+        "total": 155
       },
       "coverage": {
-        "days": 42,
+        "days": 50,
         "firstDay": "2026-10-22",
-        "lastDay": "2026-12-02",
-        "prs": 1076
+        "lastDay": "2026-12-10",
+        "prs": 1369
       },
       "description": "跟踪草稿模型、候选 token 生成与验证，以及推测解码的运行时适配。",
       "entries": [
+        {
+          "day": "2026-12-10",
+          "label": "verification",
+          "method": "rule",
+          "number": "V19",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm",
+          "stage": "speculative",
+          "summary": "在输入准备前，按数据并行调度已选变长完整解码图的词元容量和现有拒绝采样上限，为符合条件的解码分片补入已调度草稿，再由现有压缩与重分配流程执行。同步前预算、图描述及调度填充形状保持不变；不满足图条件或容量已满时沿用原预算。",
+          "title": "利用解码图空余容量补入草稿词元以加速草稿验证",
+          "url": "https://github.com/vllm-project/vllm/pull/70191",
+          "version": "29d68e65e6b62a17597ac02499cd35282830fb873ea8abeccbbd583cd5ba36a0",
+          "workId": "github:vllm-project/vllm#70191"
+        },
+        {
+          "day": "2026-12-10",
+          "label": "runtime",
+          "method": "rule",
+          "number": "A16",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm-ascend",
+          "stage": "speculative",
+          "summary": "在满足完整形状和工作区限制的 A3 路径上启用多核协作，其余保留回退；支持路径包括块大小 128、topk 按 512 对齐，经四道屏障完成页翻译、哈希构建、标签扫描、命中合并与写回。哈希容量扩到 16384；私有主机镜像的分离式解码消费端放开目标到主机的直接内存访问重叠。",
+          "title": "多核协作解析驻留并放开私有主机镜像重叠",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/25101",
+          "version": "29d68e65e6b62a17597ac02499cd35282830fb873ea8abeccbbd583cd5ba36a0",
+          "workId": "github:vllm-project/vllm-ascend#25101"
+        },
+        {
+          "day": "2026-12-09",
+          "label": "verification",
+          "method": "rule",
+          "number": "V17",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm",
+          "stage": "speculative",
+          "summary": "新增面向滑动窗口层的分簇注意力核，在等待前预载非尾部 KV 页，并在尾部写入后合并各分簇结果；全局层仍走原有解码核，头数、布局、数据类型或页大小不满足时回退到原注意力。",
+          "title": "为滑动窗口层接入专用验证解码注意力核",
+          "url": "https://github.com/vllm-project/vllm/pull/72751",
+          "version": "0d2e3327157c7430a30f35b95fe0c2ed2ed22a829106be14a575df36c003fe95",
+          "workId": "github:vllm-project/vllm#72751"
+        },
+        {
+          "day": "2026-12-08",
+          "label": "methods",
+          "method": "rule",
+          "number": "V35",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm",
+          "stage": "speculative",
+          "summary": "预填充实例可在推测解码配置中开启跳过草稿验证，把目标验证预算置零，Mamba 分配器据此不再预留草稿状态块，但仍计算运行状态和供解码实例使用的草稿 KV 并传输过去。该开关为可选，因为预填充实例也可能承担本地生成，开启后这些本地请求将失去推测解码。",
+          "title": "让预填充节点跳过 Mamba 草稿状态块分配",
+          "url": "https://github.com/vllm-project/vllm/pull/70829",
+          "version": "9616fda87fac3d8d2bc3d10c9a4fe73949035539c29c615f8030b806331fe770",
+          "workId": "github:vllm-project/vllm#70829"
+        },
+        {
+          "day": "2026-12-08",
+          "label": "methods",
+          "method": "rule",
+          "number": "V36",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm",
+          "stage": "speculative",
+          "summary": "准备输入时将查询位置低于上下文上限加入可写条件，达到或超过上限的草稿行直接标为无槽可写，与空块行采用相同保护，不再落入末块的旧位置。未越界且块号有效的行仍沿用原缓存槽映射，因此只阻断非法写入，不改变正常上下文的准备方式。",
+          "title": "禁止越界草稿行分配缓存槽以避免覆写上下文",
+          "url": "https://github.com/vllm-project/vllm/pull/71874",
+          "version": "9616fda87fac3d8d2bc3d10c9a4fe73949035539c29c615f8030b806331fe770",
+          "workId": "github:vllm-project/vllm#71874"
+        },
+        {
+          "day": "2026-12-08",
+          "label": "verification",
+          "method": "rule",
+          "number": "V37",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm",
+          "stage": "speculative",
+          "summary": "本研究为SM120新增元数据构建器子类，返回解码阶段的最大查询长度，并让SM120后端改用该子类。该内核把每个查询令牌当作独立单令牌请求处理，逐令牌请求编号取自设备端查询起始位置，因此变长查询对图重放安全。",
+          "title": "为SM120稀疏MLA后端声明变长查询图支持以启用自适应验证",
+          "url": "https://github.com/vllm-project/vllm/pull/72500",
+          "version": "9616fda87fac3d8d2bc3d10c9a4fe73949035539c29c615f8030b806331fe770",
+          "workId": "github:vllm-project/vllm#72500"
+        },
+        {
+          "day": "2026-12-06",
+          "label": "methods",
+          "method": "rule",
+          "number": "A2",
+          "reason": "原日报推测解码章节候选（待一手核验）",
+          "repository": "vllm-ascend",
+          "stage": "speculative",
+          "summary": "全量重放现在发布其准备使用的请求数，草稿注意力元数据构建统一通过共享取值接口读取该计数；没有发布计数时回退到实时批次。草稿与目标相关两条推测路径共用同一辅助模块，使全量重放、即时执行和图捕获路径采用同一请求数。",
+          "title": "统一草稿请求计数以修复空闲数据并行位重放崩溃",
+          "url": "https://github.com/vllm-project/vllm-ascend/pull/24770",
+          "version": "8525eed1062228b54a571e649f2dd2c036dc17d534eb4de6421056df88f88269",
+          "workId": "github:vllm-project/vllm-ascend#24770"
+        },
         {
           "day": "2026-11-30",
           "label": "verification",
@@ -4039,1497 +5223,114 @@
         "verification": "候选生成与验证"
       },
       "title": "推测解码",
-      "report": {
-        "title": "Speculative Decoding：候选生成、验证预算与合法状态的系统协同",
-        "abstract": "推测解码将部分串行 Target Forward 替换为低成本候选生成和较宽的目标验证，但减少轮次不等于减少单位有效输出的执行成本。其核心矛盾在于：更强的候选依赖可能增加 Draft 延迟，更宽的验证可能放大 Attention/MoE 工作量，而合法前缀的 KV/递归状态提交及运行时图、调度又可能改变关键路径。本文以目标分布与 Accepted State 的正确性合同为前提，采用单位有效 Token 成本模型，按 Candidate、Verification、Hybrid State 和 Serving Runtime 四个互相约束的层面组织算法论文、官方语义、固定源码及有条件的工程 PR。比较揭示三种瓶颈迁移：Draft 串行步骤减少后，Verify 与候选质量成为新约束；验证预算由固定长度转向概率和实际 Target 成本驱动，同时引入估计与选择器开销；State/Graph 局部加速若未改变服务关键路径，不能稳定转化为吞吐收益。ROCm Draft Loop、Ascend GDN Metadata 和 Adaptive Verification 的正反证据支持这种条件性认识，而不同硬件、软件和请求形状之间的结果不可合并为统一倍率。最后提出跨生命周期状态合同、目标成本校准及 Graph/容量联合决策等可证伪问题。",
-        "researchQuestions": [
-          "RQ1（正确性）：经典概率接受、树路径和 Hybrid KV/SSM 状态分别要求哪些不变量，什么时候 Token 已确认却仍不能读取对应设备状态？",
-          "RQ2（候选生成）：Lookup、EAGLE/MTP、树式与块并行 Drafter 通过改变哪些条件依赖获得候选质量，额外串行深度、训练与 KV 成本怎样转移？",
-          "RQ3（Target Verification）：从固定 K 到 Adaptive/Router-aware Budget，何时概率存活、Verify Shape 与 Budget Selector 的真实成本会改变最优宽度？",
-          "RQ4（Serving）：Graph、Sampling、Scheduler、KV/State 及 Host/Device 重叠怎样共同决定 TPOT、Goodput 与兼容性，如何证明局部收益传递到服务？"
-        ],
-        "methodology": {
-          "type": "问题驱动、持续演进的叙述性技术综述（不是穷尽检索的系统综述）",
-          "searchDate": "核心 PR 状态复查 2026-11-18；初始候选日报窗口 2026-10-22 至 2026-11-11",
-          "scope": "直接对象是 SpecDec 单轮的分布/状态正确性、Candidate 条件依赖、Target Verification 与 Serving Runtime 关键路径。论文用于阐释理论、方法结构和作者所述机制；官方文档与 vLLM v0.23.0 (0fc695fc)、Ascend v0.23.0 (5cb98caa) 固定源码用于界定真实接口；原始 PR 的实现描述与条件化测试用于分析工程代价和反例。原专题 105 条 PR 原分类、原顺序与原文链接不变，其中 10 条核对了原始 PR 描述及变更文件作为详细样本，其余为观察候选而非已全面核验的研究证据。",
-          "searchStrategy": "从经典 Speculative Sampling、Blockwise、Medusa/SpecInfer、EAGLE-3、DFlash/DSpark、HybridSpec 出发，按“减少何种串行依赖→引入何种 Verify/State/Host/Memory 代价”读取。用固定源码定位 Scheduler、Proposer、Sampler 与 State 生产/消费责任；对十条代表 PR 读取原始说明、状态、Head SHA 和相关文件，按同一因果问题选取正例与反例。候选账本记录日报来源、原标签、是否阅读及正文归属；新机制不由 PR 数量推断趋势强度。",
-          "inclusionCriteria": [
-            "机制可解释、约束可追踪的原始论文与官方实现是技术主干；工程 PR 需明确旧路径、改动职责和适用模式才进入因果论证。",
-            "105 条社区已分类 PR 作为候选观察池全部保留；10 条核心 PR 的作者实验及负面结果单独审计，不推定其余 95 条已同等核验。",
-            "按 Candidate、Verification & Acceptance、State、Runtime 四个正交维度分类；分别追踪性能瓶颈和继发代价，不按发表时间或加速倍数排列方法先进性。"
-          ],
-          "exclusionCriteria": [
-            "跨设备/软件/模型或不同 Acceptance 轨迹的结果不视为同一 A/B；微基准和 Synthetic/Dummy-KV 结果不直接解释成真实 Serving 加速。",
-            "未合入 PR、无一致环境的兼容组合和未运行的独立实验，只作为候选证据或研究假设，不表述为官方稳定支持。",
-            "其他系统的编译/图调度只提供边界比较；仅被提及但未用于机制推论的资料应置于背景而非虚构正文依据。"
-          ],
-          "synthesis": "对每种路线统一比较基线瓶颈、改变的计算/依赖、候选质量、增加的 Verify/State/Host/HBM 代价、适用负载和来源层级。正文使用“机制→实现职责→同条件可归因观察→反例/混杂因素→综合判断”的因果顺序；详细实验表、失败、Head SHA 和 105 条候选账本留在附录。跨层结论须同时回答 Candidate→Verify、Verify→Accepted State 和 Runtime 局部→Serving 三条链；Research Gap 与评估方法分开，并为每个假设给出强基线、控制和证伪条件。"
-        },
-        "sections": [
-          {
-            "id": "spec-contract",
-            "title": "1. 推测执行的基本机制与正确性合同",
-            "paragraphs": [
-              "推测解码首先是一种受约束的计算重排：Drafter 可预测未来 Token，但 Target 的条件分布与最终已接受的历史不能被草稿取代。只有在明确定义可提交输出和设备可见状态后，“少执行几轮”才具有可比较的含义。"
-            ],
-            "subsections": [
-              {
-                "title": "1.1 自回归依赖与完整 K=3 轮次",
-                "paragraphs": [
-                  "在已确认前缀 P 上，Drafter 连续提出 [A,B,C]。Greedy Target 在一次 Verify 中依次给出 [A,B,D]，因此前两枚匹配、第三枚被拒绝，逻辑提交 P+[A,B,D]。被拒绝的 C 的临时 KV/SSM 不得成为下一轮历史；被 Target 选择的 D 若尚未实际计算相应设备状态，可以作为 Pending Token，在下一轮推进。若三个候选全部通过且实现额外计算了第 K+1 个 Target 位置，Bonus Token 才按对应规则输出；EOS 和预算截断应另行处理。",
-                  "Target 的多位置计算并不取消因果条件：第 i 位置的概率仍以 P 和之前的候选为条件，只有最先出现拒绝前的连续前缀可直接接受。树式提案需要沿同一祖先路径裁决，不能把互斥分支的验证结果拼接成一条合法序列。"
-                ],
-                "sourceIds": [
-                  "P1",
-                  "P2",
-                  "P4"
-                ]
-              },
-              {
-                "title": "1.2 从 Greedy 对齐到概率精确采样",
-                "paragraphs": [
-                  "经典概率方案中，草稿对词 y 的提议概率为 q(y)，Target 概率为 p(y)。若 q(y)>0，接受概率为 a(y)=min(1,p(y)/q(y))；拒绝后从 r(x)∝max(0,p(x)−q(x)) 的正残差分布采样，使修正 Token 的边际分布回到 p。比如 q(A,B,C)=(0.5,0.3,0.2)、p=(0.4,0.4,0.2) 时，对提议 A 的接受概率是 0.8；若拒绝，残差质量只落在 B。该例是概率算术，不是模型实验。",
-                  "Greedy Exact Match、分布保持的随机接受和允许偏差的近似/语义校验属于不同合同。一个模型在 GSM8K 准确率相近，不能据此证明逐位置采样分布相同；单 Seed 的 Token 相等，也不足以代替概率或状态正确性验证。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "P3",
-                  "P4"
-                ]
-              },
-              {
-                "title": "1.3 四层不变量：输出、状态与时序",
-                "paragraphs": [
-                  "输出分布：每个确认位置遵守声称的 Target 分布合同；Token/Prefix：只提交连续接受的合法祖先链及正确修正 Token；状态：所有下一轮可见的 Attention KV、Draft KV 与 GDN/Mamba/KDA Checkpoint 必须对应 Accepted Prefix；时序：设备生产、Sampling、Commit、Host 读取和缓冲复用满足必要的 happens-before。",
-                  "最后两类约束不能由 Token 输出一致取代。尤其 Hybrid Recurrent 状态可能记录 Verify 末端而非被接受边界，异步执行又可能使最新值被过早读取；因此 §5 将进一步讨论 Checkpoint、Pending Replay 与请求生命周期。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "P9",
-                  "D6",
-                  "D7",
-                  "E7"
-                ]
-              }
-            ],
-            "conclusion": "推测轮次的合法性既是采样数学，也是设备状态契约。Candidate 的更宽、更深或多分支搜索只能改变潜在可接受前缀；其价值需要由单位合法输出成本而不是草稿数量衡量。",
-            "sourceIds": [
-              "P1",
-              "P2",
-              "P4",
-              "P3",
-              "P9",
-              "D6",
-              "D7",
-              "E7"
-            ]
-          },
-          {
-            "id": "effective-cost",
-            "title": "2. 单位有效输出 Token 的统一成本模型",
-            "paragraphs": [
-              "若每轮只看接受率，容易忽略 Verify 的额外计算、草稿自回归深度、Sampler/State 及 Host 调度。统一成本模型把上述开销放回同一个端到端关键路径，建立不同方法之间可以被证伪的共同坐标。"
-            ],
-            "subsections": [
-              {
-                "title": "2.1 有效提交量与位置存活概率",
-                "paragraphs": [
-                  "令 α_i 为第 i 个候选在前 i−1 个均被接受的条件下继续被接受的概率，S_i=∏_{j=1}^i α_j 是前 i 个候选全部存活的概率。在无 EOS 截断、存在合法 Bonus 的经典 K 位直线提案中，E[N_committed]=1+Σ_{i=1}^K S_i。该公式度量最终输出而非 Draft 提议量；若 Bonus 路径或终止规则不同，必须调整计数。",
-                  "常见的“接受率” accepted/proposed、包含 Bonus 的 Acceptance Length 和 Committed Tokens/Round 含义不同。树式 Draft 的候选数量与最长可接受路径长度也不同，不能用同一个 K 代替所有工作量。"
-                ],
-                "sourceIds": [
-                  "P1",
-                  "P2",
-                  "P4",
-                  "E8"
-                ]
-              },
-              {
-                "title": "2.2 单轮真实成本与盈亏判据",
-                "paragraphs": [
-                  "为给定请求轨迹 W 定义 T_round(W)=CriticalPath(Draft,TargetVerify,Sampling,StateCommit,Host/Device)。单位有效输出的工作量成本可近似比较 E[T_round]/E[N_committed]；它既不是简单的 T_draft+T_verify+T_sample+T_commit（这些阶段可能异步重叠），也不等于在线请求的 TPOT，因为 Prefill、调度等待及不同并发请求会改变所观察区间。",
-                  "设每个请求实际选择验证长度 m_r，则 Draft 最大深度 K、Verify Budget m_r、未填充 Target Query Rows Σ_r(m_r+1) 与 Graph Bucket Padding 后执行的 Rows 彼此不同。Target 成本还依赖 Attention KV 长度、Batch、MoE Expert Routing、Graph/Eager 回退及采样模式。理论节省的 Target Forward 轮次数，必须抵消这些新的执行工作才可能加速。",
-                  "评测应分级：Kernel Microbenchmark 描述局部指令或 Host Launch；轮次 Trace 描述重叠和 Critical Path；请求级 TTFT/TPOT/ITL 与全局 Output TPS/Goodput 则描述服务结果。固定权重、输入、模型版本与负载、交错 A/B、重复试验及失败记录，是从局部数字作因果判断的必要条件。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "D4",
-                  "E1",
-                  "E2",
-                  "E9",
-                  "E11"
-                ]
-              },
-              {
-                "title": "2.3 三个非单调反例",
-                "paragraphs": [
-                  "更高位置存活率可能伴随更贵的 Drafter；更少的 Draft Host Metadata 只压缩局部环节；更高 Graph Coverage 也可能用 Padding、图常驻资源和额外复制交换。因而 Acceptance Length、Draft Loop 时间和 Graph Hit Rate 对在线吞吐都不是单调充分统计量。",
-                  "这些并非抽象警告：#63096 的 ROCm Draft Loop 改善在同组 Serving 对照中没有稳定扩展为 TPS 提升；#19954 的 GDN Metadata Stage 在 Ascend950DT 上缩短约 58%，高并发 Output TPS 仍只变动约 0.2%。它们将在 §7 与对应来源条件一起讨论。"
-                ],
-                "sourceIds": [
-                  "E1",
-                  "E11",
-                  "E17"
-                ]
-              }
-            ],
-            "conclusion": "本章把优化目标从“减少 Target 次数”收紧为“降低带正确性约束的单位有效输出成本”。后续章节依次考察降低 Draft 依赖、选择 Verify 工作量、维护合法状态及改善 Runtime，各自把代价推向哪一个边界。",
-            "sourceIds": [
-              "P1",
-              "P2",
-              "P4",
-              "E8",
-              "D4",
-              "E1",
-              "E2",
-              "E9",
-              "E11",
-              "E17"
-            ]
-          },
-          {
-            "id": "candidate-methods",
-            "title": "3. Candidate Generation：从经典候选到并行块式生成",
-            "paragraphs": [
-              "候选质量决定可连续接受的前缀长度，但更强候选通常意味着更多前向步骤、训练目标、额外权重或 KV 占用。Drafter 的演进不是一条先进性排行，而是围绕“条件信息从哪里来”和“预测多个位置有多大串行深度”的几条并存分支。"
-            ],
-            "subsections": [
-              {
-                "title": "3.1 检索与独立草稿：低成本与分布偏差",
-                "paragraphs": [
-                  "N-gram/History Lookup 利用已有上下文的重复片段生成候选，不需要额外大规模 Draft 权重；它依赖任务的局部重复与词面相似，遇到新颖生成便难维持长连续命中。独立小模型 Drafter 则显式学习条件分布，可处理非重复内容，却引入小模型权重访问、独立 KV Cache、每步采样及与 Target 的分布差异。",
-                  "对两者的公平比较必须固定 Target 和工作量，再同时计算 Draft Token 生成深度、连续存活率及内存账；只比较候选模型规模或离线 Top-1 命中会漏掉真实执行成本。"
-                ],
-                "sourceIds": [
-                  "P1",
-                  "P2",
-                  "D1",
-                  "D3"
-                ]
-              },
-              {
-                "title": "3.2 EAGLE/MTP：用 Target 特征提高条件质量",
-                "paragraphs": [
-                  "EAGLE 家族使用来自 Target 的中间表示构建较轻的特征级提案；EAGLE-3 引入多层 Target Feature Fusion 与 Training-Time Test 的训练设计，试图减少仅依靠单层特征预测长序列时的偏差。MTP 在体系结构中配置多 Token Prediction 模块，形成另一类依赖模型本身的预测路径。二者都可提高连续接受的机会，但多步自回归 Draft 仍可能包含 k−1 次串行执行，以及 Draft KV 和状态维护成本。",
-                  "当多步 Draft 以重复 Host Metadata Build/Graph Replay 执行，Candidate 质量不变也可能出现运行时浪费。ROCm #63096 通过复用持久 Metadata 使 K=3、Batch1 的 Draft Loop 从 571 降至 463 μs（作者测量），但并发32 TPS 从 27,741 到 27,572 tok/s（作者认为落在实例波动内），说明减少 Draft 环节本身不决定最终瓶颈。"
-                ],
-                "sourceIds": [
-                  "P5",
-                  "P6",
-                  "E1",
-                  "D6"
-                ]
-              },
-              {
-                "title": "3.3 树式候选：并行分支与验证宽度",
-                "paragraphs": [
-                  "Medusa 通过多个预测头提出不同未来位置的候选并形成验证树；SpecInfer 从独立 Draft 模型组织多候选树，利用共享前缀的树式 Attention 在一次目标验证中检查分支。两种方法在候选来源上不同，共同代价是树节点数可能远大于最终被接受的单条路径。",
-                  "树方法的关键权衡不是“候选越多越好”，而是分支覆盖带来的前缀存活增益能否覆盖 Target 的 Tree Attention、索引和状态写入成本。只有沿匹配的祖先链选择结果，才能满足 §1 的 Token/Prefix 合同；其最好情形与直线 K 的公式也不能直接混用。"
-                ],
-                "sourceIds": [
-                  "P3",
-                  "P4",
-                  "P2"
-                ]
-              },
-              {
-                "title": "3.4 块并行：DFlash、DFlare、DSpark 与 DFlash2 运行时",
-                "paragraphs": [
-                  "DFlash 让轻量块扩散 Drafter 在较少序列步骤里并行预测一个 Token Block，利用 Target 特征条件化非因果块内计算。代价是块后部的依赖与 Target 自回归条件存在差异，可能拉低连续前缀存活率。DFlare 针对 DFlash 条件信息集中且每层输入相似的瓶颈，引入层级 Target 特征融合；这一改动重构条件容量而非取消 Verify 成本。",
-                  "DSpark 通过 Markov/Confidence 结构向并行提案补入局部序列依赖，并可为后续 Verification Budget 提供位置置信度。DFlash2 则在工程侧包含 Candidate Selector、Proposal Cache 和非因果滑窗 Attention 路径；Ascend #19512 使其在特定 MRV2 配置中执行 Full ACLGraph，属于部署执行证据，不能仅凭图的收益推导 DFlash2 算法优于其他 Drafter。",
-                  "相较串行 EAGLE/MTP，块并行试图减少 Draft 深度，却使 Target 验证宽度、位置置信度与非因果前态缓存更重要。这正是下一章从固定 K 转向自适应 Budget 的直接动因。"
-                ],
-                "sourceIds": [
-                  "P7",
-                  "P8",
-                  "P10",
-                  "D3",
-                  "E8"
-                ]
-              }
-            ],
-            "conclusion": "Candidate 方法改变了提案的时间深度和信息条件，却不能决定哪些位置值得由 Target 真实计算。候选存活率随位置下降以及 Tree/Block 的不同形状，使 Verification Budget 成为独立于 Drafter Architecture 的第二个优化问题。",
-            "sourceIds": [
-              "P1",
-              "P2",
-              "D1",
-              "D3",
-              "P5",
-              "P6",
-              "E1",
-              "D6",
-              "P3",
-              "P4",
-              "P7",
-              "P8",
-              "P10",
-              "E8"
-            ]
-          },
-          {
-            "id": "target-verification",
-            "title": "4. Target Verification：从 Fixed K 到 Target-aware Budget",
-            "paragraphs": [
-              "一次 Target 前向可以验证多个位置，并不意味着每增加一个位置都值得付费。随着被接受前缀的生存概率下降，后部位置的边际价值与其带来的 Attention、MoE、Sampling 和 Graph 工作量发生分离。"
-            ],
-            "subsections": [
-              {
-                "title": "4.1 位置存活概率与 Fixed K 的边际代价",
-                "paragraphs": [
-                  "Fixed K 为不同请求分配相同提案与验证上限，但高拒绝率请求的后部 Target Rows 几乎不可能贡献输出，低拒绝率请求则可能尚有未使用的 Target 并行余量。若增加第 i 个 Verify 位置，它的潜在新增有效输出受 S_i 约束，真实设备增量成本却取决于该 Batch 的 Query Shape、KV 长度与 Target Kernel。最优 K 因此既不是单一离线超参，也不能从全局平均接受率唯一确定。",
-                  "树式 Candidate 的问题更复杂：额外 Branch Node 的验证成本和提高路径覆盖概率同时增长。在线 Budget 必须知道哪些 Row 会被实际计算，而不是只知道 Draft 产生的 Token 数量。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "P4",
-                  "D4"
-                ]
-              },
-              {
-                "title": "4.2 Adaptive Verification：概率估计与预算政策必须分开",
-                "paragraphs": [
-                  "Adaptive Verification 根据候选逐位置置信度/预计存活率，在全局容量约束下为每条请求分配 Verify Rows。其机制至少分成两层：Estimator 产生可用于比较的概率信息，Budget Selection 决定保留多少位置。错误的置信度输入会让看似合理的策略裁掉有效候选，而预算分配自身又可能成为关键路径上的额外 Kernel/Host 工作。",
-                  "vLLM #65175 是概率输入合同的具体反例：旧 XPress Drafter 未将采样 Logits 接入 Acceptance Estimator，使 Adaptive Budget 使用未初始化缓冲而将接受长度压至约 1；修复后在 H100/Qwen3-8B、SPEED-Bench 并发32，AV Output TPS 从 2,227 升至 5,389，超过同环境 AV-off 的 4,468，但并发1 时 AV-on 375 仍低于 AV-off 408。作者观察支持“Estimator 输入正确后 Budget 可用”，并不支持 AV 在所有并发必然更快。"
-                ],
-                "sourceIds": [
-                  "D4",
-                  "E3",
-                  "P8"
-                ]
-              },
-              {
-                "title": "4.3 Budget Selector 与真实 Target Cost",
-                "paragraphs": [
-                  "vLLM #63421 将 AV 的运行期动态 torch.compile Budget Binding 改为预热后的 Triton Kernel；H200/Qwen3-4B/DSpark 的作者对照中，该路径 Host 时间从约 76–90 μs 降至 15 μs，修复了首次动态编译开销，AV median Output TPS 从 4,783 升至 6,803。与另一个预编译修复 #62539 的 6,756 接近，表明主要收益来自避免实现开销，而不是新的概率策略。",
-                  "更深层的 Target-aware 决策要把 Verify 的实际计算纳入成本模型：Attention Kernel 对非均匀长度的支持、Batch/Expert Distribution、Graph Bucket、Padding、并发共享资源，都可能使相同 K 的时延不同。HybridSpec 在 GDN-MoE Target 中进一步使用 Router 边界的代价信息组织分阶段验证；该论文的机制不能直接解释为旧 vLLM/Ascend Pair 已支持同一策略。"
-                ],
-                "sourceIds": [
-                  "E2",
-                  "D4",
-                  "P9",
-                  "E17"
-                ]
-              },
-              {
-                "title": "4.4 从选择正确的 Row 到提交合法状态",
-                "paragraphs": [
-                  "如果预算在不同请求上产生不同 Verify Length，Sampler 必须按每条请求的真实 Query Row 和祖先次序输出 Accepted Count，状态层也必须只提交这些 Token 所对应的设备历史。将选择器改快不能略过这一关系；Verify 本身越宽、路由越复杂，丢弃的临时状态越需要清晰管理。",
-                  "这构成下一章的约束迁移：Verification 的最优决策既要减少无效计算，也要支付 Rejection 后 State Reconstruction、异步 Copy 和 Prefix/Cache Identity 的代价。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "P9",
-                  "E7",
-                  "E12"
-                ]
-              }
-            ],
-            "conclusion": "Fixed-K 与 AV/Router-aware 路线的区别，是把“能验证多宽”变成“在此 Batch 与 Target 执行成本下值得验证多宽”。优化 Budget 必须同时审计 Estimator、Selector 和提交状态的代价，否则仍可能在真实服务中亏损。",
-            "sourceIds": [
-              "P2",
-              "P4",
-              "D4",
-              "E3",
-              "P8",
-              "E2",
-              "P9",
-              "E17",
-              "E7",
-              "E12"
-            ]
-          },
-          {
-            "id": "hybrid-state",
-            "title": "5. Hybrid Target：Accepted-State 重构与缓存生命周期",
-            "paragraphs": [
-              "目标 Token 被 Sampling 确认，只确定了逻辑输出；它并不自动保证所有层的 KV、Recurrent Checkpoint、草稿历史与下轮设备读址已经同步。在 Hybrid GDN/MoE 中，这一缺口尤其明确，因为状态可能由压缩递归表示而非逐 Token KV Page 保存。"
-            ],
-            "subsections": [
-              {
-                "title": "5.1 三种历史与一次拒绝后的时序",
-                "paragraphs": [
-                  "Attention KV 按位置保存可再读的历史；GDN/Mamba/KDA Recurrent State 把多位置输入折叠成隐状态；Drafter 的 KV/Proposal Cache 还可能包含候选与下一枚 Token 的 Lookahead 依赖。三者的形状、可见范围与恢复点不同：Verify 计算到候选 C 并不意味着采样拒绝 C 后允许使用其 Recurrent State。",
-                  "以 §1 的 P+[A,B,C] 为例，Target 先验证三枚候选并产生候选位置的临时 KV/SSM，随后 Sampler 仅接受 A、B，并用 Target D 修正；提交边界必须与 P+[A,B] 及相应的 Pending D 语义匹配。下一轮读取之前，系统或显式提交 Accepted State，或依靠 Recover/Replay 在合法前态上重建，绝不能沿被拒绝分支继续。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "P9",
-                  "E7",
-                  "D6"
-                ]
-              },
-              {
-                "title": "5.2 Accepted-State Reconstruction 与异步 Commit",
-                "paragraphs": [
-                  "RecoverSSM 在合法 Checkpoint 上重放本轮已接受的 Token，以避免直接采用 Verify 最后一位置的递归状态。vLLM #66595 尝试把 Replay 推迟到下一次 Verify，并用 Pending Count 绑定 Request Slot；其 GB200/GLM-5.3-Flash、并发128 作者对照报告 Output TPS 9,275→9,780，但并发16仅 3,158→3,183，且 Batch1 局部 Verify+Commit 从 0.371 增至 0.383 ms。该 PR 截至核验日仍开放，且混合有本地依赖接线；收益不能泛化。",
-                  "Ascend #21430 从另一方向缩短 RecoverSSM 与 CPU 输入准备之间的等待：将 num_computed_tokens D2H Snapshot 提到 State Commit 之前，避免不必要地等待整段 Commit。这个异步重排只有在 Post-update 是被读取槽位最后写者、新 Request 写集与 Cached Request 读集不重叠时才成立；PR 的 72-way TPS 恢复是作者环境观察，缺少充分的重复与异常路径证据。"
-                ],
-                "sourceIds": [
-                  "E7",
-                  "E12",
-                  "D7"
-                ]
-              },
-              {
-                "title": "5.3 Lookahead Hash、Prefix Cache 与请求恢复",
-                "paragraphs": [
-                  "vLLM #61589 对 EAGLE/MTP 的块末 Draft KV 纳入 Lookahead Token Hash，使本地 Prefix Hit 可复用此前因额外依赖而丢弃的尾块；但 32K/B16 Text 的 Hash CPU 成本由 3.166 增至 3.566 ms（作者报告），且连接器场景保留旧 Hash 路径。因此它修正的是缓存身份和命中边界，不是无代价的全局加速。",
-                  "Prefix Hit、Preemption、跨 TP/P-D Restore、Streaming Re-add 与 Graph Replay 会改变 Request Slot、Block Owner、Checkpoint 生命周期或事件顺序。有效测试需要在 AR Oracle 下逐层比较 Recurrent State 和 KV，在 0/部分/全部接受、Bonus、Slot Reuse、跨流读写、恢复失败等路径插入负对照。只检查最终 Token 准确率无法证明这些内部状态可组合。"
-                ],
-                "sourceIds": [
-                  "E5",
-                  "E7",
-                  "E15",
-                  "E18"
-                ]
-              },
-              {
-                "title": "5.4 与 Verification/Runtime 的共同接口",
-                "paragraphs": [
-                  "Verify Budget 变化意味着每条请求本轮计算的候选数不同，State Commit 必须知道真正可提交长度；Graph Capture 要求缓冲地址稳定，Scheduler 又要求 Token/Block 世代正确。这些条件共同确定一次轮次能否安全复用已有资源。",
-                  "该层的性能优化应区分安全性与时间节省两种证据：Token/KV/SSM/事件对照回答“可否正确复用”，Host Trace 与 Serving A/B 回答“减少何种关键路径”。后续 §6 才讨论如何让这些合同与运行时 Graph、容量和调度协作。"
-                ],
-                "sourceIds": [
-                  "P9",
-                  "E5",
-                  "E7",
-                  "E11",
-                  "E12"
-                ]
-              }
-            ],
-            "conclusion": "Hybrid SpecDec 的关键难点不是只有拒绝采样公式，而是合法 Accepted State 的生成、保存、恢复与下轮消费。状态路径一旦成为关键路径或占用容量，候选与验证层的理论收益就需要重新计算。",
-            "sourceIds": [
-              "P2",
-              "P9",
-              "E7",
-              "D6",
-              "E12",
-              "D7",
-              "E5",
-              "E15",
-              "E18",
-              "E11"
-            ]
-          },
-          {
-            "id": "serving-runtime",
-            "title": "6. Serving Runtime：Scheduler、Graph、Host/Device 与容量约束",
-            "paragraphs": [
-              "运行时决定 SpecDec 从逻辑轮次映射为哪些具体任务：Scheduler 选择请求，Drafter 与 Target 分别产生设备工作，Sampler 裁决，State 后处理改变下一轮输入，Graph/Cache/Communication 决定这些操作的实际次序与资源。正确实现和性能收益必须在固定版本语境下分别判断。"
-            ],
-            "subsections": [
-              {
-                "title": "6.1 固定源码的职责与后续能力边界",
-                "paragraphs": [
-                  "以 vLLM v0.23.0（0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665）和 vLLM-Ascend v0.23.0（5cb98caaadeff42b5b62b996e34bb2aaa29d20fd）为静态基线，Scheduler.schedule 使用 num_computed_tokens 与包含 Spec Token 的需求决定本轮预算；BaseSpeculator.propose 生成候选；GPUModelRunner.sample 在存在 Draft 时调用 RejectionSampler；postprocess_sampled 先更新计数和历史，再执行 model_state.postprocess_state。Ascend 扩展还把 num_computed_tokens D2H，等待设备 Event 后更新下一轮 CPU Sequence Length。",
-                  "该调用链标识组件所有权，不意味着所有方法在旧 Pair 可用，更不能把 2026 年 10–11 月后续合入的 AV/DSpark/DFlash2/RecoverSSM PR 当作旧固定版本实现。版本化差异、完整源码路径和组合适用性见固定源码审计资料；未核验模型/TP/CANN 组合不能直接填为支持。"
-                ],
-                "sourceIds": [
-                  "D6",
-                  "D7",
-                  "E2",
-                  "E8",
-                  "E12"
-                ]
-              },
-              {
-                "title": "6.2 Draft/Verify/Sampling 的图与动态形状",
-                "paragraphs": [
-                  "多步 Draft 往往在相近数据布局上重复执行，ROCm #63096 复用 Metadata 以减少逐步 Host Build；Ascend #19512 将特定 DFlash2 Backbone、Candidate Selector、Proposal Cache 纳入 Full ACLGraph，同时修复非因果窗口 FIA 语义。后者的 910B4/TP4 K7 历史 Eager 与 Graph 对照同时改变了实现与接受轨迹，不能把全部 TPOT 改善解释成捕获单项收益。",
-                  "Ascend #20254 的 Rejection Sampling Graph 试图将四次 Kernel Dispatch 聚合为一次 Replay；原 PR 910B/TP8/DSpark 作者报告 Sampler Host 从约 1.98 降至 0.53 ms，但 150 请求 Serving 的 Output TPS 从 174.95 到 181.60（+3.8%）同时伴随 Acceptance Length 1.96→2.01，Verify 轮次下降，Median TPOT 反而约 26.78→26.95 ms。可归因的主要是 Sampler Host 路径，而非整个 Serving 改善。",
-                  "Fixed Width Spec 中新请求/结束请求可使一个 Batch 内 Query Length 不一致。vLLM #64915 尝试复用 Varlen Decode Graph；该 PR 已关闭未合入，吞吐测试使用 Synthetic Acceptance 和 Dummy KV，且部分基线预热不稳。它说明图覆盖与动态形状的潜在收益，但不能证明已发布版本拥有此支持或真实 Token 质量。"
-                ],
-                "sourceIds": [
-                  "E1",
-                  "E8",
-                  "E9",
-                  "E13",
-                  "E17"
-                ]
-              },
-              {
-                "title": "6.3 状态元数据、Host/Device 与异步重叠",
-                "paragraphs": [
-                  "Ascend #19954 在 aligned GDN Cache 下把索引、分区、Padding 和共享 Conv Output 清理融合为单个 Triton Metadata Launch，保持准备阶段在 Graph 外。作者的 Ascend950DT/GLM-5.3-Flash、C32 对照为 Metadata 2.289→0.952 ms，而无 Profiler 的 Decode Output TPS 为 2,876.00→2,881.35；阶段节省没有等比例进入完整 Step，不能用同步微基准推导异步关键路径。",
-                  "#21430 提前 D2H Snapshot 的收益依赖 Stream Event 与 Slot Read/Write Set；同时 Cache Hit、Hybrid State Replay 或 Host 准备仍可能占用同一关键路径。执行期应直接观察 Host Dispatch、Device Timeline、Event Wait、Draft/Verify 交叠和每轮自然间隔，不以简单的 Kernel 总时长求和代替 Wall Clock。"
-                ],
-                "sourceIds": [
-                  "E11",
-                  "E12",
-                  "D7"
-                ]
-              },
-              {
-                "title": "6.4 KV/SSM/Graph 资源与 Scheduler 的共同预算",
-                "paragraphs": [
-                  "Target KV、Drafter KV、SSM Checkpoint、Graph Capture Workspace 与正在运行的批次共享有限 HBM。DFlash/DSpark 的 Draft Tail KV 优化、Prefix Lookahead 身份和无用 Draft 跳过分别改善驻留、复用或避免无用计算，但会影响 Admission、Preemption 和下一次请求合法前态。",
-                  "多种优化会改变系统容量边界：较长 Verify 可能使 Padding 与临时状态增长；更多 Captured Graph Bucket 可能占用常驻资源；跨 TP 或 P/D 历史恢复要求 Block Identity 一致。公平 Serving 对照必须固定可用 KV/Graph 内存、请求轨迹、模型/Backend，并单独测量 TTFT、TPOT/ITL、Output TPS、Goodput 与显存峰值。"
-                ],
-                "sourceIds": [
-                  "E5",
-                  "E6",
-                  "E10",
-                  "E14",
-                  "E15",
-                  "E17"
-                ]
-              }
-            ],
-            "conclusion": "Runtime 的任务不是替代算法，而是决定 Draft、Verify 与 State 的计算能否在具体形状和硬件上成为可执行、可复用的关键路径。局部图/缓存/元数据改善何时能传到服务指标，需要跨层配对证据而非按 PR 逐条累加。",
-            "sourceIds": [
-              "D6",
-              "D7",
-              "E2",
-              "E8",
-              "E12",
-              "E1",
-              "E9",
-              "E13",
-              "E17",
-              "E11",
-              "E5",
-              "E6",
-              "E10",
-              "E14",
-              "E15"
-            ]
-          },
-          {
-            "id": "cross-layer-evidence",
-            "title": "7. 跨层证据综合：瓶颈迁移、反例与适用边界",
-            "paragraphs": [
-              "前三个优化层面共同组成一次条件化的因果实验：Candidate 影响可验证的有效前缀，Verification 影响 Target 与 Sampling 工作量，State 决定下一轮可读历史，Runtime 才把它们映射到真实设备和请求时序。下面不按 PR 发布时间排序，而按三条能被反例约束的传导链组织证据。"
-            ],
-            "subsections": [
-              {
-                "title": "7.1 Candidate → Verify：序列深度缩短不代表单位 Token 成本下降",
-                "paragraphs": [
-                  "Block Parallel Draft、EAGLE/MTP 与树式提案分别改变 Draft 深度、连续候选质量或路径覆盖。它们只决定“可能被提交”的 Token 数，仍需支付 Target Query Rows。#63096 是一个明确的负对照：MI355X 上 K3 B1 Draft Loop 571→463 μs，但并发32、合成固定 Acceptance 的 Serving TPS 27,741→27,572，差异在实例波动内。因果可归因范围是 Metadata 空泡和 Draft Loop，不是完整模型吞吐。",
-                  "因此如果新的 Drafter 只是提高离线候选质量，却使 Target Query、KV/Weight Memory 或 Host 关键路径增长，单位输出成本仍可能不降。反过来若 Target 已是瓶颈，仅改 Draft Dispatch 也无法消除它。该链把 Candidate 质量优化与下一章的动态 Verify Budget 连接成一个实验问题。"
-                ],
-                "sourceIds": [
-                  "P6",
-                  "P7",
-                  "P8",
-                  "E1",
-                  "E8"
-                ]
-              },
-              {
-                "title": "7.2 Verify → Accepted State：多位置工作与合法提交不可分离",
-                "paragraphs": [
-                  "Fixed K 后部低存活率导致无效 Verify Rows；AV 借 Estimator 和 Budget 改变其分配。#65175 在 H100/XPress 上修复未初始化 Confidence 后，C32 AV-on Output TPS 高于 AV-off，但 C1/C8 仍更慢；#63421 则显示同一种 AV Policy 可能因预算选择器中途编译而严重亏损。两者共同说明概率估计、预算策略和 Kernel/Host 实现是不同因果环节。",
-                  "更宽的 Verify 同时增加了被拒绝分支的临时 KV/SSM。RecoverSSM、Lookahead Hash 和提前 D2H 的 PR 分别作用于状态重放、缓存身份和异步等待，尚不能由其中任何一项推断跨 Prefix/Preemption/P-D 的状态合同自动成立。该链的结论是：验证预算的真实代价必须包括正确提交和恢复，而不是只计算 Target 计算量。"
-                ],
-                "sourceIds": [
-                  "D4",
-                  "E2",
-                  "E3",
-                  "E5",
-                  "E7",
-                  "E12"
-                ]
-              },
-              {
-                "title": "7.3 Runtime 局部 → Serving：关键路径而非阶段百分比决定收益",
-                "paragraphs": [
-                  "Ascend950DT 的 #19954 让 GDN Metadata 在 C32 从 2.289 降至 0.952 ms（约 −58%），而未 Profile 的 Output TPS 仅 2,876.00→2,881.35（约 +0.19%）；作者不宣称统计显著。Ascend 910B 的 #20254 Sampler Host 1.98→0.53 ms，但 Serving Output TPS 的 +3.8% 混入 Acceptance Length 增加和 Verify 轮次变化。两项共同表明局部路径节省无法通过线性相加得到在线加速。",
-                  "相对地，#19512 的 910B4 DFlash2 Graph 对照包含更大的 TPOT 变化，但 Eager/Graph 实现、FIA 语义和接受轨迹同时变化，仍不满足单一图开关的净因果识别；#64915 的 Rubin 结果虽显示 Graph Coverage 改变，使用 Synthetic Acceptance、Dummy KV，且方案关闭未合入。因此论证应回到同提交/同请求轨迹的 Critical Path 变化，而非把不兼容实验拼成统一 Benchmark。"
-                ],
-                "sourceIds": [
-                  "E8",
-                  "E9",
-                  "E11",
-                  "E12",
-                  "E17"
-                ]
-              },
-              {
-                "title": "7.4 技术趋势与适用边界",
-                "paragraphs": [
-                  "目前可形成的条件性认识是：Candidate 设计从增加条件信息或分支覆盖转向缩短 Draft 深度；Verification 从固定 K 转向存活概率与 Target 执行成本；Hybrid State 和 Runtime 从维护 Token 合法性扩展为 Checkpoint、KV/SSM 身份与图/Host/容量的共同规划。它们既有历史动因也有并存路线，不能推成必然单调的算法世代替代。",
-                  "证据下限同样明确：105 条是社区候选观察池，10 条为详细 PR 样本；论文机制、静态固定源码、PR 作者报告与综合推断是不同层级。若对照的 Acceptance 轨迹、模型、后端、Graph Bucket 或状态保存不同，数字只能支持该条件的局部观察。"
-                ],
-                "sourceIds": [
-                  "P3",
-                  "P5",
-                  "P7",
-                  "P8",
-                  "P9",
-                  "D6",
-                  "D7",
-                  "E1",
-                  "E2",
-                  "E11"
-                ]
-              }
-            ],
-            "conclusion": "最强的系统判断不是“某一算法胜出”，而是瓶颈沿 Candidate→Verify→State→Runtime 迁移，直至新的阶段进入真实服务关键路径。下一步必须以已有强方案为基线，用能否被反例推翻的实验检验跨层收益。",
-            "sourceIds": [
-              "P6",
-              "P7",
-              "P8",
-              "E1",
-              "E8",
-              "D4",
-              "E2",
-              "E3",
-              "E5",
-              "E7",
-              "E12",
-              "E9",
-              "E11",
-              "E17",
-              "P3",
-              "P5",
-              "P9",
-              "D6",
-              "D7"
-            ]
-          },
-          {
-            "id": "research-outlook",
-            "title": "8. Research Gaps、验证路线与研究局限",
-            "paragraphs": [
-              "已有机制与 PR 给出局部可行性，却不足以直接回答动态负载下的联合最优。研究缺口应指明已有方法已解决什么、还缺哪一个可检验交界，而不是把“尚未在本仓运行过”当作新的系统问题。"
-            ],
-            "subsections": [
-              {
-                "title": "8.1 机制未闭合与可证伪研究假设",
-                "paragraphs": [
-                  "G1：基于已有 AV/HybridSpec，检查不同 Batch、MoE Expert Router 与 Attention Backend 下 Target 成本 Profile 是否失配；固定同一 Target/Drafter，比较 Fixed K、AV 与可配置的 Router-aware 策略，把 Selector 自身成本计入总 Critical Path。若 Router 额外信息没有提供可重复收益，假设应撤回。",
-                  "G2：基于 AR Oracle、RecoverSSM 和 Lookahead Hash 的已知机制，建立覆盖 Reject、Bonus、Preemption、Prefix、P/D 与 Graph Replay 的 Accepted-State Contract；逐层 KV/SSM 和事件负对照有一个失败，即不能宣称组合合同成立。",
-                  "G3：在真正支持可变 Verify Shape 与 Graph 的软件/Backend 组合上，测试 K 与 Graph Bucket 联合选择是否抵消 Padding/Host Launch 的代价；未合入的 #64915 只能作为候选机制，不是稳定强基线。G4：在固定请求轨迹、Prefix Cache 和 Memory Budget 下，测量 Draft/Target KV、SSM 与 Graph Workspace 的资源转移是否改善 Admission、Preemption、Restore TTFT 和 Goodput。"
-                ],
-                "sourceIds": [
-                  "D4",
-                  "P9",
-                  "E2",
-                  "E3",
-                  "E5",
-                  "E7",
-                  "E14",
-                  "E17"
-                ]
-              },
-              {
-                "title": "8.2 统一评估方法与 G5 的定位",
-                "paragraphs": [
-                  "原 G5“局部提速如何传导到服务”在现阶段应首先作为 G1–G4 共同使用的评测与因果归因方法，而不是另起一个未经证明的新机制。只有在提出可跨负载预测收益转折点的具体模型、留出负载和误差判据后，才可将它升格为独立的 Hypothesis。",
-                  "统一 Protocol 应保留 AR、Fixed K、AV（以及兼容时的 Router-aware）强基线，使用同权重、同 Source Commit、请求 Arrival/ISL/OSL、温度和 EOS 规则，交错 A/B 重复执行；报告 Draft/Verify/Sampler/Commit/Host 自然关键路径、S_i、TTFT、TPOT/ITL P50/P95、TPS/Goodput、显存、预热和失败。合成 Acceptance、Dummy KV 或作者单次日志只能回答对应的局部问题。"
-                ],
-                "sourceIds": [
-                  "E1",
-                  "E2",
-                  "E3",
-                  "E9",
-                  "E11",
-                  "E17"
-                ]
-              },
-              {
-                "title": "8.3 四个 RQ 的综合回答与有效性边界",
-                "paragraphs": [
-                  "对 RQ1：精确接受/残差采样维护 Target 分布，合法输出还要求 KV/SSM/时序与 Accepted Prefix 同步；当前跨生命周期组合验证并未被一条 PR 完整覆盖。对 RQ2：Lookup、EAGLE/MTP、树式与块并行分别交换重复性、条件质量、Draft 深度与树/块验证工作量，不存在与负载无关的唯一赢家。",
-                  "对 RQ3：最优 Verify Budget 由位置存活概率、Target Attention/MoE Cost 与 Selector 开销共同决定；Estimator 错误和编译空泡提供了确定的工程反例。对 RQ4：Serving Runtime 的 Graph/Metadata/Sampler/KV 提速只有改变当前请求轨迹的 Critical Path 才可能转化为稳定 TPOT/Goodput 收益；#63096、#19954 和 #20254 共同限定了这一结论。",
-                  "结论的主要威胁包括：不同设备和模型导致的外部有效性、PR 中同时变化的软件/Acceptance 轨迹造成的内在混杂、样本和重复不足的统计不确定性，以及开放/关闭 PR 与固定 v0.23.0 Pair 之间的版本间隙。它们应保留为明确边界，不能在结论中抹平。"
-                ],
-                "sourceIds": [
-                  "P2",
-                  "P9",
-                  "D6",
-                  "D7",
-                  "E1",
-                  "E2",
-                  "E3",
-                  "E5",
-                  "E7",
-                  "E9",
-                  "E11",
-                  "E12"
-                ]
-              }
-            ],
-            "conclusion": "因此 R2 的研究贡献是一个可审计的跨层解释框架：先证明采样与设备状态合法，再用单位有效输出成本判断候选、验证和运行时优化是否减少了同一条服务关键路径。后续更新应记录证据如何改变这些判断，而不只是累积 PR 数量。",
-            "sourceIds": [
-              "D4",
-              "P9",
-              "E2",
-              "E3",
-              "E5",
-              "E7",
-              "E14",
-              "E17",
-              "E1",
-              "E9",
-              "E11",
-              "P2",
-              "D6",
-              "D7",
-              "E12"
-            ]
-          }
-        ],
-        "taxonomy": [
-          {
-            "problem": "Candidate Generation：候选如何形成条件依赖",
-            "approach": "历史检索/独立 Draft Model；EAGLE/MTP 的序列化特征提案；Medusa/SpecInfer 的多分支树；DFlash、DFlare、DSpark 的块并行/弱序列依赖",
-            "tradeoff": "关键比较变量是 Draft Forward 深度、候选存活率、训练成本、Proposal Tree Size、额外权重/KV 与更新历史的难度；并存方法各适用不同重复程度与模型结构。",
-            "sourceIds": [
-              "P1",
-              "P3",
-              "P4",
-              "P5",
-              "P6",
-              "P7",
-              "P8",
-              "P10",
-              "D3"
-            ]
-          },
-          {
-            "problem": "Verification & Acceptance：验证哪些位置",
-            "approach": "顺序/树式目标验证；Fixed K、存活概率驱动的 Adaptive Verification、含 Router/Expert 代价的 Target-aware Budget；Greedy 与精确分布采样分离",
-            "tradeoff": "Verify Rows、Attention/MoE Kernel Shape、Sampler、预算选择器开销和正确性必须合算；更高 Acceptance Rate 未必对应更低每 Token 服务时延。",
-            "sourceIds": [
-              "P2",
-              "P4",
-              "D4",
-              "P8",
-              "P9",
-              "E2",
-              "E3"
-            ]
-          },
-          {
-            "problem": "State：已确认输出与设备历史何时一致",
-            "approach": "Token/Pending/Bonus；Attention KV 与递归 GDN/Mamba/KDA；RecoverSSM、Lookahead Hash、跨生命周期 Checkpoint 与 Commit",
-            "tradeoff": "多位置 Verify 的临时状态不能被错误当成 Accepted State；Prefix/Preemption/P-D 与异步事件改变所有权、有效范围和恢复路径。",
-            "sourceIds": [
-              "P2",
-              "P9",
-              "E5",
-              "E7",
-              "E12",
-              "E15"
-            ]
-          },
-          {
-            "problem": "Serving Runtime：关键路径和可复用资源如何协调",
-            "approach": "Scheduler、Speculator、Target/Sampler、模型图与 Sampling Graph、可变形状 Bucket、Draft/Target KV 与 SSM/Graph 工作空间",
-            "tradeoff": "Host Launch、异步重叠、Padding、显存与长尾请求共同影响 TPOT/ITL、Output TPS 与 Goodput；某个单核/局部阶段更快不足以作服务结论。",
-            "sourceIds": [
-              "D6",
-              "D7",
-              "E1",
-              "E8",
-              "E9",
-              "E11",
-              "E14",
-              "E17"
-            ]
-          }
-        ],
-        "gaps": [
-          {
-            "id": "adaptive-cost",
-            "title": "验证预算与实际 Target 成本的联合校准",
-            "observation": "Adaptive Verification 已利用候选存活概率和设备 Profile；GDN/MoE Target 的 Router/Expert 执行成本还与 Token 分布和并发相关。",
-            "question": "在已有 AV/HybridSpec 强基线之上，能否以低额外开销更准确地选择每请求的 Verify Length？",
-            "validation": "冻结 Target、Drafter 与请求序列，比较 Fixed K、AV 与 Router-aware 策略，记录位置存活率、实际 Query Rows、Router/Expert 负载和 TPOT/Goodput，核算预算选择器的全部成本。",
-            "sourceIds": [
-              "D4",
-              "P8",
-              "P9",
-              "E2",
-              "E3"
-            ],
-            "status": "hypothesis",
-            "strongestKnown": "AV 与 Router-aware HybridSpec",
-            "hypothesis": "动态批次中的 Router/Expert Cost 变化会使只基于固定 Profile 的预算错误排序，而额外的 Router 信息带来的实际收益大于其成本。",
-            "strongBaseline": "AR、Fixed-K、现有 AV 与 HybridSpec 的同 Target/Drafter 强基线",
-            "controls": "固定提交、权重、精度、Drafter、负载、K 可行范围、设备 Backend；仅变更预算政策",
-            "metrics": "Selector Host/Device 成本、预测误差、Verify Rows、Per-step TPOT、Goodput、Expert 负载",
-            "falsification": "若在留出负载下不能稳定降低总 Critical Path，或收益不足以抵消 Selector 额外工作，则假设不成立。",
-            "researchType": "hypothesis",
-            "shortSummary": "已有 AV/Router-aware Cost Profile 对动态 MoE/Batch 的失配是否可低成本修正？"
-          },
-          {
-            "id": "accepted-state",
-            "title": "Hybrid Accepted-State 跨生命周期正确性",
-            "observation": "RecoverSSM、Lookahead Hash 和 GDN Metadata 优化分别处理不同阶段；Preemption、Prefix Hit 和 P/D 恢复会重新组合这些约束。",
-            "question": "能否用明确的 Checkpoint/Commit 契约统一验证被拒绝分支不会污染后续轮次？",
-            "validation": "在同一模型前态下逐层比较 AR 与 Spec 的 KV/SSM State，覆盖 0/部分/全部接受、Bonus、请求复用、Preemption、Prefix Hit、跨实例 Restore 与 Graph Replay。",
-            "sourceIds": [
-              "E5",
-              "E7",
-              "E11",
-              "E15",
-              "E18"
-            ],
-            "status": "evidence-gap",
-            "strongestKnown": "AR Oracle + 已有 RecoverSSM/Lookahead 实现",
-            "hypothesis": "显式 Request 世代和 Accepted-State Commit 合同可以覆盖单 PR 未统一覆盖的 Reject/Bonus/Preemption/Prefix/P-D/Graph 组合。",
-            "strongBaseline": "AR Oracle、最新合法状态实现、逐层 KV/SSM Debug Oracle",
-            "controls": "固定 Token 前缀、请求到达、Block Layout 与并行度；控制同步 instrumentation 对时序的干扰",
-            "metrics": "Token 一致、逐层状态差值、Event 依赖、Cache/Checkpoint Identity、错误率",
-            "falsification": "若任意组合出现错误状态读写，或安全性依赖无法保证的隐式同步，则合同不成立。",
-            "researchType": "mechanism-gap",
-            "shortSummary": "不同 Accepted-State 机制能否在 Reject/Prefix/Preemption/P-D/Graph 组合下共同满足安全合同？"
-          },
-          {
-            "id": "graph-budget",
-            "title": "动态 Verify Shape 与 Graph Bucket 的联合决策",
-            "observation": "Draft、Verify 和 Sampling 各有独立 Graph 路径；动态长度与填充可能增加捕获图数量及常驻 Workspace。",
-            "question": "什么时候应该调整 Verify Budget 以匹配可复用的图形状，什么时候应走 Eager 回退？",
-            "validation": "相同内存预算下扫描 K、Batch 和 Bucket，分别采集 Host Dispatch、Graph Replay、Padding、峰值显存和 TPOT，明确兼容性回退与图覆盖比例。",
-            "sourceIds": [
-              "E1",
-              "E8",
-              "E9",
-              "E17"
-            ],
-            "status": "hypothesis",
-            "strongestKnown": "已合入的 Draft Graph + Fixed/Adaptive Verify 图路径",
-            "hypothesis": "联合选择 K 与 Graph Bucket 能在同等内存预算下降低 Padding/Host Launch 损失。",
-            "strongBaseline": "Eager、固定 Bucket、现有 AV+Graph 与 PR #19512 等合法设备基线",
-            "controls": "固定模型、量化、Backend/Graph 编译模式、Batch/Context 分布、捕获内存预算",
-            "metrics": "Graph Coverage、Fallback、Padding、HBM、Host Time、Verify Rows、TPOT",
-            "falsification": "若 Graph Bucket 增加的缓存和 Padding 成本抵消或超过减少的 Host Launch，假设被证伪。",
-            "researchType": "hypothesis",
-            "shortSummary": "Verify Length 选择能否结合 Graph Bucket/Backend 的动态代价，而非一味增加图覆盖？"
-          },
-          {
-            "id": "kv-residency",
-            "title": "Draft/Target KV 共存与状态恢复的容量收益",
-            "observation": "Draft Tail KV、Lookahead Prefix Hash 和 Cross-TP Hybrid History 具有不同的缓存身份与生命周期。",
-            "question": "减少 Draft KV 占用能否稳定转化为更高并发和更少 Preemption，同时维持 Accepted Prefix 正确？",
-            "validation": "固定请求到达与 Prefix Hit 条件，比较 Draft/Target KV、SSM State 与 Graph Workspace 的峰值；测量 Admission、Eviction、Restore TTFT 和 Goodput。",
-            "sourceIds": [
-              "E5",
-              "E6",
-              "E14",
-              "E15"
-            ],
-            "status": "hypothesis",
-            "strongestKnown": "Target Prefix Cache + Lookahead Hash + Draft Tail KV",
-            "hypothesis": "Draft KV 压缩或重分配能够提高 Admission 并减少 Preemption，而不会破坏 Cache Identity。",
-            "strongBaseline": "相同 Target/Drafter 下普通 KV、Lookahead Hash、Draft KV Tail 控制对照",
-            "controls": "固定上下文/输出长度、Prefix Hit、Block Size、Memory Utilization 与 Request Arrival",
-            "metrics": "HBM 分量、Cache Hit、Preemption、Admission、Restore TTFT、Goodput",
-            "falsification": "若节省的 Draft KV 被图 Workspace/SSM State 抵消，或服务收益在重复负载下消失，则假设不成立。",
-            "researchType": "hypothesis",
-            "shortSummary": "节省 Draft KV 后能否真实提高 Admission 和 Goodput，而不是把显存转移给 Graph/SSM？"
-          },
-          {
-            "id": "serving-causality",
-            "title": "局部执行优化到真实 Serving 收益的因果传递",
-            "observation": "多步 Draft Graph 的局部收益并不一定体现在服务 TPS，部分变长 Verify Graph 方案仍未合入。",
-            "question": "如何从 Draft、Verify、Sampler、State 与 Host Trace 解释不同 Concurrency 下 SpecDec 的盈亏转折点？",
-            "validation": "在固定提交和模型下交错执行 AR、Fixed K、AV，对相同请求轨迹测量 TTFT、TPOT/ITL 分布、TPS/Goodput、有效轮次与错误率，保留波动和失败样本。",
-            "sourceIds": [
-              "E1",
-              "E2",
-              "E12",
-              "E17"
-            ],
-            "status": "evidence-gap",
-            "strongestKnown": "AR / Fixed-K / AV / Graph On-Off 分层测量",
-            "hypothesis": "存在可由 Draft/Verify/Sampler/State/Host 占比预测的 SpecDec 收益转折点。",
-            "strongBaseline": "同设备的 AR、Fixed-K、AV 强基线；明确未合入 PR 不做生产基线",
-            "controls": "固定提交/权重/采样策略，交错 A/B 多轮；扫描 Concurrency、ISL/OSL、Prompt Hit",
-            "metrics": "每轮 Critical Path、AL、TTFT、TPOT/ITL P50/P95、Output TPS、Goodput、内存/错误率",
-            "falsification": "若关键路径占比不能预测留出负载的收益方向，或重复试验差异区间包含零，则不能宣称稳定转折预测。",
-            "researchType": "evaluation-method",
-            "shortSummary": "作为共同因果评估协议；只有建立可被留出负载证伪的预测模型才升格为新假设。"
-          }
-        ],
-        "references": [
-          {
-            "id": "D1",
-            "kind": "documentation",
-            "title": "vLLM Speculative Decoding Guide",
-            "url": "https://docs.vllm.ai/en/latest/features/speculative_decoding/",
-            "evidenceLevel": "官方文档或源码（版本相关）",
-            "note": "运行方法的实际平台支持按版本和配置核验。"
-          },
-          {
-            "id": "D2",
-            "kind": "documentation",
-            "title": "vLLM Ascend Speculative Decoding Guide",
-            "url": "https://docs.vllm.ai/projects/ascend/en/main/user_guide/feature_guide/speculative_decoding.html",
-            "evidenceLevel": "官方文档或源码（版本相关）",
-            "note": "注意 MRV2/SoC/CANN 兼容边界。"
-          },
-          {
-            "id": "D3",
-            "kind": "documentation",
-            "title": "Speculators Algorithm Decision Guide",
-            "url": "https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/decision_guide/",
-            "evidenceLevel": "官方文档或源码（版本相关）",
-            "note": "Draft 架构和训练适配不是 Runtime 兼容矩阵。"
-          },
-          {
-            "id": "D4",
-            "kind": "documentation",
-            "title": "vLLM Adaptive Verification Guide",
-            "url": "https://docs.vllm.ai/en/latest/features/speculative_decoding/adaptive_verification/",
-            "evidenceLevel": "官方文档或源码（版本相关）",
-            "note": "采用存活概率和实测 Shape Cost 的预算。"
-          },
-          {
-            "id": "D5",
-            "kind": "documentation",
-            "title": "SGLang Speculative Decoding",
-            "url": "https://docs.sglang.io/docs/advanced_features/speculative_decoding",
-            "evidenceLevel": "官方文档或源码（版本相关）",
-            "note": "跨引擎机制对照，不迁移其性能数字。"
-          },
-          {
-            "id": "D6",
-            "kind": "documentation",
-            "title": "vLLM SpecDec Runtime Source",
-            "url": "https://github.com/vllm-project/vllm/tree/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/worker/gpu/spec_decode",
-            "evidenceLevel": "vLLM v0.23.0 固定源码 0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665",
-            "note": "Scheduler/Proposer/Acceptance/Commit 需结合各自文件核对；不是后续 PR head。"
-          },
-          {
-            "id": "D7",
-            "kind": "documentation",
-            "title": "vLLM Ascend MRV2 SpecDec Source",
-            "url": "https://github.com/vllm-project/vllm-ascend/tree/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/worker/v2/spec_decode",
-            "evidenceLevel": "Ascend v0.23.0 固定源码 5cb98caaadeff42b5b62b996e34bb2aaa29d20fd",
-            "note": "后端 Speculator 目录；D2H/Postprocess 在独立 model_runner.py。"
-          },
-          {
-            "id": "P1",
-            "kind": "paper",
-            "title": "Blockwise Parallel Decoding",
-            "url": "https://papers.nips.cc/paper/8212-blockwise-parallel-decoding-for-deep-autoregressive-models",
-            "year": 2018,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "早期多 Token 提案与确认。"
-          },
-          {
-            "id": "P2",
-            "kind": "paper",
-            "title": "Speculative Decoding — Leviathan et al.",
-            "url": "https://proceedings.mlr.press/v202/leviathan23a.html",
-            "year": 2023,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "概率接受与残差分布的正确性基线。"
-          },
-          {
-            "id": "P3",
-            "kind": "paper",
-            "title": "Medusa",
-            "url": "https://proceedings.mlr.press/v235/cai24b.html",
-            "year": 2024,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "多头草稿及候选树。"
-          },
-          {
-            "id": "P4",
-            "kind": "paper",
-            "title": "SpecInfer",
-            "url": "https://doi.org/10.1145/3620666.3651335",
-            "year": 2024,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "树型 Target Verify。"
-          },
-          {
-            "id": "P5",
-            "kind": "paper",
-            "title": "EAGLE",
-            "url": "https://proceedings.mlr.press/v235/li24bt.html",
-            "year": 2024,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "基于 Target Feature 的 AR Draft。"
-          },
-          {
-            "id": "P6",
-            "kind": "paper",
-            "title": "EAGLE-3",
-            "url": "https://proceedings.nips.cc/paper_files/paper/2025/hash/c7b5a35ea98b62512a869c19ea7b03cb-Abstract-Conference.html",
-            "year": 2025,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "直接 Token Prediction，Training-Time Test。"
-          },
-          {
-            "id": "P7",
-            "kind": "paper",
-            "title": "DFlash",
-            "url": "https://proceedings.mlr.press/v306/chen26bv.html",
-            "year": 2026,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "并行块式扩散 Drafter。"
-          },
-          {
-            "id": "P8",
-            "kind": "paper",
-            "title": "DSpark",
-            "url": "https://arxiv.org/abs/2607.05147",
-            "year": 2026,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "半自回归 Draft 与置信度调度。"
-          },
-          {
-            "id": "P9",
-            "kind": "paper",
-            "title": "HybridSpec",
-            "url": "https://arxiv.org/abs/2611.04055",
-            "year": 2026,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "GDN-MoE Target-aware Budget 与状态回放；2026-11 预印本。"
-          },
-          {
-            "id": "P10",
-            "kind": "paper",
-            "title": "DFlare: Scaling Up Draft Capacity for Block Diffusion Speculative Decoding",
-            "url": "https://aclanthology.org/2026.emnlp-main.1503/",
-            "year": 2026,
-            "evidenceLevel": "原始论文（作者报告）",
-            "note": "增强块式 Draft 层间条件表达。"
-          },
-          {
-            "id": "E1",
-            "kind": "pr",
-            "title": "ROCm AITER Multi-step Draft Graph",
-            "url": "https://github.com/vllm-project/vllm/pull/63096",
-            "workId": "github:vllm-project/vllm#63096",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "作者隔离 Draft Loop 有收益，但 E2E 变化接近噪声。"
-          },
-          {
-            "id": "E2",
-            "kind": "pr",
-            "title": "Adaptive Budget Triton Kernel",
-            "url": "https://github.com/vllm-project/vllm/pull/63421",
-            "workId": "github:vllm-project/vllm#63421",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "预算计算本身的 JIT 与 Host Launch 是执行成本。"
-          },
-          {
-            "id": "E3",
-            "kind": "pr",
-            "title": "XPress Acceptance Estimator",
-            "url": "https://github.com/vllm-project/vllm/pull/65175",
-            "workId": "github:vllm-project/vllm#65175",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "修正置信度未传递造成的 AV 错误裁剪。"
-          },
-          {
-            "id": "E4",
-            "kind": "pr",
-            "title": "HiSparse Multi-token Verification Prefetch",
-            "url": "https://github.com/vllm-project/vllm/pull/63801",
-            "workId": "github:vllm-project/vllm#63801",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "多 Token Verify 的 KV Staging。"
-          },
-          {
-            "id": "E5",
-            "kind": "pr",
-            "title": "Lookahead Block Hash for EAGLE/MTP",
-            "url": "https://github.com/vllm-project/vllm/pull/61589",
-            "workId": "github:vllm-project/vllm#61589",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "Prefix KV 依赖后一 Token 的身份。"
-          },
-          {
-            "id": "E6",
-            "kind": "pr",
-            "title": "Skip Unused Drafts",
-            "url": "https://github.com/vllm-project/vllm/pull/62784",
-            "workId": "github:vllm-project/vllm#62784",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "Prefill-only 和已结束请求不做无用 Draft。"
-          },
-          {
-            "id": "E7",
-            "kind": "pr",
-            "title": "RecoverSSM Deferred Commit",
-            "url": "https://github.com/vllm-project/vllm/pull/66595",
-            "workId": "github:vllm-project/vllm#66595",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "KDA Accepted State Replay 与生命周期。"
-          },
-          {
-            "id": "E8",
-            "kind": "pr",
-            "title": "DFlash2 MRV2 Full ACLGraph",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/19512",
-            "workId": "github:vllm-project/vllm-ascend#19512",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "4×910B4 作者对照；不证明 910B2 可用。"
-          },
-          {
-            "id": "E9",
-            "kind": "pr",
-            "title": "Rejection Sampling ACLGraph",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/20254",
-            "workId": "github:vllm-project/vllm-ascend#20254",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "Host Launch 关键路径的候选修正。"
-          },
-          {
-            "id": "E10",
-            "kind": "pr",
-            "title": "Chunk Top-k/Top-p to Avoid Sampling OOM",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/20006",
-            "workId": "github:vllm-project/vllm-ascend#20006",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "Spec Verify 高并发峰值排序内存。"
-          },
-          {
-            "id": "E11",
-            "kind": "pr",
-            "title": "GDN Mixed Batch Metadata Fusion",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/19954",
-            "workId": "github:vllm-project/vllm-ascend#19954",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "兼容可变 Spec 与混合 Batch。"
-          },
-          {
-            "id": "E12",
-            "kind": "pr",
-            "title": "RecoverSSM Commit D2H Overlap",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/21430",
-            "workId": "github:vllm-project/vllm-ascend#21430",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "D2H snapshot 与 commit 排序的 Host 空泡。"
-          },
-          {
-            "id": "E13",
-            "kind": "pr",
-            "title": "DFlash2 ACL Graph Mode Selection",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/20279",
-            "workId": "github:vllm-project/vllm-ascend#20279",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "与 #19512 相关但独立审查状态。"
-          },
-          {
-            "id": "E14",
-            "kind": "pr",
-            "title": "DFlash/DSpark Draft Tail KV",
-            "url": "https://github.com/vllm-project/vllm/pull/64109",
-            "workId": "github:vllm-project/vllm#64109",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "草稿的尾部 KV 容量约束。"
-          },
-          {
-            "id": "E15",
-            "kind": "pr",
-            "title": "Cross-TP Hybrid Decode History Reuse",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/20755",
-            "workId": "github:vllm-project/vllm-ascend#20755",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "State/KV 迁移与 MTP Lookahead 的周边机制。"
-          },
-          {
-            "id": "E16",
-            "kind": "pr",
-            "title": "GLM Specialized Uniform MTP Verify",
-            "url": "https://github.com/vllm-project/vllm/pull/63102",
-            "workId": "github:vllm-project/vllm#63102",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 已合入）",
-            "note": "GB300 TP4 专用多 Token Verify。"
-          },
-          {
-            "id": "E17",
-            "kind": "pr",
-            "title": "Varlen Graph for Fixed Speculation",
-            "url": "https://github.com/vllm-project/vllm/pull/64915",
-            "workId": "github:vllm-project/vllm#64915",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 关闭未合入）",
-            "note": "作者大幅性能数字含不稳定基线，不能视为已发布特性。"
-          },
-          {
-            "id": "E18",
-            "kind": "pr",
-            "title": "Hybrid Cache Group Metadata Reuse",
-            "url": "https://github.com/vllm-project/vllm-ascend/pull/20345",
-            "workId": "github:vllm-project/vllm-ascend#20345",
-            "evidenceLevel": "原始 PR（截至 2026-11-17 未合入）",
-            "note": "GDN 组间元数据、图捕获分支一致性。"
-          },
-          {
-            "id": "M1",
-            "kind": "methodology",
-            "title": "TACL Survey Papers Guidance",
-            "url": "https://transacl.org/index.php/tacl/about/submissions",
-            "evidenceLevel": "综述组织方法"
-          },
-          {
-            "id": "M2",
-            "kind": "methodology",
-            "title": "PRISMA Living Systematic Reviews",
-            "url": "https://www.prisma-statement.org/lsr",
-            "evidenceLevel": "更新透明度的方法参考；非完成的系统综述"
-          }
-        ],
-        "limitations": [
-          "内在有效性：原始 PR 作者实验可能同时改变 Backend、模型配置或接受轨迹；如 Ascend #19512 的跨日 Graph 对照与 Acceptance 大幅变化、#20254 同负载但随机种子未固定。它们只能支持对应场景的作者观察，不能单独鉴定 Graph 的净贡献。",
-          "统计可信度：vLLM #63096 的服务 TPS 与基线波动相当；#19954 的高并发 Meta Stage 显著降低但 Output TPS 仅 +0.19% 左右；#21430 未披露重复次数。微基准、Host Trace 与 Serving Client Metric 必须分层，缺乏显著性的差值不包装为确定性提升。",
-          "结构正确性：Hybrid State 的 Token、KV、Recurrent Checkpoint 和事件次序是不同验证对象；公开 Unit 测试和模拟 Acceptance 未覆盖全部 Prefix/Preemption/P-D/Graph 组合。未验证的能力不等于不存在或明确不支持。",
-          "外部有效性：H200、MI355X、GB200、Rubin、910B、910B4、Ascend950DT/A5、不同 Model Runner 与软件版本的结果不能直接迁移。特别是当前固定 v0.23.0 Pair 与后续 MRV2 PR 之间存在版本间隙。",
-          "检索与证据覆盖：105 条是社区已分类候选，10 条已针对原始 PR 描述与文件列表形成详细证据卡，其余候选尚未逐条阅读；不是穷尽系统综述、全源码 Diff 审计或独立硬件性能复现。论文与官方文档的适用版本需持续核对。",
-          "持续性：当前首次 R1 的内容可继续修订，后续新增 PR、测量条件、失败记录应按 Source Ledger 更新；未知保持未知，不能把预期实验填写为已完成。"
-        ],
-        "changelog": [
-          {
-            "date": "2026-11-17",
-            "summary": "初始 R1：建立 Draft→Verify→State→Serving 索引与来源证据。"
-          },
-          {
-            "date": "2026-11-18",
-            "summary": "R1 内容与来源审计：105 PR 候选账本、10 条代表证据卡、固定源码及状态合同。"
-          },
-          {
-            "date": "2026-11-18",
-            "summary": "R2 结构重写（仍在分支、未升级已发布版本）：11 节归为 8 个递进章节，1 个主命题与 4 RQ；新增瓶颈迁移与跨层因果论证，完整证据转附录。"
-          }
-        ],
-        "asOf": "2026-11-18",
-        "revision": 1,
-        "version": "e5a303f8d4534cc4d0ff3ed17051e44bf26c9dc952df51e9a3a8ace7dcee399d",
-        "previousVersion": null,
-        "status": "research-draft",
-        "synthesizedWorkIds": [
-          "github:vllm-project/vllm#63096",
-          "github:vllm-project/vllm#63421",
-          "github:vllm-project/vllm#65175",
-          "github:vllm-project/vllm#63801",
-          "github:vllm-project/vllm#61589",
-          "github:vllm-project/vllm#62784",
-          "github:vllm-project/vllm#66595",
-          "github:vllm-project/vllm-ascend#19512",
-          "github:vllm-project/vllm-ascend#20254",
-          "github:vllm-project/vllm-ascend#20006",
-          "github:vllm-project/vllm-ascend#19954",
-          "github:vllm-project/vllm-ascend#21430",
-          "github:vllm-project/vllm-ascend#20279",
-          "github:vllm-project/vllm#64109",
-          "github:vllm-project/vllm-ascend#20755",
-          "github:vllm-project/vllm#63102",
-          "github:vllm-project/vllm#64915",
-          "github:vllm-project/vllm-ascend#20345"
-        ],
-        "pendingEvidence": [],
-        "markdownPath": "topic-reports/speculative-decoding/e5a303f8d4534cc4d0ff3ed17051e44bf26c9dc952df51e9a3a8ace7dcee399d/report.md",
-        "htmlPath": "topic-reports/speculative-decoding/e5a303f8d4534cc4d0ff3ed17051e44bf26c9dc952df51e9a3a8ace7dcee399d/report.html",
-        "manifestPath": "topic-reports/speculative-decoding/e5a303f8d4534cc4d0ff3ed17051e44bf26c9dc952df51e9a3a8ace7dcee399d/manifest.json",
-        "evidenceDetails": [
-          {
-            "id": "E2",
-            "sourceIds": [
-              "E2"
-            ],
-            "comparison": "Adaptive Verification Budget Selector",
-            "mechanism": "将运行期 torch.compile Budget Selection 改为 warmup 单次 JIT 的 Triton Budget Kernel。",
-            "level": "Merged; PR 作者实验与代码变更路径",
-            "environment": "H200 ×1；Qwen3-4B + DSpark block7；GSM8K",
-            "revision": "vLLM #63421；作者注明同 build d561af5df 的交错 E2E",
-            "workload": "128 prompts、K7、并发16、每臂3次；CPU/GPU microbench 各不同",
-            "result": "AV main 4,783→Triton 6,803 output tok/s（median）；#62539 6,756；Host budget 76–90→约15 μs。",
-            "limitation": "主因是中途编译与 Kernel Launch，而非 AV 算法本身变好；对照 #62539 已接近本 PR。",
-            "verification": "阅读 PR 描述、原始对照表、4 个改动文件；未执行 H200 复现。",
-            "negativeEvidence": "动态编译首轮 1.8–4.7 秒/进程（作者记录），但 warmup 能消除这部分。",
-            "sourceHead": "d28c23065300ee5b45dc9504f28a12be222d36bf",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm/v1/worker/gpu/spec_decode/adaptive_verification.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm/pull/63421",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E3",
-            "sourceIds": [
-              "E3"
-            ],
-            "comparison": "XPress Acceptance Estimator",
-            "mechanism": "XPress 将最后一次 Jacobi Refinement 的 Draft Logits 交给在线 Acceptance Estimator；修正未初始化 Confidence Buffer 引发的误裁剪。",
-            "level": "Merged; PR 作者真实 Workload 与测试",
-            "environment": "H100 ×1；Qwen3-8B + XPress b16；K15；Greedy",
-            "revision": "vLLM #65175；作者列明 baseline f9db1756e9",
-            "workload": "SPEED-Bench throughput_1K；并发1/8/32/64/128；30秒×3 trials；Prefix Cache off",
-            "result": "并发32: AV off 4,468，旧 AV 2,227，修复 AV 5,389 tok/s；并发1: AV off 408、修复 AV 375，仍有 8% 左右损失。",
-            "limitation": "修的是 Estimator 输入连接；修复后并非所有并发都优于 AV off，不能外推到其他 Drafter。",
-            "verification": "阅读 PR 说明、性能表及 6 个改动文件；未运行 H100。",
-            "negativeEvidence": "旧实现 Acceptance Length≈1；主线测试 1 failed，PR 新测试 2 passed（作者报告）。",
-            "sourceHead": "9132bccd77919c7ee3ac9f3bd4d709767797464e",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm/v1/worker/gpu/spec_decode/xpress/speculator.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm/pull/65175",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E5",
-            "sourceIds": [
-              "E5"
-            ],
-            "comparison": "Lookahead Block Hash 与 Prefix Cache",
-            "mechanism": "EAGLE/EAGLE3/MTP 块末 Draft KV 依赖后一 Token；Hash 纳入 Lookahead Token，避免 Local Prefix Cache 命中时强制丢弃尾块。",
-            "level": "Merged; PR 作者 Unit、Hash Microbench；E2E 部分继承此前联合 PR",
-            "environment": "GB200 node；Hybrid Mamba/GDN、EAGLE/MTP；本地 Prefix Cache",
-            "revision": "vLLM #61589；叠加相关 #50897 的旧轮次数据",
-            "workload": "Hash CPU 基准随机 32K/128K tokens、B16/128/1024、15轮交错；PR 特定 E2E 本次未重跑",
-            "result": "B16、32K text Hash 3.166→3.566ms（+12.6% CPU）；B128 +5.0%；联合旧 PR Qwen3.6-27B prefix hit 72.7→85.0%，但不是本拆分 PR 重跑。",
-            "limitation": "命中长度改善有 CPU Hash 代价，且 KV Connector 路径维持旧 Hash；跨进程 Cache 协议需协同升级。",
-            "verification": "阅读 PR 说明和 27 项改动路径；未确认拆分后独立 E2E 复现。",
-            "negativeEvidence": "PR 明确排除一组 CLI e2e test；历史合并数据不能当成分拆 PR 独立证明。",
-            "sourceHead": "9cc08bfe366e8ad3ac9fe7d53a64dd3847041a38",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm/v1/core/block_pool.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm/pull/61589",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E7",
-            "sourceIds": [
-              "E7"
-            ],
-            "comparison": "RecoverSSM Deferred Replay",
-            "mechanism": "将已接受 Token 的 KDA State Replay 延后至下一次 Verify；Sampling 后记录 Pending Count，请求离开 Runner 时 Fold。",
-            "level": "Open, not merged; PR 作者 Unit + 指定环境测量",
-            "environment": "GB200 node；GLM-5.3-Flash；TP4、MTP5、FP32 KDA State、Prefix Cache",
-            "revision": "vLLM #66595；作者以相同树关闭 Deferral 为基线",
-            "workload": "随机输入/输出 1024/1024、Synthetic AL3.61；并发16/128；每行1次",
-            "result": "并发128 9,275→9,780 output tok/s（+5.4%）；并发16 3,158→3,183（+0.8%）；KDA batch1 0.371→0.383ms（局部退化）。",
-            "limitation": "仅单次对照；另有 GLM stock RecoverSSM 本地接线；并非直接已合入功能或跨模型收益。",
-            "verification": "阅读 PR 概述、单元测试/基准/限制；文件路径已检查；无 GB200 独立运行。",
-            "negativeEvidence": "PR 记载主线同样存在 56 个 specialized 测试失败；Streaming Session 第二轮状态历史与新请求不完全一致。",
-            "sourceHead": "cdced7fb9741c8eca9661c56883ea9828b90fcd3",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm/v1/worker/gpu/model_states/recoverssm.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm/pull/66595",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E1",
-            "sourceIds": [
-              "E1"
-            ],
-            "comparison": "ROCm Multi-step Draft Graph",
-            "mechanism": "ROCm AITER Unified Attention Metadata 使用持久 Buffer 视图，启用 Fused Multi-step Draft Decode，避免每个 Draft Step 重新构建 Host Metadata。",
-            "level": "Merged; PR 作者分层 Microbench 与 Serving A/B",
-            "environment": "MI355X ROCm/AITER；Llama-3.1-8B EAGLE3；k3/7",
-            "revision": "vLLM #63096；作者注明 main 124501da 等多轮基线",
-            "workload": "K3 Batch1/8/32：1151 calls×4轮（首轮舍弃）；服务并发1/8/32，3轮中位；Synthetic Acceptance",
-            "result": "K3 Draft Loop B1 571→463μs；服务 C32 27,741→27,572 tok/s（−0.6%），作者归为服务器间波动；C1 +0.1%。",
-            "limitation": "后端限定 ROCM_AITER_UNIFIED_ATTN；被减少的是 Draft Loop Host 空泡，不意味着 Target LM Head 与 Serving Critical Path 同步变短。",
-            "verification": "阅读 PR 的机制、独立 Draft 与 Serving 对照和2文件 patch；无 MI355X 独立测试。",
-            "negativeEvidence": "gpt-oss-20b 另一路在 k≥5 的 Greedy 偏差是既有基线问题；作者没有宣称 E2E 提速。",
-            "sourceHead": "11090e9315ca1c74d962feb90f3d4fd0e00e9cd8",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm/v1/attention/backends/rocm_aiter_unified_attn.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm/pull/63096",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E8",
-            "sourceIds": [
-              "E8"
-            ],
-            "comparison": "Ascend DFlash2 Full ACLGraph",
-            "mechanism": "将 DFlash2 Backbone、Candidate Selector、Proposal Cache Update 纳入 MRV2 Full ACLGraph，同时修复非因果 SWA 的 FIA Band Mask。",
-            "level": "Merged; PR 作者跨日 Eager / Graph 对照",
-            "environment": "4×Ascend 910B4；Qwen3.8-27B-W8A8；TP4；K7；vLLM 0.32.0 + Ascend dev3176",
-            "revision": "Ascend #19512；eager 2026-10-30，graph 2026-10-31",
-            "workload": "五类场景，两轮/部署，累计 384 请求；temperature0、seed42，warmup 排除",
-            "result": "8K→8K C8，TPOT 21.739→10.838ms、输出 351.62→705.38 tok/s；Acceptance 49.39%→94.04%。",
-            "limitation": "对照含 PR 代码、FIA 行为及两日部署差异；接受率本身大幅变化，不能将整个 TPS 提升归因图回放；不代表 910B2 兼容。",
-            "verification": "阅读 PR 完整实验表及 speculator/FIA 相关变更路径；未复现 910B4。",
-            "negativeEvidence": "GSM8K 类场景 Acceptance 75.50→72.03%，并非所有工作量都改善接受率。",
-            "sourceHead": "2d4a2e00348ad29650da959f6603a20e90934479",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm_ascend/worker/v2/spec_decode/dflash2/speculator.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm-ascend/pull/19512",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E9",
-            "sourceIds": [
-              "E9"
-            ],
-            "comparison": "Rejection Sampling ACLGraph",
-            "mechanism": "用单次 ACLGraph Replay 运行四个 Rejection Kernel，编译期固定 Launch Shape，复用输入 Buffer；不支持的 Sampling Mode 回退 Eager。",
-            "level": "Open, not merged; PR 作者 Host Profiler + 一次 Serving 对照",
-            "environment": "Ascend 910B；DSpark K5、TP8；设备端 110–170μs",
-            "revision": "Ascend #20254；仅提交中的 Patch 路线",
-            "workload": "150 请求、7.5M 输入/52.5K 输出 Token、并发6；工作量一致、但 RNG 接受轨迹变化",
-            "result": "Sampler Host 1.98→0.53ms/轮；E2E Output TPS 174.95→181.60（+3.8%），Verify Rounds 26,795→26,095；每轮 11.20→11.08ms。",
-            "limitation": "更高 Acceptance Length 1.96→2.01 改变了 Verify 次数；E2E 的 3.8% 不全由 Kernel Graph 导致；部分模式仍 Eager。",
-            "verification": "阅读 PR 的 Kernel/Graph 改动、Profiler 和 Serving 表；无独立 NPU 实测。",
-            "negativeEvidence": "Median TPOT 26.78→26.95ms 基本未改善；P99 TTFT 变化不能由这个 PR 单独归因。",
-            "sourceHead": "fe58a4cf1c89190bffe5f43b8d7220bfb875d31a",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm_ascend/worker/v2/spec_decode/rejection_sampler_utils.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm-ascend/pull/20254",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E12",
-            "sourceIds": [
-              "E12"
-            ],
-            "comparison": "RecoverSSM D2H 与 Commit Overlap",
-            "mechanism": "将 num_computed_tokens D2H Snapshot 提前至 Postprocess State Commit，缩小 CPU Sequence Length 更新的等待集合。",
-            "level": "Open, not merged; PR 作者 A5 单环境报告",
-            "environment": "Ascend A5；Qwen3.x GDN Hybrid + MTP；MRV2",
-            "revision": "Ascend #21430；基线描述在 PR，缺独立试验矩阵",
-            "workload": "并发72；主要观察 Decode 稳态、Draft 后空泡和 GPQA；重复次数未披露",
-            "result": "作者报告每步约 40ms Idle Gap 消失，Decode TPS 约24→30；GPQA 88.89（缺配对细节）。",
-            "limitation": "必须证明 Scheduled Cached Reqs 与新加入 Slot 的写集互不覆盖；原 PR 的因果归因依赖此生命周期约束。",
-            "verification": "阅读 PR 的 D2H 时序解释及 model_runner 改动文件；无实际 A5 trace 或独立复验。",
-            "negativeEvidence": "未披露样本方差和完整对照环境；PR 尚在开放，不是已稳定部署功能。",
-            "sourceHead": "a0c28fd17a3bda74d3d2d5e431be28245b068ddf",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm_ascend/worker/v2/model_runner.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm-ascend/pull/21430",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E11",
-            "sourceIds": [
-              "E11"
-            ],
-            "comparison": "GDN Mixed-batch Metadata Fusion",
-            "mechanism": "合并 GDN Host Metadata 的索引、分区、填充和共享 Conv Output 清理，单次 Triton Launch；Metadata 仍在 Graph 外。",
-            "level": "Merged; PR 作者 Accuracy + Metadata/Serving 分层对照",
-            "environment": "Ascend950DT；GLM-5.3-Flash；TP8+EP、MTP3、FULL_DECODE_ONLY",
-            "revision": "Ascend #19954；固定 vLLM 关联提交见原文",
-            "workload": "Meta 16请求单卡合成场景；另 x8 实测并发10/32/64，每指标三轮；26/26 Exact Metadata 对照",
-            "result": "C32 Metadata 2.289→0.952ms（−58.42%）；对应无 Profile Decode TPS 2,876.00→2,881.35（+0.19%）；26/26 元数据精确一致。",
-            "limitation": "Metadata 阶段不等于完整 Step 关键路径；C32/C64 的 TPS 变化极小且作者明确不宣称统计显著性。",
-            "verification": "阅读 PR 的 Layout、Kernel 文件、精确性与对照表；无独立 950DT 运行。",
-            "negativeEvidence": "异步重叠/其他开销稀释局部节省；部分 Cache/Layout/Capture 回退原实现。",
-            "sourceHead": "d40d2a64c656f7d86a996b23793ceaeb0f9ab3b0",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm_ascend/ops/gdn_attn_builder.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm-ascend/pull/19954",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          },
-          {
-            "id": "E17",
-            "sourceIds": [
-              "E17"
-            ],
-            "comparison": "Fixed-width Spec Varlen Graph",
-            "mechanism": "使 Fixed-width Spec 在 Mixed Query Length 下复用 Varlen Decode Graph；cached 1-token extension 不再误判为 Prefill。",
-            "level": "Closed, not merged; PR 作者合成吞吐与 Graph Profile",
-            "environment": "4×Rubin；DeepSeek-V4.1-Flash；DP/EP4，DSpark K5；ISL131072/OSL1024",
-            "revision": "vLLM #64915；作者区分 Published PR 与本地未 Push 后续 Patch",
-            "workload": "并发256；7min warmup+5min benchmark；Synthetic AL3.51，Dummy KV；无真实 Token 正确性测试",
-            "result": "DeepGEMM output 20,862→39,943 tok/s；FlashInfer 14,910→39,567，但旧 FlashInfer Warmup 不稳；Graph Coverage 改善。",
-            "limitation": "利用 Synthetic Acceptance 和 Dummy KV，无法支持真实输出质量；且 PR 关闭未合入，不属于 main 已发布支持矩阵。",
-            "verification": "阅读 PR Graph 机制、实验表与未发布补丁说明；无 Rubin 独立复现。",
-            "negativeEvidence": "FlashInfer baseline 未达到 5% Warmup Stability；真实 KV 的 Capacity Guard 未在该 PR 完整验证。",
-            "sourceHead": "6f1891fb42992181a413bc6c4276889f4d3008f8",
-            "observedAt": "2026-11-18",
-            "sourceFile": "vllm/v1/worker/gpu/model_runner.py",
-            "sourceCommitUrl": "https://github.com/vllm-project/vllm/pull/64915",
-            "provenance": "PR 作者数据 + PR 描述/变更文件静态检查；非本地运行"
-          }
-        ],
-        "centralQuestion": "在维持 Target 输出分布与 Accepted State 合法性的前提下，Candidate Generation、Verification Budget 与 Serving Runtime 如何协同降低单位有效输出 Token 的真实成本？",
-        "bottleneckMigration": [
-          {
-            "from": "目标自回归串行步数",
-            "mechanism": "在合法前缀上提前提出 K 个候选，Target 一次求取多位置概率",
-            "newCost": "Draft 深度、质量与候选树宽度；收益受 Prefix Survival 约束",
-            "sourceIds": [
-              "P1",
-              "P2",
-              "P3",
-              "P5"
-            ]
-          },
-          {
-            "from": "Draft 仍需多步 AR Forward",
-            "mechanism": "块扩散/局部依赖建模与 Target 特征融合",
-            "newCost": "块后部相关性、训练/投影、条件估计与 Verify Rows",
-            "sourceIds": [
-              "P6",
-              "P7",
-              "P8",
-              "P10"
-            ]
-          },
-          {
-            "from": "Fixed K 无视不同位置的边际价值",
-            "mechanism": "Adaptive Budget + Target-aware Router/Kernel Cost",
-            "newCost": "Estimator 校准、Budget Selector Host 代价、动态 Graph Shape",
-            "sourceIds": [
-              "D4",
-              "P9",
-              "E2",
-              "E3"
-            ]
-          },
-          {
-            "from": "候选与验证的局部优化并未减少服务轮次成本",
-            "mechanism": "Accepted-State 维护与 Graph/Host/Cache 调度协同",
-            "newCost": "KV/SSM Checkpoint、同步、图资源、容量和异常恢复",
-            "sourceIds": [
-              "E1",
-              "E5",
-              "E7",
-              "E8",
-              "E9",
-              "E11",
-              "E12"
-            ]
-          }
-        ],
-        "conclusions": [
-          {
-            "rq": "RQ1",
-            "answer": "经典精确 SpecDec 的正确性包含目标分布、Token/祖先前缀、KV/递归状态和异步生命周期四层，不可用单次输出一致替代。",
-            "sourceIds": [
-              "P2",
-              "P4",
-              "P9",
-              "E7"
-            ]
-          },
-          {
-            "rq": "RQ2",
-            "answer": "Candidate 质量、生成深度和部署成本共同决定有用前缀；Lookup、EAGLE/MTP、Tree 与 Block 并存，没有跨负载的绝对优劣。",
-            "sourceIds": [
-              "P3",
-              "P4",
-              "P6",
-              "P7",
-              "P8",
-              "E1"
-            ]
-          },
-          {
-            "rq": "RQ3",
-            "answer": "Verification 的预算收益同时受存活概率、真实 Target Shape/MoE 成本与 Estimator/Selector 的实现开销制约。",
-            "sourceIds": [
-              "D4",
-              "P9",
-              "E2",
-              "E3"
-            ]
-          },
-          {
-            "rq": "RQ4",
-            "answer": "局部 Draft、Metadata 与 Sampler 改善未必处于服务关键路径；应基于同环境、同接受轨迹的端到端配对结果判断 TPOT/Goodput。",
-            "sourceIds": [
-              "D6",
-              "D7",
-              "E1",
-              "E9",
-              "E11",
-              "E17"
-            ]
-          }
-        ]
-      },
-      "survey": {
+      "candidateBaseline": [
+        "github:vllm-project/vllm#52921",
+        "github:vllm-project/vllm#57770",
+        "github:vllm-project/vllm#59774",
+        "github:vllm-project/vllm#60229",
+        "github:vllm-project/vllm#60532",
+        "github:vllm-project/vllm#60895",
+        "github:vllm-project/vllm#61435",
+        "github:vllm-project/vllm#61498",
+        "github:vllm-project/vllm#61589",
+        "github:vllm-project/vllm#61855",
+        "github:vllm-project/vllm#61942",
+        "github:vllm-project/vllm#62091",
+        "github:vllm-project/vllm#62101",
+        "github:vllm-project/vllm#62769",
+        "github:vllm-project/vllm#62784",
+        "github:vllm-project/vllm#62994",
+        "github:vllm-project/vllm#63096",
+        "github:vllm-project/vllm#63101",
+        "github:vllm-project/vllm#63102",
+        "github:vllm-project/vllm#63219",
+        "github:vllm-project/vllm#63245",
+        "github:vllm-project/vllm#63421",
+        "github:vllm-project/vllm#63431",
+        "github:vllm-project/vllm#63440",
+        "github:vllm-project/vllm#63444",
+        "github:vllm-project/vllm#63527",
+        "github:vllm-project/vllm#63528",
+        "github:vllm-project/vllm#63532",
+        "github:vllm-project/vllm#63554",
+        "github:vllm-project/vllm#63568",
+        "github:vllm-project/vllm#63638",
+        "github:vllm-project/vllm#63710",
+        "github:vllm-project/vllm#63801",
+        "github:vllm-project/vllm#63819",
+        "github:vllm-project/vllm#63886",
+        "github:vllm-project/vllm#63921",
+        "github:vllm-project/vllm#63971",
+        "github:vllm-project/vllm#64033",
+        "github:vllm-project/vllm#64109",
+        "github:vllm-project/vllm#64442",
+        "github:vllm-project/vllm#64612",
+        "github:vllm-project/vllm#64659",
+        "github:vllm-project/vllm#64828",
+        "github:vllm-project/vllm#64829",
+        "github:vllm-project/vllm#64852",
+        "github:vllm-project/vllm#64898",
+        "github:vllm-project/vllm#64915",
+        "github:vllm-project/vllm#64916",
+        "github:vllm-project/vllm#64948",
+        "github:vllm-project/vllm#64950",
+        "github:vllm-project/vllm#65103",
+        "github:vllm-project/vllm#65175",
+        "github:vllm-project/vllm#65182",
+        "github:vllm-project/vllm#65217",
+        "github:vllm-project/vllm#65421",
+        "github:vllm-project/vllm#65463",
+        "github:vllm-project/vllm#65488",
+        "github:vllm-project/vllm#65553",
+        "github:vllm-project/vllm#65619",
+        "github:vllm-project/vllm#65874",
+        "github:vllm-project/vllm#66324",
+        "github:vllm-project/vllm#66485",
+        "github:vllm-project/vllm#66595",
+        "github:vllm-project/vllm#66612",
+        "github:vllm-project/vllm#66652",
+        "github:vllm-project/vllm#66764",
+        "github:vllm-project/vllm#66865",
+        "github:vllm-project/vllm#67034",
+        "github:vllm-project/vllm-ascend#17147",
+        "github:vllm-project/vllm-ascend#18053",
+        "github:vllm-project/vllm-ascend#18236",
+        "github:vllm-project/vllm-ascend#18717",
+        "github:vllm-project/vllm-ascend#18931",
+        "github:vllm-project/vllm-ascend#19512",
+        "github:vllm-project/vllm-ascend#19550",
+        "github:vllm-project/vllm-ascend#19682",
+        "github:vllm-project/vllm-ascend#19724",
+        "github:vllm-project/vllm-ascend#19753",
+        "github:vllm-project/vllm-ascend#19840",
+        "github:vllm-project/vllm-ascend#19851",
+        "github:vllm-project/vllm-ascend#19868",
+        "github:vllm-project/vllm-ascend#19869",
+        "github:vllm-project/vllm-ascend#19898",
+        "github:vllm-project/vllm-ascend#19911",
+        "github:vllm-project/vllm-ascend#19954",
+        "github:vllm-project/vllm-ascend#19971",
+        "github:vllm-project/vllm-ascend#20006",
+        "github:vllm-project/vllm-ascend#20060",
+        "github:vllm-project/vllm-ascend#20194",
+        "github:vllm-project/vllm-ascend#20254",
+        "github:vllm-project/vllm-ascend#20279",
+        "github:vllm-project/vllm-ascend#20344",
+        "github:vllm-project/vllm-ascend#20345",
+        "github:vllm-project/vllm-ascend#20489",
+        "github:vllm-project/vllm-ascend#20566",
+        "github:vllm-project/vllm-ascend#20755",
+        "github:vllm-project/vllm-ascend#20820",
+        "github:vllm-project/vllm-ascend#21075",
+        "github:vllm-project/vllm-ascend#21209",
+        "github:vllm-project/vllm-ascend#21281",
+        "github:vllm-project/vllm-ascend#21403",
+        "github:vllm-project/vllm-ascend#21430",
+        "github:vllm-project/vllm-ascend#21435",
+        "github:vllm-project/vllm-ascend#21444",
+        "github:vllm-project/vllm-ascend#21512"
+      ],
+      "archivedSurvey": {
         "schemaVersion": 1,
         "reportVersion": "e5a303f8d4534cc4d0ff3ed17051e44bf26c9dc952df51e9a3a8ace7dcee399d",
         "reviewedAt": "2026-11-18",
@@ -5835,62 +5636,7 @@
           "github:vllm-project/vllm-ascend#21435",
           "github:vllm-project/vllm-ascend#21444",
           "github:vllm-project/vllm-ascend#21512"
-        ],
-        "paperVersion": "55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba"
-      },
-      "academicPaper": {
-        "abstract": "自回归解码受逐 token 生成的串行依赖约束，在低并发场景下往往面临访存带宽瓶颈。推测解码通过预先生成候选序列，由目标模型并行计算多个候选前缀下的条件分布，再依据验证规则确定输出，使单轮解码可以生成多个 token，减少目标模型的串行调用次数。额外的草稿生成、验证计算、状态恢复及资源协调也会引入新的开销。本文按主要优化对象，将现有研究划分为草稿生成优化、验证优化、状态与内存管理、系统级优化四类十二个子类，围绕生成进度、输出保真性与实际执行成本展开机制比较。代表性研究表明，提高接受率并不必然改善推理性能，减少验证工作即使伴随接受长度下降，也可能提高吞吐量。推测解码的实际收益取决于有效生成进度与执行成本之间的权衡，并受到模型架构、上下文长度和服务负载的影响。本文进一步讨论各类机制在推理引擎及昇腾平台上的实现条件，并展望验证成本预测、草稿与验证联合控制、混合架构状态恢复及分布式协调等研究方向。",
-        "keywords": [
-          "推测解码",
-          "大语言模型推理",
-          "验证优化",
-          "状态管理",
-          "推理服务"
-        ],
-        "literatureCutoff": "2026-11-24",
-        "manuscriptRevision": "zh-survey-final-20261124-webfix2",
-        "schemaVersion": 1,
-        "title": "面向大语言模型推理的推测解码优化研究综述",
-        "titleEn": "A Survey of Speculative Decoding Optimization for Large Language Model Inference",
-        "version": "55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba",
-        "assets": {
-          "html": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/paper.html",
-            "bytes": 258928,
-            "sha256": "8befbafc19b4ada1a25f2243d4b06fc1df3850ac68fbef6137b2204ed9ad39f4"
-          },
-          "pdf": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/paper.pdf",
-            "bytes": 648828,
-            "sha256": "121f32199e361d8e457e3981ad01e092b520a4b25040243e966d4723aad2cdd3"
-          },
-          "markdown": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/paper.md",
-            "bytes": 105082,
-            "sha256": "72781e88cd5c560c836dedc4244c529ae00f33b2d2ab0c4de7352da076c87b38"
-          },
-          "latex": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/paper.tex",
-            "bytes": 155827,
-            "sha256": "0693f9d73c65b749959f5a9cc5d46ab42b25549a6cece57486124ce5d33d6783"
-          },
-          "bibtex": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/references.bib",
-            "bytes": 44361,
-            "sha256": "b0106817cf3bd52e5113a99d731e8b3543ac708c3c2e8b652350c1f55efd4e1d"
-          },
-          "sources": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/sources.zip",
-            "bytes": 617523,
-            "sha256": "67bef37a5518056409b25574fb6a513d5c698acf5f4a9bc21ea8bec60091bd17"
-          },
-          "word": {
-            "path": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/paper.docx",
-            "bytes": 83695,
-            "sha256": "984c86da97d53d5ac3b74205441c0d8995f8015cf928903189f3d3cc0012f7f4"
-          }
-        },
-        "manifestPath": "topic-papers/speculative-decoding/55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba/manifest.json"
+        ]
       }
     },
     {
@@ -6039,11 +5785,67 @@
     {
       "id": "pd-disaggregation",
       "title": "PD 分离",
-      "description": "从一次在线请求理解 Prefill–Decode 分离，按问题追踪两端配置、路由、KV 交接与复用、灵活执行和故障回收。",
+      "description": "从在线请求理解 Prefill–Decode 分离，按问题追踪两端配置、路由、KV 交接与复用、灵活执行、故障回收，以及多轮增量 Prefill 的跨实例接力。",
       "labels": {},
       "coverage": {
         "firstDay": "2026-12-03",
-        "lastDay": "2026-12-03",
+        "lastDay": "2026-12-07",
+        "days": 0,
+        "prs": 0
+      },
+      "counts": {
+        "total": 0,
+        "byRepository": {}
+      },
+      "entries": []
+    },
+    {
+      "id": "rsi",
+      "title": "推理引擎自进化（RSI）",
+      "description": "算子部分覆盖搜索、集成与异构迁移，框架部分覆盖瓶颈诊断、在线更新与服务验收。",
+      "entries": [],
+      "labels": {},
+      "counts": {
+        "total": 8,
+        "byRepository": {
+          "open-agent-infra/RSInfer": 3,
+          "sgl-project/sglang": 3,
+          "InternLM/lmdeploy": 1,
+          "flashinfer-ai/flashinfer": 1
+        }
+      },
+      "coverage": {
+        "firstDay": "2026-02-11",
+        "lastDay": "2026-11-30",
+        "days": 7,
+        "prs": 8
+      }
+    },
+    {
+      "id": "sparse-kv",
+      "title": "稀疏 KV",
+      "description": "原生稀疏注意力模型怎样选择、存放和回载历史 KV。以 DeepSeek-V4-Flash 为例，解读精确选集、分层缓存、无损预取与 Agent 工具窗口。",
+      "labels": {},
+      "coverage": {
+        "firstDay": "2026-12-08",
+        "lastDay": "2026-12-08",
+        "days": 0,
+        "prs": 0
+      },
+      "counts": {
+        "total": 0,
+        "byRepository": {}
+      },
+      "entries": []
+    },
+    {
+      "id": "kv-eviction",
+      "title": "KV 缓存驱逐",
+      "description": "从请求准入到下一轮 Decode，追踪 vLLM 与 SGLang 如何分配 KV、回收闲置前缀，以及何时暂停运行请求。",
+      "labels": {},
+      "coverage": {
+        "firstDay": "2026-12-06",
+        "lastDay": "2026-12-06",
         "days": 0,
         "prs": 0
       },
@@ -6056,19 +5858,19 @@
     {
       "id": "operator-optimization",
       "title": "算子优化",
-      "description": "从两个请求阅读同一篇文章出发，追踪注意力算子怎样读取共享 KV，以及算子融合怎样减少中间张量读写。",
-      "entries": [],
+      "description": "从 OPset 的矩阵清零消除、Linear 与 SwiGLU 融合，到 Hydragen 的前缀复用和 FlashAttention 的分块计算，追踪推理中的内存读写。",
       "labels": {},
+      "coverage": {
+        "firstDay": "2026-12-12",
+        "lastDay": "2026-12-12",
+        "days": 0,
+        "prs": 0
+      },
       "counts": {
         "total": 0,
         "byRepository": {}
       },
-      "coverage": {
-        "firstDay": "2026-12-03",
-        "lastDay": "2026-12-03",
-        "days": 0,
-        "prs": 0
-      }
+      "entries": []
     }
   ]
 }

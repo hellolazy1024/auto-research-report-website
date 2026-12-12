@@ -76,6 +76,7 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<AgentMemoryType | "">("");
   const [loading, setLoading] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authStopped, setAuthStopped] = useState(false);
@@ -156,6 +157,7 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
     const request = new AbortController();
     listRequest.current = request;
     setLoading(true);
+    setListLoaded(false);
     if (!preserveError) setError(null);
     try {
       const collected: AgentMemoryItem[] = [];
@@ -177,6 +179,7 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
         offset += page.items.length;
       } while (hasMore);
       publish(collected);
+      setListLoaded(true);
     } catch (cause) {
       if (current(controller, generation) && !request.signal.aborted && listRequest.current === request) {
         if (isMemoryUnavailable(cause) && cause.status !== 409) {
@@ -240,6 +243,7 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
     setBusy(false);
     setLoading(false);
     publish([]);
+    setListLoaded(false);
     setEditor(null);
     setError(null);
 
@@ -388,6 +392,11 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
     if (editor) void mutate(editor.item, "edit");
   }
   const visibleItems = items.filter(item => item.state === "committed" && item.deletedAt === null);
+  const hasFilters = scopeFilter !== "all" || search.length > 0 || typeFilter !== "";
+  function resetFilters() {
+    if (!authStillValid()) return;
+    setScopeFilter("all"); setSearch(""); setTypeFilter("");
+  }
 
   return <div ref={dialog} className="wb-memory-panel" data-drawer="true" role="dialog" aria-modal="true"
     aria-label="我的记忆" aria-busy={busy || loading} tabIndex={-1}>
@@ -395,6 +404,8 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
       <button type="button" disabled={busy} onClick={() => { if (!busyRef.current) latest.current.onClose(); }} aria-label="关闭我的记忆">关闭</button>
     </div>
     {error && <Notice error>{error}</Notice>}
+    {error && !authStopped && <button type="button" disabled={disabled || loading}
+      onClick={() => { void loadMemories(); }}>重试加载记忆</button>}
     {authStopped ? <Notice>访问已停止，当前记忆列表已清空。</Notice> : <>
       {memberRole === "viewer" && <Notice>当前账号可查看、删除自己的记忆，不能新增或编辑。</Notice>}
       <div className="wb-memory-mode-box" role="group" aria-label="记忆筛选">
@@ -409,8 +420,10 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
           <option value="">全部类型</option><option value="conclusion">研究结论</option><option value="preference">偏好与环境</option>
         </select></label>
         <button type="button" disabled={disabled || loading} onClick={() => { void loadMemories(); }}>刷新记忆</button>
+        {hasFilters && <button type="button" disabled={disabled} onClick={resetFilters}>重置全部筛选</button>}
       </div>
       {loading && <Notice>正在加载长期记忆…</Notice>}
+      {!loading && !error && listLoaded && <p role="status">{hasFilters ? "匹配" : "共"} {visibleItems.length} 条记忆</p>}
       {visibleItems.map(item => <article key={item.memoryId} className="wb-memory-card" aria-label="个人私有记忆">
         <span className="wb-source-chip">{item.kind === "research_finding" || item.memoryType === "conclusion" ? "研究结论" : "偏好与环境"}</span>
         {item.evidenceStatus === "conflicted" && <span>结论有分歧</span>}
@@ -443,7 +456,13 @@ function OpenMemoryPanel(props: WorkbenchMemoryPanelProps) {
           </>}
         </div>
       </article>)}
-      {!loading && visibleItems.length === 0 && <p>这里会保存你的稳定偏好和有依据的研究结论，你可以随时编辑或删除。</p>}
+      {!loading && !error && listLoaded && visibleItems.length === 0 && (hasFilters
+        ? <div><h3>没有匹配的记忆</h3><p>试试其他关键词、来源项目或类型，或重置全部筛选查看已有记忆。</p></div>
+        : <div><h3>还没有已保存的记忆</h3>
+          <p>在对话中表达明确、稳定的偏好，或讨论有来源依据的研究结论。助手回答成功保存后，系统才可能在后台提炼记忆；不是每次对话都会生成，生成后可在这里查看、编辑或删除。</p>
+          <p>未完成或失败的回答不会触发这次提炼。后台处理可能需要一些时间，稍后可刷新查看。</p>
+          <button type="button" disabled={busy} onClick={() => latest.current.onClose()}>回到对话</button>
+        </div>)}
       {deleteTarget && <div role="alertdialog" aria-modal="true" aria-label="删除记忆" className="wb-memory-mode-box"><p>删除这条记忆？正文和检索记录将永久清除，不可恢复。</p><button autoFocus disabled={disabled} onClick={() => setDeleteTarget(null)}>取消删除</button><button disabled={disabled} onClick={() => { const target = deleteTarget; setDeleteTarget(null); void mutate(target, target.state === "proposed" ? "reject" : "delete"); }}>确认删除</button></div>}
     </>}
   </div>;

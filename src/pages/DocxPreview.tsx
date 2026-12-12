@@ -3,6 +3,7 @@ import { Link, Route, Routes, useLocation, useMatch, useParams, useSearchParams 
 import type { FlowIndex } from "./chapter-intros";
 import { localReports, useJson, type Catalog, type Report } from "./report-preview-data";
 import type { TopicIndex } from "./TopicPages";
+import { loadTopicDirectory } from "./topic-directory-loader";
 import SiteLayout from "../shell/SiteLayout";
 import { AsyncLoadBoundary, PageLoadError } from "../shell/AsyncLoadBoundary";
 import "../views/report-controls.css";
@@ -19,8 +20,12 @@ const ArchivePage = lazy(loadArchive);
 
 const DailyReportReader = lazy(() => import("./DailyReportReader"));
 const TopicPages = lazy(() => import("./TopicPages"));
+const TopicDirectoryRoute = lazy(loadTopicDirectory);
 const Contributors = lazy(() => import("./Contributors"));
 const ResearchQuery = lazy(() => import("./ResearchQuery"));
+const ContentFeedback = lazy(() => import("./ContentFeedback"));
+const PageContentFeedback = lazy(() => import("./PageContentFeedback").then(m=>({default:m.PageContentFeedback})));
+const PinnedPublicPage = lazy(() => import("./PageContentFeedback").then(m=>({default:m.PinnedPublicPage})));
 const WorkloadAnalysis = lazy(() => import("./WorkloadAnalysis"));
 const GroupMods = lazy(() => import("./GroupMods"));
 const AuthLoginPage = lazy(() => import("./AuthLoginPage"));
@@ -57,11 +62,14 @@ export default function DocxPreview() {
     const load = pathname === "/" ? loadOverview : pathname === "/reports" ? loadArchive : undefined;
     if (load) void load().catch(() => { /* The local boundary supplies recovery when rendered. */ });
   }, [pathname]);
+  const sourceRoute = /^\/feedback-source\/[a-z0-9-]+$/.test(pathname);
   const authRoute = pathname === "/login" || pathname === "/register";
   const workloadRoute = !!useMatch("/workloads/:slug?");
   const groupRoute = /^\/group-mods(?:\/|$)/.test(pathname);
   const topicRoute = /^\/topics(?:\/|$)/.test(pathname);
-  const result = useJson<Catalog>(authRoute || topicRoute || groupRoute || workloadRoute ? undefined : "catalog.json");
+  const topicDirectoryRoute = /^\/topics\/?$/.test(pathname);
+  const feedbackRoute = pathname === "/feedback" && import.meta.env.VITE_WORKBENCH_MODE === "enabled";
+  const result = useJson<Catalog>(sourceRoute || authRoute || topicRoute || groupRoute || feedbackRoute || workloadRoute ? undefined : "catalog.json");
   const catalog = result?.data;
   const days = useMemo(
     () => (catalog?.schemaVersion === 1 ? Object.keys(catalog.days).sort().reverse() : []),
@@ -71,14 +79,17 @@ export default function DocxPreview() {
   const workbenchRoute = !!research || pathname === "/research/admin" || pathname === "/research/archives";
   const overview = pathname === "/";
   const flow = useJson<FlowIndex>(overview ? "flow-index.json" : undefined);
-  const topics = useJson<TopicIndex>(topicRoute ? "topics.json" : undefined);
+  const needsTopicIndex = topicRoute && (!topicDirectoryRoute || import.meta.env.DEV);
+  const topics = useJson<TopicIndex>(needsTopicIndex ? "topics.json" : undefined);
 
   return (
     <SiteLayout catalog={catalog} days={days} wide={overview || workbenchRoute || workloadRoute}>
-      {authRoute ? (
+      {sourceRoute ? <Suspense fallback={<p role="status">正在打开固定版本…</p>}><Routes><Route path="/feedback-source/:id" element={<PinnedPublicPage/>}/></Routes></Suspense> : authRoute ? (
         <Suspense fallback={<div className="overview-status-card" role="status">正在打开登录页面…</div>}>
           <Routes><Route path="/login" element={<AuthLoginPage />} /><Route path="/register" element={<AuthRegisterPage />} /></Routes>
         </Suspense>
+      ) : feedbackRoute ? (
+        <Suspense fallback={<p role="status">正在打开反馈…</p>}><ContentFeedback /></Suspense>
       ) : workloadRoute ? (
         <Suspense fallback={<div role="status">正在打开负载分析…</div>}>
           <Routes><Route path="/workloads/:slug?" element={<WorkloadAnalysis />} /></Routes>
@@ -95,7 +106,10 @@ export default function DocxPreview() {
         </Suspense>
       ) : topicRoute ? (
         <Suspense fallback={<div className="overview-status-card" role="status">正在打开专题…</div>}>
-          <Routes><Route path="/topics/:topicId?" element={<TopicPages index={topics?.data} error={topics?.error} />} /></Routes>
+          <AsyncLoadBoundary key={topicDirectoryRoute ? "topic-directory" : "topic-detail"} fallback={<PageLoadError />}>
+            {topicDirectoryRoute ? <TopicDirectoryRoute index={topics?.data} error={topics?.error} /> :
+              <Routes><Route path="/topics/:topicId" element={<TopicPages index={topics?.data} error={topics?.error} />} /></Routes>}
+          </AsyncLoadBoundary>
         </Suspense>
       ) : result?.error ? (
         <div className="overview-status-card error" role="alert">
@@ -127,6 +141,7 @@ export default function DocxPreview() {
           </Routes>
         </Suspense>
       )}
+      {!sourceRoute && !authRoute && !workbenchRoute && !feedbackRoute && (import.meta.env.VITE_WORKBENCH_MODE === "enabled" || import.meta.env.VITE_PUBLIC_SELECTION_PREVIEW === "true" || import.meta.env.VITE_WORKBENCH_ORIGIN) && <Suspense fallback={null}><PageContentFeedback /></Suspense>}
     </SiteLayout>
   );
 }

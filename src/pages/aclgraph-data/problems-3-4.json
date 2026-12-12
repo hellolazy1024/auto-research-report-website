@@ -3,14 +3,14 @@
     "id": "p3",
     "index": 3,
     "slug": "multi-opt-resource-contention",
-    "title": "图内多优化叠加时的资源争用与组合负优化",
-    "shortTitle": "多优化组合与资源争用",
-    "priorityBadge": "P1 · 组合性能",
+    "title": "单项加速为什么合起来变慢？",
+    "shortTitle": "本地优化组合",
+    "priorityBadge": "阅读主题 · 本地资源",
     "gap": {
-      "background": "在通信参与者、布局与顺序均合法固定，而多流、融合及推测优化叠加的本地执行场景下，多项优化会有因资源争用导致组合性能反转的问题。GPU 线程块争抢执行单元、寄存器与共享内存，昇腾 NPU 的 Cube/Vector 非对称核也会因矩阵计算、注意力与打包需求失衡而受限。HBM 带宽及工作区竞争还会影响局部耗时与 KV 容量。图与即时执行的组合边界（如 #63483 的切分步骤回退）也纳入本题；跨卡参与、通信排序和推进由 P4 讨论。",
-      "existingLimitations": "虽然当前现有的工作中，本题八卡 NanoFlow、POD-Attention、Opara、AutoGraph，以及 vLLM-Ascend #19716、#19909 和 vLLM #63483、#66812，已从拆批流水、共驻留、发射排序、图调度联优、资源上限与专家融合角度缓解这一问题，但是因为局部干扰近似、固定计划以及图回退和 KV 容量混杂，尚未形成固定 HBM 与 KV 预算下对组合反转及昇腾 Cube/Vector 争用的可靠预测，仍然没有彻底解决。本题八卡之外，外部比较基线 Bullet（ASPLOS 2026，arXiv:2504.19516）、Drift（arXiv:2504.14489v2，后续 v3 更名为 MuxWise）与 SET（Euro-Par 2026，arXiv:2606.05495v1） 分别提供资源分配或事件调度参照。",
-      "researchOpportunity": "因此我们从合法固定通信协议下的本地资源争用与多优化组合成本建模方向出发，有机会在明确的负载与后端约束下缓解此问题，并检验收益能否覆盖新增成本。显式表达消费截止点、资源需求与图或即时执行边界，固定软件、精度、有效输入及 HBM 和 KV 预算，枚举两至三条算子链的全部组合。对照串行、最佳静态计划、有限图族及 Bullet、Drift 式调度，在未参与建模与调参的留出测试负载上检验消费者等待、尾延迟与计划误差，计入切换和驻留成本；通信参与者和顺序保持合法，若小表或静态计划已足够，则撤回独立立题。",
-      "keyTakeaway": "研究价值取决于能否在固定资源预算下预测并改善组合反转，并以净服务收益超越最佳静态计划与有限图族。"
+      "background": "在通信协议已经合法固定时，多流、融合和推测优化仍可能争抢本地算力、带宽或工作区。本题讨论组合成本；跨卡参与和通信推进归 P4。",
+      "existingLimitations": "NanoFlow、POD-Attention、Opara、AutoGraph 与附卡 PR 分别优化自己的执行条件。GPU 共驻留结论不能直接给出 Ascend Cube/Vector 争用或服务收益。",
+      "researchOpportunity": "先穷举少量合法组合，对照串行、最佳静态计划与有限图族；再判断是否需要组合代价模型。",
+      "keyTakeaway": "组合负收益是待观测现象，不能仅凭多个优化并存就宣布新问题成立。"
     },
     "papers": [
       {
@@ -547,20 +547,65 @@
           }
         ]
       }
-    ]
+    ],
+    "definition": {
+      "scenario": "合法固定通信协议下的本地多优化执行。",
+      "trigger": "多流、融合与推测同时启用。",
+      "object": "本地算力、HBM 带宽、工作区与图/即时执行边界。",
+      "currentBehavior": "现有方案做重叠、排序、资源预算和局部回退。",
+      "impact": "可能改变消费者等待与 KV 容量，须实测归因。",
+      "constraints": "固定输入、精度、HBM/KV 和通信参与者/顺序。",
+      "priorWorkBoundary": "串行、最佳静态计划及有限图族若足够，便不独立立题。"
+    },
+    "assessment": {
+      "status": "needs_validation",
+      "reason": "Ascend 组合代价模型仍是待验证推理。",
+      "observations": [
+        "附卡论文与 #19716/#19909/#63483/#66812 各自提供局部重叠、资源预算或回退机制，不是同环境组合实验。",
+        "vLLM a74a87aa08358ff48041ddff92945d3821399fab 的配置枚举含 NONE、PIECEWISE、FULL、FULL_DECODE_ONLY=(FULL,NONE)、FULL_AND_PIECEWISE=(FULL,PIECEWISE)；具体运行模式仅前三种。",
+        "Ascend platform.py 会按 encoder-decoder、xlite 与布局过滤模式/捕获尺寸；MoE offload 自身的支持域更窄，不能由通用 PIECEWISE 支持推出卸载组合可用。"
+      ],
+      "inference": "本地资源模型可能解释组合反转；GPU SM 占用和跨卡协议结论都不能替代 NPU 本地测量。",
+      "validation": "同卡枚举两至三条算子链组合，固定有效输入及总 HBM/KV，对照串行、静态小表和有限图族；留出负载测计划误差、消费者等待、尾延迟与净服务收益，并计入切换成本。",
+      "stopCondition": "静态小表已足够、未见可重复反转或收益小于管理开销时，停止独立立题。",
+      "sourceRefs": [
+        {
+          "refId": "code-0",
+          "section": "platform.py 模式与尺寸归一化（中文核验摘要）",
+          "quoteExcerpt": "encoder-decoder、xlite 与布局会影响模式及 capture sizes，通用支持不能直接外推到专家卸载。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/platform.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        },
+        {
+          "refId": "code-modes",
+          "section": "CUDAGraphMode 枚举（中文核验摘要）",
+          "quoteExcerpt": "五种配置枚举包含两个复合项；运行模式只包括 NONE、PIECEWISE、FULL。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm/blob/a74a87aa08358ff48041ddff92945d3821399fab/vllm/config/compilation.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "a74a87aa08358ff48041ddff92945d3821399fab",
+          "applicability": "固定 vLLM 源码；未验证与 Ascend pin 的兼容组合"
+        }
+      ]
+    }
   },
   {
     "id": "p4",
     "index": 4,
     "slug": "distributed-load-comm-conflict",
-    "title": "多卡 / 超节点负载不均与集合通信一致性的冲突",
-    "shortTitle": "多卡负载与通信一致性",
-    "priorityBadge": "P0 · 集群扩展",
+    "title": "每张卡忙闲不同，通信怎样对齐？",
+    "shortTitle": "跨卡通信与真实行",
+    "priorityBadge": "阅读主题 · 跨卡协同",
     "gap": {
-      "background": "在多卡与超节点混合专家推理场景下，路由倾斜、空闲参与方再激活及流水阶段图桶差异，会有真实行参与、跨卡负载与通信推进不一致的问题。填充行进入专家分发会制造热点，漏掉集合通信参与方则可能挂起；集合通信与 PP 传输都须维持数据对应、就绪、可见性和完成次序，最慢参与方因而放大全局等待。本题研究跨卡协调与推进，局部资源争用及多优化干扰由 P3 讨论。",
-      "existingLimitations": "虽然当前现有的工作中，本题八卡 FlashOverlap、FlashMoE、MegaScale-Infer、CloudMatrix384，以及 vLLM-Ascend #20242、#22200 和 vLLM #66465、#66799，已从信号重叠、常驻调度、解耦流水、超节点通信以及填充屏蔽、参与补齐和 PP 真实行传输角度缓解这一问题，但是因为这些机制尚未刻画 TP、DP、EP 强通信契约下本地图计划的组合代价，PP 阶段边界的自由不能直接外推至集合通信，仍然没有彻底解决。本题八卡之外，外部比较基线包括 vLLM #63556 的不均衡解码行暂存提案、SGLang #31195 的跨 TP 验证预算广播，以及 Bullet（ASPLOS 2026，arXiv:2504.19516）、Drift（arXiv:2504.14489v2）与 SET（Euro-Par 2026，arXiv:2606.05495v1），均不属于本题附卡。",
-      "researchOpportunity": "因此我们从跨卡逻辑通信契约与本地静态图计划解耦方向出发，有机会在明确的负载与后端约束下缓解此问题，并检验收益能否覆盖新增成本；前提是既有修复后仍有可重复协调损失。按并行类型约束参与者、有效行、分片及完成次序，联合选择有限合法计划。先固定两卡路由轨迹，扫描倾斜、空闲再激活与布局；对照大桶、密桶、暂存、真实行传输、预算广播及最佳静态计划，计入搬运与协调成本，检验输出、最慢卡等待及服务吞吐；普通修复若已消除损失即停止。",
-      "keyTakeaway": "研究空间取决于既有修复后的可重复协调损失，核心是守住逻辑通信契约并释放各卡本地图计划自由。"
+      "background": "多卡 MoE 中，路由倾斜、填充行和空闲 rank 重入会改变有效工作。先守住通信参与者、布局和完成关系，再评估等待损失。",
+      "existingLimitations": "已有填充屏蔽、参与补齐及 PP 真实行传输修复。TP/EP 集合通信与 PP 点对点传输约束不同，不能从流水阶段自由推出任意 collective 可异步改图。",
+      "researchOpportunity": "先应用已有修复，观察固定协议下是否仍有可重复协调损失；残余损失存在才评估有限合法图计划。",
+      "keyTakeaway": "本题看跨卡契约与推进；P3 看协议固定后的本地争用。"
     },
     "papers": [
       {
@@ -1157,6 +1202,51 @@
           }
         ]
       }
-    ]
+    ],
+    "definition": {
+      "scenario": "多卡 MoE 与流水并行。",
+      "trigger": "路由倾斜、padding、空闲 rank 重入或阶段图桶不同。",
+      "object": "真实行、参与者、布局与完成关系。",
+      "currentBehavior": "掩码、参与补齐和真实行传输已有修复。",
+      "impact": "最慢卡等待或错误推进，大小与条件须分开记录。",
+      "constraints": "区分 TP/EP collective 与 PP 点对点；不改变合法通信顺序。",
+      "priorWorkBoundary": "已有修复先到位，再判断本地图计划是否有残余空间。"
+    },
+    "assessment": {
+      "status": "needs_validation",
+      "reason": "仅在已有修复后仍有协调损失时保留候选。",
+      "observations": [
+        "#20242/#66799 屏蔽填充路由，#22200 补齐空闲参与者，#66465 处理 PP 阶段不同 padding；各自契约不能互换。",
+        "Ascend #21256 的共享 backing 在保存和 PD 读取结束后才覆写；其作者环境是 eager、双节点 A5、P/D 各 TP8 并集成其他 PR，不是单卡图解码实测。",
+        "Ascend main df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab 的 expert offload guard 拒绝多并行尺寸、EP、PD 等组合；单卡卸载与多卡通信方案不能拼成已支持配置。"
+      ],
+      "inference": "有限本地计划可能降低等待，但 PP 边界上的灵活性不足以证明强 collective 契约下有同样空间。",
+      "validation": "在支持的多卡配置上固定路由轨迹，扫描倾斜、空闲重入和布局；比较已修复的大桶、密桶、真实行传输与最佳静态计划，核对输出并测最慢卡等待和 SLO goodput。",
+      "stopCondition": "普通修复已消除损失，或协调/搬运成本抵消收益时停止。",
+      "sourceRefs": [
+        {
+          "refId": "code-0",
+          "section": "expert_offload_config.py 组合边界（中文核验摘要）",
+          "quoteExcerpt": "当前单卡 expert offload 支持域不能与多卡/PD 路径混称已验证组合。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/blob/df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab/vllm_ascend/distributed/expert_transfer/expert_offload_config.py",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "df7c76b42125eee4e5fa8fc3b1f2a87b05a47fab",
+          "applicability": "仅固定源码提交；不代表真机验证"
+        },
+        {
+          "refId": "pr-21256",
+          "section": "PR #21256（中文核验摘要）",
+          "quoteExcerpt": "共享 backing 在保存与 PD 读取完成后才覆写；作者是 eager 双节点 A5、P/D 各 TP8 集成环境。",
+          "metrics": [],
+          "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/21256",
+          "level": "A",
+          "checkedAt": "2026-12-09",
+          "sourceRevision": "d5867c0c8d929bc7174b661d7556e60542082258",
+          "applicability": "截至 2026-12-09 的 PR 正文与固定 head，未由本棒复现"
+        }
+      ]
+    }
   }
 ]

@@ -52,6 +52,7 @@ export default function WorkbenchAccount() {
       <span className="wb-account-source">{github ? "GitHub" : "本地账号"}</span>
       <p className="wb-account-expiry">当前设备会话至 {dateText(session.expires_at)}</p>
       <Link to={context.path} state={{ researchRestore: context }} onClick={close}>我的研究</Link>
+      <Link to="/feedback" onClick={close}>我的反馈</Link>
       <Link to={archivesLocation} onClick={(event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault(); const researchReturn = rememberResearch(); close(); navigate(archivesLocation, { state: { researchReturn } });

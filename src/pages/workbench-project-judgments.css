@@ -1,0 +1,13 @@
+.wb-judgments-panel { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; overflow-wrap: anywhere; }
+.wb-mechanism-scroll { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.wb-mechanism-scroll table { border-collapse: collapse; min-width: 900px; width: 100%; }
+.wb-mechanism-scroll th, .wb-mechanism-scroll td { padding: .65rem; border: 1px solid #8b929b; text-align: left; vertical-align: top; }
+.wb-mechanism-scroll [data-relation="supports"] { border-left: 4px solid #197141; }
+.wb-mechanism-scroll [data-relation="refutes"] { border-left: 4px solid #a63131; }
+.wb-mechanism-scroll [data-relation="unknown"] { border-left: 4px solid #9b7515; }
+.wb-falsifiable-card fieldset { min-width: 0; margin-block: .75rem; }
+.wb-falsifiable-card label { display: block; margin-block: .5rem; }
+.wb-falsifiable-card textarea, .wb-falsifiable-card input:not([type="checkbox"]), .wb-falsifiable-card select { box-sizing: border-box; width: 100%; max-width: 100%; }
+.wb-falsifiable-card textarea { min-height: 4rem; }
+.wb-falsifiable-card [role="alert"] { display: block; color: #a12626; }
+.wb-judgment-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

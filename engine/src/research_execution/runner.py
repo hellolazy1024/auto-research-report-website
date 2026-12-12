@@ -7,7 +7,10 @@ import os
 import stat
 from pathlib import Path
 
-KEYS = {
+from .protocol import GENERATION_CONFIG
+from .research_policy import ENV_KEYS, ResearchExecutionConfig
+
+KEYS = ENV_KEYS | {
     "ENGINE_SITE_BUDGET_ORIGIN",
     "ENGINE_DATA_DIR",
     "ENGINE_SERVER_TOKEN",
@@ -53,6 +56,9 @@ def load_configuration(path):
     key = {"opencode-go": "OPENCODE_GO_API_KEY", "longcat": "LONGCAT_API_KEY"}.get(backend)
     if not key or not value.get(key, "").strip():
         raise ValueError("model backend credential required")
+    policy = ResearchExecutionConfig.from_env(value)
+    if policy.stage_policy and backend != "opencode-go":
+        raise ValueError("P2 research requires paid Go")
     return value
 
 
@@ -78,9 +84,10 @@ def main():
         from .logging import log_configuration
 
         options = {
+            "execution_config": ResearchExecutionConfig.from_env(settings),
             "data_dir": settings["ENGINE_DATA_DIR"],
             "token": settings["ENGINE_SERVER_TOKEN"],
-            "generation_config": settings.get("ENGINE_GENERATION_CONFIG", "default"),
+            "generation_config": settings.get("ENGINE_GENERATION_CONFIG", GENERATION_CONFIG),
             "max_active": int(settings.get("ENGINE_MAX_ACTIVE", "10")),
             "minimum_free_bytes": int(
                 settings.get("ENGINE_MINIMUM_FREE_BYTES", str(256 * 1024 * 1024))

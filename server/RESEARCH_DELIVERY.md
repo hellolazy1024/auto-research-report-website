@@ -4,7 +4,7 @@ The website owns study/job/report ownership, the one personal research usage
 ledger, all browser access checks, the private file catalog, retention and
 deletion. This repository also owns the separate execution service at
 `engine/src/research_execution`, using the fixed unchanged daily research program
-`intellistream/auto-research-report@0fdf0d94b6e70a2d672dd883ca0b0ee8c83a5936`.
+`intellistream/auto-research-report@7463944f8cb4f845ef70efeb6ce7c78c9485128b`.
 The website package imports only website modules, standard libraries, FastAPI
 and httpx; it has no local model, upstream workbench, ResearchWorker or run_query
 fallback.

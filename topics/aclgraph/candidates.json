@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-09",
+  "dailyFrom": "2026-11-12",
+  "boundary": "明确选入的日报候选，不是穷尽检索，也不是已核验科研结论。外部固定版本继承 PR1 卡片核验记录，本次只做索引对账，不冒充重新核验上游。",
+  "dailyCandidates": [
+    { "workId": "github:vllm-project/vllm#66523", "label": "resources", "reason": "预热物理块与图捕获峰值显存" },
+    { "workId": "github:vllm-project/vllm#66465", "label": "runtime", "reason": "流水线实际行数与图填充行数的边界" },
+    { "workId": "github:vllm-project/vllm#67181", "label": "runtime", "reason": "CUDA 图重放与合并就绪状态" },
+    { "workId": "github:vllm-project/vllm-ascend#21475", "label": "metadata", "reason": "捕获填充掩码与重放正确性" },
+    { "workId": "github:vllm-project/vllm#67279", "label": "lifecycle", "reason": "图对象与 cuBLAS 工作区的不同释放者" },
+    { "workId": "github:vllm-project/vllm#63483", "label": "resources", "reason": "双批次重叠的通信与图执行边界" },
+    { "workId": "github:vllm-project/vllm#67903", "label": "capture", "reason": "混合图尺寸上限与推测解码" },
+    { "workId": "github:vllm-project/vllm-ascend#21176", "label": "lifecycle", "reason": "工作区查询与捕获前同步" },
+    { "workId": "github:vllm-project/vllm#63086", "label": "capture", "reason": "视觉塔编码器图重放" },
+    { "workId": "github:vllm-project/vllm#67489", "label": "resources", "reason": "捕获容量以外的解码切分与显存" },
+    { "workId": "github:vllm-project/vllm-ascend#18604", "label": "resources", "reason": "专家卸载的稳定槽位与支持域" },
+    { "workId": "github:vllm-project/vllm-ascend#21921", "label": "lifecycle", "reason": "分段图静态编译与启动准备成本" },
+    { "workId": "github:vllm-project/vllm#66578", "label": "lifecycle", "reason": "分段图融合边界与工作区预热" },
+    { "workId": "github:vllm-project/vllm#68831", "label": "capture", "reason": "音频塔编码器 CUDA 图" },
+    { "workId": "github:vllm-project/vllm#68944", "label": "runtime", "reason": "按实际令牌数重放跨解码器分段图" },
+    { "workId": "github:vllm-project/vllm#69795", "label": "metadata", "reason": "捕获与重放的输入参数一致性" },
+    { "workId": "github:vllm-project/vllm-ascend#23192", "label": "metadata", "reason": "物理行数与全图元数据重建" },
+    { "workId": "github:vllm-project/vllm#64311", "label": "capture", "reason": "视觉编码器图捕获与重放" },
+    { "workId": "github:vllm-project/vllm#68467", "label": "capture", "reason": "专家量化与可拆分 CUDA 图配置" },
+    { "workId": "github:vllm-project/vllm-ascend#23110", "label": "metadata", "reason": "全图重放前草稿元数据重复构建" },
+    { "workId": "github:vllm-project/vllm-ascend#24588", "label": "runtime", "reason": "辅助流事件等待位置与重放错误" },
+    { "workId": "github:vllm-project/vllm#70926", "label": "runtime", "reason": "捕获时的旋转索引初始化与越界" },
+    { "workId": "github:vllm-project/vllm-ascend#24770", "label": "runtime", "reason": "空闲数据并行位的草稿计数与重放" }
+  ]
+}

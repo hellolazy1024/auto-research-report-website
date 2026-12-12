@@ -52,6 +52,19 @@ describe("PD disaggregation topic", () => {
     expect(html).toContain("https://github.com/vllm-project/vllm/pull/66502/files");
   });
 
+  it("links the in-flight handoff from the guide and opens a publisher-only paper", () => {
+    const target = "?view=analysis&problem=multiturn-handoff";
+    const guide = renderTopic();
+    expect(guide).toContain(`${path}?view=analysis&amp;problem=multiturn-handoff`);
+    expect(guide).toContain("D₁ 代算，回 D₀ 生成");
+    expect(guide).toContain("D₁ 接管后续生成");
+    const html = renderTopic(target + "&card=paper-libra");
+    expect(html).toContain('class="acl-modal-breadcrumb">问题 08 · 多轮增量 Prefill 的轮中交接');
+    expect(html).toContain("https://www.usenix.org/conference/nsdi26/presentation/ruan-libra");
+    expect(html).toContain("https://arxiv.org/html/2612.07221v1#S3.SS3");
+    expect(html).not.toContain("arxiv.org/abs/undefined");
+  });
+
   it("keeps guide links and the byte/bandwidth example in the normal topic route", () => {
     const html = renderTopic();
     expect(html).toContain("<h1>PD 分离</h1>");

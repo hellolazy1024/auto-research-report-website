@@ -1,5 +1,7 @@
 # 社区研报网站
 
+本仓库用于 WMASTER123 的公开内容反馈开发，起点为 KazzeMaru 网站代码。查看[反馈开发计划与进展](docs/contracts/content-feedback/PLAN.md)和[接口与联调说明](docs/contracts/content-feedback/README.md)。
+
 主站：[社区研报与研究工作台](https://workbench.sage.org.ai/)。最新日报、技术专题和研究查询请使用此入口。
 
 [GitHub Pages 公开档案镜像](https://lab.sage.org.ai/auto-research-report-website/)继续保留，用于公开内容浏览。
@@ -39,7 +41,7 @@ npm run dev
 
 ### 负载分析
 
-主导航的「负载分析」打开同站的 `workloads/index.html`。原站的诊断概览、关系图、类内分析和分布视图源码在 `workloads/`，与研报门户一起执行 `npm run build`，产物位于同一个 `dist/`。本地用 `npm run dev` 即可浏览，两页共用站点端口。
+点击全站顶栏「技术专题」右侧的「负载分析」，即可打开同站的 `workloads/index.html`。原站的诊断概览、关系图、类内分析和分布视图源码在 `workloads/`，与研报门户一起执行 `npm run build`，产物位于同一个 `dist/`。本地用 `npm run dev` 即可浏览，两页共用站点端口。
 
 展示数据来自 [负载与 MOD 证据仓](https://github.com/intellistream/llm-workload-mod-evidence/tree/aba5b7de8c2056dd9b42c275cb22cbc3f2d8f095)。`public/workload-data/catalog.json` 记录已导入的批次、版本与结果摘要。需要更新数据时，运行 `python scripts/import-workload-bundles.py <原仓检出目录>`；常规构建直接使用仓内数据。原站源端接入、任务派发和私有日志读取依赖采集端，本页只提供已导入观测的浏览与下载。
 
@@ -61,6 +63,28 @@ Personal Agent 的私人对话与记忆不在此监督范围内。旧匿名任�
 主站 origin `https://workbench.sage.org.ai`。内部引擎 origin、服务器凭据、OAuth 和模型配置只留在私有服务配置，
 不放入 VITE 或公开构建。网站后端使用受认证的持久内部协议调用研究引擎；浏览器不直连引擎，
 不通过临时隧道发现、跨域代理或旧匿名接口回退。
+
+### 公开选文预览
+
+`VITE_PUBLIC_SELECTION_PREVIEW=true` 可在 `VITE_WORKBENCH_MODE=public` 下独立开启选文界面，无需部署后端。
+支持已接入的日报正文和固定版本专题报告：选取同一段内的文字、展示选文、复制固定版本定位链接、重新打开链接回放选区。
+保留右侧面板、窄屏入口和淡入淡出效果；核验按钮禁用并提示预览状态，不开启登录会话、后台核验或私域保存。
+研究查询的私人报告及尚未接入的专题导引不在该开关覆盖范围内。真正的工作台仍使用 `VITE_WORKBENCH_MODE=enabled`，其核验流程不受预览开关影响。
+
+GitHub Pages：开发 fork `KazzeMaru/auto-research-report-website` 默认开启选文预览，合并到 `main` 后自动构建部署。
+组员直接访问 `https://kazzemaru.github.io/auto-research-report-website/#/reports/latest`，无需下载代码、安装依赖或运行本地服务。
+其他仓库默认关闭；可在 **Settings → Secrets and variables → Actions → Variables** 新增 Repository variable：
+名称 `VITE_PUBLIC_SELECTION_PREVIEW`，值 `true`，然后运行 **Actions → Website → Run workflow → main**。
+工作流保持 `VITE_WORKBENCH_MODE: public`。显式设置变量为 `false` 后重新构建可关闭预览，包括上述开发 fork。
+这是构建时开关，修改变量后必须重新构建，不能只刷新旧页面或仅重试旧部署步骤。
+
+本地 PowerShell：
+
+```powershell
+$env:VITE_WORKBENCH_MODE = 'public'
+$env:VITE_PUBLIC_SELECTION_PREVIEW = 'true'
+npm run dev
+```
 
 ### 贡献者
 

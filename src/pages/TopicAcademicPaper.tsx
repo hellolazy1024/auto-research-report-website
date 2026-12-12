@@ -2,28 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import type { Topic } from "./TopicPages";
 import { academicPaperHeadings, academicPaperHrefs, parsePaperSectionParam, revealPaperHeading, revealPendingPaperSection, type AcademicPaper } from "./academic-paper";
 import "./topic-academic-paper.css";
 
-export function AcademicPaperCard({ topic, paper }: { topic: Topic; paper: AcademicPaper }) {
-  if (!academicPaperHrefs(topic.id, paper)) {
-    return <TopicDirectoryCard title={topic.title} status="学术综述稿" description="论文版本元数据无效，等待修正。" />;
-  }
-  return (
-    <TopicDirectoryCard
-      title={paper.title}
-      description={paper.abstract}
-      path={`/topics/${topic.id}`}
-      status="学术综述稿"
-      summary={<time dateTime={paper.literatureCutoff}>{paper.literatureCutoff}</time>}
-      detail={`关键词：${paper.keywords.join("；")}`}
-      repositories={topic.counts.byRepository}
-      sections={[{ label: "阅读论文全文" }]}
-    />
-  );
-}
+export { AcademicPaperCard } from "./TopicDirectoryCards";
 
 export default function TopicAcademicPaper({ topic, paper, embedded = false, reportAvailable = Boolean(topic.report) }: { topic: Topic; paper: AcademicPaper; embedded?: boolean; reportAvailable?: boolean }) {
   const [searchParams] = useSearchParams();

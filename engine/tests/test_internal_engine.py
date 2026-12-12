@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from research_execution.app import create_app
-from research_execution.protocol import request_digest
+from research_execution.protocol import GENERATION_CONFIG, request_digest
 from research_execution.storage import EngineError, EngineStore
 
 TOKEN = "controlled-internal-token-32-bytes-or-more"
@@ -24,7 +24,7 @@ def body(query="controlled research", expires=None):
         "protocolVersion": 1,
         "query": query,
         "days": 30,
-        "generationConfig": "default",
+        "generationConfig": GENERATION_CONFIG,
         "expiresAt": int(time() + 3600) if expires is None else expires,
     }
     return {**payload, "requestDigest": request_digest(payload)}
@@ -291,3 +291,37 @@ def test_engine_formatter_drops_private_library_urls_and_tracebacks():
     except RuntimeError:
         logger.exception("PRIVATE_BODY")
     assert "PRIVATE_" not in stream.getvalue() and "runtime_event" in stream.getvalue()
+
+
+@pytest.mark.parametrize(
+    "before,after", [("default", GENERATION_CONFIG), (GENERATION_CONFIG, "default")]
+)
+def test_config_upgrade_and_rollback_keep_terminal_bytes_and_fence_queued_work(
+    tmp_path, before, after
+):
+    old = EngineStore(tmp_path / "engine", generation_config=before)
+    completed, queued = str(uuid4()), str(uuid4())
+    first, second = body(), body("previous preset queued job")
+    for value in (first, second):
+        value["generationConfig"] = before
+        value["requestDigest"] = request_digest(value)
+    old.accept(completed, first)
+    assert old.claim_next()["id"] == completed
+    old.complete(completed, {"quality": {"status": "unknown"}}, "<p>Historical report</p>")
+    original = old.get(completed)
+    original_bytes = old.artifact(completed, "html")
+    old.accept(queued, second)
+    upgraded = EngineStore(tmp_path / "engine", generation_config=after)
+    assert upgraded.accept(completed, first) == (original, False)
+    assert upgraded.artifact(completed, "html") == original_bytes
+    assert upgraded.claim_next() is None
+    blocked = upgraded.get(queued)
+    assert blocked["status"] == "failed" and blocked["errorCode"] == "configuration_changed"
+    assert blocked["started"] is False
+    assert upgraded.accept(queued, second) == (blocked, False)
+    with pytest.raises(EngineError, match="configuration_changed"):
+        upgraded.accept(str(uuid4()), first)
+    changed = {**first, "generationConfig": after}
+    changed["requestDigest"] = request_digest(changed)
+    with pytest.raises(EngineError, match="execution_conflict"):
+        upgraded.accept(completed, changed)

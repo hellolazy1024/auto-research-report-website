@@ -32,6 +32,103 @@ async def drain_thread(function):
         raise
 
 
+class UnstartedTurnReconciler:
+    """Bounded, restart-safe cleanup without scheduling answers or exposing content."""
+
+    def __init__(self, ledger, *, interval_seconds=15.0, batch_size=32):
+        from ..retrieval.transport_security import positive_seconds
+
+        if type(batch_size) is not int or not 1 <= batch_size <= 50:
+            raise ValueError("batch size must be between 1 and 50")
+        self.ledger, self.clock = ledger, ledger.clock
+        self.interval_seconds = positive_seconds(interval_seconds)
+        self.batch_size = batch_size
+        self._task = None
+        self._lock = threading.Lock()
+        self._tick_lock = threading.Lock()
+        self._health = dict(
+            last_tick_at=None,
+            last_success_at=None,
+            last_error_code=None,
+            consecutive_failures=0,
+            processed_total=0,
+            processed_last_tick=0,
+            pending_backlog=0,
+        )
+
+    def run_once(self):
+        with self._tick_lock:
+            marker = self.ledger.control_store.database_path.parent / RECOVERY_GENERATION_BLOCK
+            if marker.exists():
+                return
+            processed, failed = 0, False
+            with self._lock:
+                self._health.update(last_tick_at=self.clock(), processed_last_tick=0)
+            try:
+                candidates, backlog = self.ledger.expired_unstarted_batch(limit=self.batch_size)
+                with self._lock:
+                    self._health["pending_backlog"] = backlog
+                for turn_id in candidates:
+                    if marker.exists():
+                        break
+                    try:
+                        processed += int(
+                            self.ledger.release_if_unstarted(
+                                turn_id,
+                                orphaned_only=True,
+                                expired_only=True,
+                            )
+                        )
+                    except Exception:
+                        failed = True
+            except Exception:
+                failed = True
+            with self._lock:
+                self._health["processed_total"] += processed
+                self._health["processed_last_tick"] = processed
+                self._health["pending_backlog"] = max(
+                    0, self._health["pending_backlog"] - processed
+                )
+                if failed:
+                    self._health["consecutive_failures"] += 1
+                    self._health["last_error_code"] = "storage_unavailable"
+                    LOG.error("unstarted_reconciliation_failed")
+                else:
+                    self._health.update(
+                        last_success_at=self.clock(),
+                        last_error_code=None,
+                        consecutive_failures=0,
+                    )
+
+    def start(self):
+        if self._task is None:
+            self._task = asyncio.create_task(self._run())
+
+    async def _run(self):
+        while True:
+            await drain_thread(self.run_once)
+            await asyncio.sleep(self.interval_seconds)
+
+    async def stop(self):
+        if self._task is not None:
+            self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    def health(self):
+        with self._lock:
+            data = dict(self._health)
+        last = data["last_success_at"]
+        return dict(
+            data,
+            enabled=True,
+            running=self._task is not None and not self._task.done(),
+            interval_seconds=self.interval_seconds,
+            lag_seconds=max(0.0, self.clock() - last - self.interval_seconds) if last else 0.0,
+        )
+
+
 class ColdRetentionScheduler:
     def __init__(self, config, kb_store, *, clock=time, interval_seconds=None):
         self.config, self.kb_store, self.clock = config, kb_store, clock
@@ -193,6 +290,8 @@ HEALTH_FIELDS = frozenset(
         "inactive_days",
         "consecutive_failures",
         "processed_total",
+        "processed_last_tick",
+        "pending_backlog",
         "retried_total",
         "quarantined_total",
         "pending_count",

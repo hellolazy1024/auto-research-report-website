@@ -383,9 +383,11 @@ def test_incompatible_parent_identity_refused_before_replacement(state, tmp_path
 @pytest.fixture
 def patched_production(tmp_path):
     reference = Path("/root/codex-workspaces/p2d-runtime-prod-ref.txt")
-    if not reference.exists():
-        pytest.skip("sanitized production reference not installed")
-    for chunk in reference.read_text().split("=== FILE (REDACTED): ")[1:]:
+    try:
+        reference_text = reference.read_text()
+    except (FileNotFoundError, PermissionError):
+        pytest.skip("sanitized production reference not installed or not readable")
+    for chunk in reference_text.split("=== FILE (REDACTED): ")[1:]:
         name = chunk.split(" (", 1)[0].removeprefix("/root/workbench/")
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)

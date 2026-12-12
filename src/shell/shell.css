@@ -92,7 +92,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  max-width: var(--site-width);
+  /* The full navigation and signed-in actions need more room than page content. */
+  max-width: 112rem;
   min-height: var(--header-height);
   margin-inline: auto;
   padding: 8px var(--site-gutter);
@@ -188,13 +189,15 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .site-search-trigger {
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
   min-height: 38px;
   padding: 6px 10px 6px 12px;
   border: 1px solid var(--border-default);
@@ -215,10 +218,14 @@
 }
 
 .site-search-placeholder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .site-search-trigger kbd {
+  flex-shrink: 0;
   padding: 2px 6px;
   border: 1px solid var(--border-subtle);
   border-radius: 5px;
@@ -230,6 +237,7 @@
 }
 
 .site-icon-btn {
+  flex-shrink: 0;
   display: inline-grid;
   place-items: center;
   width: 38px;
@@ -722,18 +730,22 @@
 }
 
 @media (max-width: 1800px) {
+  .site-header-actions {
+    flex-shrink: 0;
+  }
   .site-search-placeholder,
   .site-search-trigger kbd {
     display: none;
   }
   .site-search-trigger {
+    flex: 0 0 38px;
     width: 38px;
     padding: 0;
     justify-content: center;
   }
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1440px) {
   .site-nav-desktop {
     display: none;
   }
@@ -744,13 +756,18 @@
     display: grid;
     gap: 4px;
   }
+}
+
+@media (max-width: 1280px) {
   .site-footer-inner {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
 }
 
-@media (max-width: 480px) {
+/* Once desktop navigation folds, allow the brand to yield space to the
+   account and its keyboard focus ring, including classic scrollbars. */
+@media (max-width: 1440px) {
   .site-header .site-brand {
     min-width: 0;
     flex-shrink: 1;

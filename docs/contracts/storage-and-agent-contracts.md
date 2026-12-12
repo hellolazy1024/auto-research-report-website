@@ -210,7 +210,7 @@ data: {"v":1,"turnId":"<turn_uuid>","seq":12,"at":"<UTC ISO8601 Z>","payload":{"
 
 | event | 最小 payload 与约束 |
 | --- | --- |
-| `turn.started` | sessionId、messageId、reservationId；首事件，一次逻辑开始 |
+| `turn.started` | sessionId、messageId、reservationId、requestedSkill；首事件，一次逻辑开始 |
 | `thinking.delta` | 固定 allowlisted phase/status 的简短进度；禁止原始 chain-of-thought、隐藏推理或系统提示词 |
 | `tool.called` | callId、allowlisted tool 名、safe status；不发送 secret/内部 URL，不能自动批准付费副作用 |
 | `tool.result` | callId、status、owner 可见的有限摘要或受授权 resourceId；不透传原始异常/credential |
@@ -243,6 +243,20 @@ Last-Event-ID 必须属于当前 owner/turn 且 seq 不超前；有界重放最�
 实际已发生 token/cost 必须结算，未知 provider 结果保留 reservation 待对账；
 cancel 不等于退款，重复 abort/callback 只结算一次。资源清理在 finally/租约恢复路径执行，
 不能依赖客户端收到终事件。memory 提议与未提交草稿不能因 abort 自动持久化为长期记忆。
+
+### 已发送消息的技能标识
+
+创建 turn、读取/取消 turn、会话详情的 `turns[]`、用户 `messages[]` 及新发出的
+`turn.started` 均提供 `requestedSkill`。它只从 owner 私有请求记录的显式 `tool` 投影，
+允许 `kb_decision_search`、`report_section_reader`、`note_lookup`、`public_daily_search`、
+`research_query`、`decompose_report`、`compare_reports`；普通消息、旧记录缺失或非法值为 `null`。
+不从消息文字、执行时自动检索的工具、当前输入区选项或未校验参数推断技能。
+
+技能随请求记录保留于 prepared/running/completed/failed/cancelled 及连接超时状态，
+不依赖重放窗口。旧消息超出 `turns[]` 当前分页时，仍可从消息 DTO 恢复白名单技能；
+冷归档采用相同投影，来源脱敏后不恢复被擦除的元数据。
+前端只展示固定中文名，历史标签不随新草稿变化；安全重试继续复用经重验的 `retryInput`，
+重新编辑保留原技能并要求用户重新选择失效引用。不增加账本内容、修改鉴权或扩大工具权限。
 
 严格遵守[Personal Agent 隐私红线](domain-auth-rbac-privacy.md)：
 Admin 仅可看 quota、stream 数及 rate/error 聚合，不能读 chat/scratchpad/memory、引用附件或事件重放。

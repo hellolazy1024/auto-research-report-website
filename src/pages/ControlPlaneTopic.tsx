@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import TopicDetailLayout from "./TopicDetailLayout";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import { useSearchParams } from "react-router-dom";
 import type { Topic } from "./TopicPages";
 import { EvidenceList } from "./TopicEvidence";
@@ -26,18 +25,7 @@ const systems = [
   ["MORI", "工具等待期间的 KV 分层", "按 program 近期等待工具的时间占比决定哪些 KV 留在 HBM、哪些移至主机内存。作者改动了 ThunderAgent 调度器和 SGLang HiCache；移植到其他引擎需要可执行的分层驱逐与恢复接口。", "https://arxiv.org/html/2606.00866v2#S5"],
 ];
 
-export function ControlPlaneCard({ topic }: { topic: Topic }) {
-  return (
-    <TopicDirectoryCard
-      title={topic.title}
-      description={topic.description}
-      path={path}
-      summary={`${topic.counts.total} 条工程 PR`}
-      repositories={topic.counts.byRepository}
-      sections={directions.map(([id, label]) => ({ id, label, search: `view=${id}` }))}
-    />
-  );
-}
+export { ControlPlaneCard } from "./TopicDirectoryCards";
 
 export default function ControlPlaneTopic({ topic }: { topic: Topic }) {
   const [query] = useSearchParams();

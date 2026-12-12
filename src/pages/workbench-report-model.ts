@@ -11,6 +11,7 @@ export interface ReportSourceCatalogEntry {
   title: string;
   kind: ReportSourceKind;
   url: string | null;
+  githubPullRequestId?: string;
 }
 export interface ResolvedSourceRef {
   id: string;
@@ -27,6 +28,8 @@ export interface ReportTextRun {
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
+  /** Parser-generated metadata for display. The run text is still canonical. */
+  field?: { name: string; part: "label" | "value" };
 }
 export type ReportBlockKind = "singleton" | "researchQuestion" | "paragraph" | "taxonomy" | "gap" | "prProgress" | "paper" | "pullRequest" | "reference" | "collection";
 export interface SelectableReportBlock {
@@ -34,6 +37,7 @@ export interface SelectableReportBlock {
   sectionPointer: string;
   sectionTitle: string;
   canonicalText: string;
+  runs: ReportTextRun[];
   kind: ReportBlockKind;
 }
 interface SourcedReportValue {
@@ -42,7 +46,6 @@ interface SourcedReportValue {
 }
 export interface ReportTextBlock extends SelectableReportBlock, SourcedReportValue {
   text: string;
-  runs: ReportTextRun[];
 }
 export interface ReportSection extends SourcedReportValue {
   pointer: string;
@@ -129,6 +132,7 @@ export interface DerivedClaimProjection {
 export interface StructuredReportDocument {
   reportId: string;
   title: string;
+  query?: string;
   /** Absent when the producer/caller supplies no version; never invent a revision. */
   version?: string;
   asOf?: string;
@@ -167,6 +171,7 @@ export interface StructuredReportDocument {
 export interface StructuredReportParseOptions {
   reportId?: string;
   fallbackTitle?: string;
+  fallbackQuery?: string;
   reportVersion?: string;
 }
 export type StructuredReportParseResult = { ok: true; report: StructuredReportDocument } | { ok: false; error: string };
@@ -326,14 +331,17 @@ function trimRuns(runs: ReportTextRun[]): ReportTextRun[] {
     return right > left ? [{ ...run, text: run.text.slice(left, right) }] : [];
   });
 }
-function joinRuns(parts: ReportTextRun[][]): ReportTextRun[] {
+function joinRuns(parts: ReportTextRun[][], separator = "\n"): ReportTextRun[] {
   const result: ReportTextRun[] = [];
   for (const part of parts) {
     if (!part.length) continue;
-    if (result.length) result.push({ text: "\n" });
+    if (result.length) result.push({ text: separator });
     for (const run of part) result.push(run);
   }
   return result;
+}
+function fieldRun(name: string, part: "label" | "value", text: string): ReportTextRun {
+  return { text, field: { name, part } };
 }
 function triageOf(value: ReportJsonValue | undefined): ReportPaper["triage"] {
   if (!isObject(value)) return undefined;
@@ -361,27 +369,31 @@ function reportAtoms(value: ReportJsonValue | undefined, pointer: string, inheri
   if (!isObject(value)) return [];
   const sourceIds = unique([...inherited, ...directSources(value)]);
   const studyId = scalarString(value.study_id ?? value.studyId) ?? inheritedStudy;
-  const scalar: [string, string][] = [];
+  const scalar: [string, ReportTextRun[]][] = [];
+  const addFieldValue = (key: string, text: string) => scalar.push([key, [fieldRun(key, "value", text)]]);
   const nested: [string, ReportJsonValue][] = [];
   const result: ReportAtom[] = [];
   for (const [key, child] of Object.entries(value)) {
     if (IDENTITY_FIELDS.has(key) || child === null) continue;
     if (key === "authors") {
       const authors = strings(child).join(", ");
-      if (authors) scalar.push([key, authors]);
+      if (authors) addFieldValue(key, authors);
     } else if (key === "triage" && isObject(child)) {
-      const triage = Object.entries(triageOf(child) ?? {}).filter(([, v]) => typeof v === "number" || (typeof v === "string" && v.trim())).map(([k, v]) => `${k}: ${v}`).join("; ");
-      if (triage) {
+      const triage = joinRuns(Object.entries(triageOf(child) ?? {})
+        .filter(([, v]) => typeof v === "number" || (typeof v === "string" && v.trim()))
+        .map(([name, value]) => [fieldRun(name, "label", `${name}: `), fieldRun(name, "value", String(value))]), "; ");
+      if (triage.length) {
         const triageStudy = scalarString(child.study_id ?? child.studyId);
         if (triageStudy === undefined) scalar.push([key, triage]);
-        else result.push(...atom([{ text: triage }], appendJsonPointer(pointer, key), sourceIds, triageStudy));
+        else result.push(...atom(triage, appendJsonPointer(pointer, key), sourceIds, triageStudy));
       }
     } else if (Array.isArray(child) || isObject(child)) nested.push([key, child]);
-    else if (typeof child === "string" && child.trim() && !/^[a-fA-F0-9]{64}$/.test(child.trim())) scalar.push([key, child.trim()]);
-    else if (typeof child === "number") scalar.push([key, String(child)]);
+    else if (typeof child === "string" && child.trim() && !/^[a-fA-F0-9]{64}$/.test(child.trim())) addFieldValue(key, child.trim());
+    else if (typeof child === "number") addFieldValue(key, String(child));
   }
-  const text = scalar.length === 1 ? scalar[0][1] : scalar.map(([key, content]) => `${key}: ${content}`).join("\n");
-  if (text) result.push(...atom([{ text }], scalar.length === 1 ? appendJsonPointer(pointer, scalar[0][0]) : pointer, sourceIds, studyId));
+  const scalarRuns = scalar.length === 1 ? scalar[0][1]
+    : joinRuns(scalar.map(([key, content]) => [fieldRun(key, "label", `${key}: `), ...content]));
+  result.push(...atom(scalarRuns, scalar.length === 1 ? appendJsonPointer(pointer, scalar[0][0]) : pointer, sourceIds, studyId));
   for (const [key, child] of nested) {
     const path = appendJsonPointer(pointer, key);
     if (key === "blocks" && Array.isArray(child)) {
@@ -429,8 +441,13 @@ export function parseStructuredReport(raw: unknown, options: StructuredReportPar
       for (const [key, value] of entries) {
         if (!isObject(value)) continue;
         const kind: ReportSourceKind = field === "papers" ? "paper" : field === "references" ? "reference" : "pullRequest";
+        const declaredPullRequest = kind === "pullRequest" || (kind === "reference" && value.kind === "pr");
+        const githubPullRequestId = declaredPullRequest && typeof value.id === "string" ? value.id : undefined;
         for (const id of unique([...directSources(value), ...strings(value.id)])) {
-          if (!Object.hasOwn(knownSources, id)) knownSources[id] = { id, pointer: appendJsonPointer(`/${field}`, key), title: titleOf(value, id), kind, url: sanitizeHttpUrl(value.url ?? value.href) };
+          if (!Object.hasOwn(knownSources, id)) knownSources[id] = {
+            id, pointer: appendJsonPointer(`/${field}`, key), title: titleOf(value, id), kind, url: sanitizeHttpUrl(value.url ?? value.href),
+            ...(githubPullRequestId ? { githubPullRequestId } : {}),
+          };
         }
       }
     }
@@ -443,9 +460,9 @@ export function parseStructuredReport(raw: unknown, options: StructuredReportPar
     const claims: DerivedClaimProjection[] = [];
     const makeBlock = ({ pointer, runs, sourceIds }: ReportAtom, sectionPointer: string, sectionTitle: string, kind: ReportBlockKind): ReportTextBlock => {
       const canonicalText = runs.map((run) => run.text).join("");
-      const block = { pointer, sectionPointer, sectionTitle, canonicalText, kind };
+      const block = { pointer, sectionPointer, sectionTitle, canonicalText, kind, runs };
       if (canonicalText) blocksByPointer[pointer] = block;
-      return { ...block, text: canonicalText, runs, sourceIds, sources: resolve(sourceIds) };
+      return { ...block, text: canonicalText, sourceIds, sources: resolve(sourceIds) };
     };
     const addToc = (pointer: string, anchor: string, title: string, kind: ReportTocEntry["kind"], sourceIds: string[], itemCount: number, isHypothesis = false) => {
       const sources = resolve(sourceIds);
@@ -564,7 +581,7 @@ export function parseStructuredReport(raw: unknown, options: StructuredReportPar
     }
     const version = options.reportVersion ?? ["version", "contentHash", "sha256", "source_version", "revision"].map((key) => scalarString(raw[key])).find((value) => value !== undefined);
     return { ok: true, report: {
-      reportId: options.reportId ?? scalarString(raw.reportId ?? raw.id) ?? "", title: titleOf(raw, options.fallbackTitle ?? "Report"), version,
+      reportId: options.reportId ?? scalarString(raw.reportId ?? raw.id) ?? "", title: titleOf(raw, options.fallbackTitle ?? "Report"), query: scalarString(raw.query) ?? options.fallbackQuery, version,
       asOf: scalarString(raw.asOf), day: scalarString(raw.day), edition: stringOrNumber(raw.edition), status: scalarString(raw.status),
       coverage: metadataCopy(raw.coverage), candidateCoverage: metadataCopy(raw.candidateCoverage), review: metadataCopy(raw.review), coverageNotice,
       abstract, researchQuestions, intro, summary, tldr, scopeSummary, limitations, methodology, sections, taxonomy, gaps, prProgress, papers, pullRequests, references,

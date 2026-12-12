@@ -76,8 +76,8 @@ try {
       assert.ok(dimensions.primaryContrast >= 4.5, `${name}: primary text contrast`);
       assert.equal(dimensions.reader !== 'none', width >= 1440, `${name}: report defaults`);
       assert.equal(await page.getByText('Track 1 Deep Research', { exact: true }).count(), 0);
-      await page.getByRole('button', { name: '总结本项目最新报告的关键结论', exact: true }).click();
-      assert.equal(await page.getByRole('textbox', { name: phase === 'before' ? 'Agent 消息' : '消息' }).inputValue(), '总结本项目最新报告的关键结论');
+      await page.getByRole('button', { name: '如何把一个研究方向拆成可验证的问题？', exact: true }).click();
+      assert.equal(await page.getByRole('textbox', { name: phase === 'before' ? 'Agent 消息' : '消息' }).inputValue(), '如何把一个研究方向拆成可验证的问题？');
       await page.getByRole('button', { name: width >= 1440 ? '收起报告栏' : '打开报告栏', exact: true }).click();
       if (width < 1440) {
         await page.getByRole('button', { name: '关闭报告栏', exact: true }).click();

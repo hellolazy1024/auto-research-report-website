@@ -18,7 +18,13 @@ export function uniquePRs(observations: IndexedPR[]) {
   for (const item of observations) {
     const previous = byId.get(item.workId);
     if (!previous) byId.set(item.workId, item);
-    else if (previous.stage !== item.stage) byId.set(item.workId, { ...previous, stage: conflict[0] });
+    else byId.set(item.workId, {
+      ...previous,
+      stage: previous.stage !== item.stage ? conflict[0] : previous.stage,
+      // Keep the first observation's destination while retaining aliases from every report.
+      searchText: [...new Set([previous.title, previous.originalTitle, previous.searchText,
+        item.title, item.originalTitle, item.searchText].filter(Boolean))].join(" "),
+    });
   }
   return [...byId.values()];
 }

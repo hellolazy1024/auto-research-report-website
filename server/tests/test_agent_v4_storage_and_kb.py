@@ -3538,6 +3538,7 @@ def test_verified_chain_rejects_wrong_type_or_identity(monkeypatch, damage):
 @pytest.mark.parametrize("entries", [False, True])
 def test_no_proc_watch_registration_checks_identity_after_add(monkeypatch, entries):
     watch = object.__new__(control_module._ControlPathWatch)
+    watch._invalidated = False
     watch.fd, watch._watches, watch._entry_names, watch._entries = 123, set(), {}, set()
     calls = []
     pinned = SimpleNamespace(st_mode=stat.S_IFDIR, st_dev=1, st_ino=2)
@@ -3585,6 +3586,8 @@ def no_proc(monkeypatch):
         patch.setattr(os, "readlink", without_proc(original_readlink))
         yield
     gc.collect()
+    control_module._control_path_watch.cache_clear()
+    gc.collect()
     assert len(original_listdir("/proc/self/fd")) == before
     assert None not in kb_module._REUSABLE_SQLITE_FDS
 
@@ -3602,6 +3605,321 @@ def test_no_proc_control_read_write_migrate_and_reopen(tmp_path, no_proc):
             "yes",
         )
     assert not migrate_control_plane_to_v4(path).upgraded
+
+
+def test_no_proc_shared_watch_survives_instance_exhaustion(tmp_path, no_proc, monkeypatch):
+    path = tmp_path / "workbench.sqlite3"
+    baseline(path)
+    path.chmod(0o600)
+    with control_module._open_control(path):
+        pass
+    watch = control_module._control_path_watch(os.getpid())
+    descriptor = watch.fd
+
+    def exhausted():
+        raise AssertionError("a primed process must not initialize another inotify instance")
+
+    monkeypatch.setattr(control_module, "_inotify_functions", exhausted)
+    for _ in range(200):
+        with control_module._open_control(path) as db:
+            assert db.execute("SELECT 1").fetchone() == (1,)
+    assert watch.fd == descriptor
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    def open_once(_):
+        with control_module._open_control(path) as db:
+            return db.execute("SELECT 1").fetchone()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        assert list(executor.map(open_once, range(200))) == [(1,)] * 200
+
+
+def test_no_proc_shared_watch_overflow_fails_closed(tmp_path, no_proc, monkeypatch):
+    import struct
+
+    path = tmp_path / "workbench.sqlite3"
+    baseline(path)
+    path.chmod(0o600)
+    with control_module._open_control(path):
+        pass
+    watch = control_module._control_path_watch(os.getpid())
+    original = os.read
+    injected = False
+
+    def overflow(fd, size):
+        nonlocal injected
+        if fd == watch.fd and not injected:
+            injected = True
+            return struct.pack("iIII", -1, 0x4000, 0, 0)
+        return original(fd, size)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "read", overflow)
+        with pytest.raises(ControlSchemaError, match="path changed"):
+            with control_module._open_control(path):
+                pytest.fail("overflow must fail closed")
+    with control_module._open_control(path) as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_no_proc_initial_instance_exhaustion_fails_closed(tmp_path, no_proc, monkeypatch):
+    import ctypes
+
+    path = tmp_path / "workbench.sqlite3"
+    baseline(path)
+    path.chmod(0o600)
+    _, add, remove = control_module._inotify_functions()
+
+    def exhausted(flags):
+        ctypes.set_errno(errno.EMFILE)
+        return -1
+
+    monkeypatch.setattr(control_module, "_inotify_functions", lambda: (exhausted, add, remove))
+    with pytest.raises(control_module.ControlPathResourceError, match="^inotify_emfile$"):
+        with control_module._open_control(path):
+            pytest.fail("resource exhaustion must fail closed")
+
+
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_no_proc_fork_uses_independent_watch(tmp_path, no_proc, exhausted):
+    import ctypes
+    import signal
+    from threading import Event, Thread
+
+    path = tmp_path / "workbench.sqlite3"
+    baseline(path)
+    path.chmod(0o600)
+    with control_module._open_control(path):
+        pass
+    parent_watch = control_module._control_path_watch(os.getpid())
+    old_fd = parent_watch.fd
+    locked, release = Event(), Event()
+
+    def hold_parent_lock():
+        with control_module._CONTROL_DESCRIPTOR_LOCK:
+            locked.set()
+            release.wait(10)
+
+    thread = Thread(target=hold_parent_lock)
+    thread.start()
+    assert locked.wait(10)
+    child = os.fork()
+    if child == 0:
+        signal.alarm(10)
+        try:
+            with pytest.raises(OSError) as closed:
+                os.fstat(old_fd)
+            assert closed.value.errno == errno.EBADF
+            assert parent_watch.fd == -1 and not parent_watch._finalize.alive
+            for operation in (
+                parent_watch.__enter__,
+                parent_watch.__exit__,
+                parent_watch._initialize,
+                parent_watch.close,
+                lambda: parent_watch.check(path.name),
+                lambda: parent_watch.add(-1),
+            ):
+                with pytest.raises(control_module.ControlPathError, match="invalidated"):
+                    operation()
+            if exhausted:
+                _, add, remove = control_module._inotify_functions()
+
+                def initialize(flags):
+                    ctypes.set_errno(errno.EMFILE)
+                    return -1
+
+                control_module._inotify_functions = lambda: (initialize, add, remove)
+                with pytest.raises(control_module.ControlPathResourceError) as failure:
+                    with control_module._open_control(path):
+                        pytest.fail("child initialization must fail closed")
+                assert failure.value.code == str(failure.value) == "inotify_emfile"
+                os._exit(0)
+            with control_module._open_control(path) as db:
+                assert db.execute("SELECT 1").fetchone() == (1,)
+            assert control_module._control_path_watch(os.getpid()) is not parent_watch
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    release.set()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    _, status = os.waitpid(child, 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+    assert parent_watch.fd == old_fd and parent_watch._finalize.alive
+    os.fstat(old_fd)
+    with control_module._open_control(path) as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("reinitialize", [False, True])
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_shared_watch_initialization_is_atomic_with_fork(monkeypatch, reinitialize, exhausted):
+    import ctypes
+    import signal
+    from threading import Event, Thread, current_thread
+
+    if not hasattr(os, "fork"):
+        pytest.skip("Linux fork required")
+    watch = object.__new__(control_module._ControlPathWatch)
+    if reinitialize:
+        control_module._ControlPathWatch.__init__(watch, shared=True)
+        watch.close()
+    initialize, add, remove = control_module._inotify_functions()
+    entered, release, fork_waiting, fork_done = Event(), Event(), Event(), Event()
+    failures, descriptors, statuses = [], [], []
+    real_lock = control_module._SHARED_WATCH_LIFECYCLE_LOCK
+
+    class ObservedLock:
+        def acquire(self):
+            if current_thread().name == "watch-fork":
+                fork_waiting.set()
+            return real_lock.acquire()
+
+        def release(self):
+            real_lock.release()
+
+        def __enter__(self):
+            self.acquire()
+
+        def __exit__(self, *_):
+            self.release()
+
+    def paused_initialize(flags):
+        if not exhausted:
+            descriptors.append(initialize(flags))
+            assert descriptors[-1] >= 0
+        entered.set()
+        assert release.wait(10)
+        if exhausted:
+            ctypes.set_errno(errno.EMFILE)
+            return -1
+        return descriptors[-1]
+
+    def create():
+        try:
+            if reinitialize:
+                watch._initialize()
+            else:
+                control_module._ControlPathWatch.__init__(watch, shared=True)
+            assert not exhausted
+        except control_module.ControlPathResourceError as exc:
+            if not exhausted or exc.code != "inotify_emfile":
+                failures.append(exc)
+        except BaseException as exc:
+            failures.append(exc)
+
+    def fork():
+        try:
+            child = os.fork()
+            if child == 0:
+                signal.alarm(10)
+                try:
+                    if not exhausted:
+                        with pytest.raises(OSError) as closed:
+                            os.fstat(descriptors[-1])
+                        assert closed.value.errno == errno.EBADF
+                        with pytest.raises(control_module.ControlPathError, match="invalidated"):
+                            watch.__enter__()
+                    assert control_module._SHARED_WATCH_LIFECYCLE_LOCK.acquire(timeout=1)
+                    control_module._SHARED_WATCH_LIFECYCLE_LOCK.release()
+                except BaseException:
+                    os._exit(1)
+                os._exit(0)
+            statuses.append(os.waitpid(child, 0)[1])
+        except BaseException as exc:
+            failures.append(exc)
+        finally:
+            fork_done.set()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(control_module, "_SHARED_WATCH_LIFECYCLE_LOCK", ObservedLock())
+        patch.setattr(
+            control_module, "_inotify_functions", lambda: (paused_initialize, add, remove)
+        )
+        creator = Thread(target=create, daemon=True)
+        forker = Thread(target=fork, name="watch-fork", daemon=True)
+        creator.start()
+        try:
+            assert entered.wait(10)
+            forker.start()
+            assert fork_waiting.wait(10)
+            assert not fork_done.wait(0.1)
+        finally:
+            release.set()
+            creator.join(15)
+            if forker.ident is not None:
+                forker.join(15)
+        assert not creator.is_alive() and not forker.is_alive()
+        assert not failures and len(statuses) == 1
+        assert os.waitstatus_to_exitcode(statuses[0]) == 0
+        if not exhausted:
+            os.fstat(watch.fd)
+            assert not watch._invalidated
+            watch.close()
+
+
+@pytest.mark.parametrize("stage", ["finalizer", "registration"])
+def test_shared_watch_publication_failure_closes_fd_and_unlocks(monkeypatch, stage):
+    if not hasattr(os, "O_PATH"):
+        pytest.skip("Linux inotify required")
+    initialize, add, remove = control_module._inotify_functions()
+    descriptors = []
+
+    def tracked_initialize(flags):
+        descriptors.append(initialize(flags))
+        assert descriptors[-1] >= 0
+        return descriptors[-1]
+
+    def fail(*args):
+        raise MemoryError("publication failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            control_module, "_inotify_functions", lambda: (tracked_initialize, add, remove)
+        )
+        if stage == "finalizer":
+            patch.setattr(control_module, "weakref", SimpleNamespace(finalize=fail))
+        else:
+            patch.setattr(control_module, "_SHARED_CONTROL_WATCHES", SimpleNamespace(add=fail))
+        with pytest.raises(MemoryError):
+            control_module._ControlPathWatch(shared=True)
+        with pytest.raises(OSError) as closed:
+            os.fstat(descriptors[-1])
+        assert closed.value.errno == errno.EBADF
+        assert control_module._SHARED_WATCH_LIFECYCLE_LOCK.acquire(timeout=1)
+        control_module._SHARED_WATCH_LIFECYCLE_LOCK.release()
+    watch = control_module._ControlPathWatch(shared=True)
+    watch.close()
+
+
+@pytest.mark.parametrize(
+    "error,code",
+    [
+        (control_module.ControlPathResourceError("inotify_emfile"), "inotify_emfile"),
+        (control_module.ControlPathResourceError("inotify_enfile"), "inotify_enfile"),
+        (control_module.ControlPathError("secret-path"), "control_path_unsafe"),
+        (ControlSchemaError("secret-sql"), "control_integrity_failed"),
+    ],
+)
+def test_control_open_error_metadata_is_content_free(tmp_path, monkeypatch, error, code):
+    import logging
+
+    from research_workbench.agent_storage import revocation_log
+    from research_workbench.logging import MetadataOnlyFormatter
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(revocation_log, "resolve_recovery_layout", fail)
+    status = revocation_log.recovery_ready(tmp_path)
+    assert status["ready"] is False and status["code"] == code
+    record = logging.LogRecord(
+        "test", logging.ERROR, "", 0, "Agent outbox failed (%s)", (error,), None
+    )
+    record.error_code = error.code
+    rendered = MetadataOnlyFormatter().format(record)
+    assert code in rendered and "secret" not in rendered
 
 
 def test_no_proc_kb_first_create_reuse_reopen_replay_and_eviction(tmp_path, no_proc):

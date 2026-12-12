@@ -1,0 +1,12 @@
+{
+  "ref": "workbench_public_report_indexes",
+  "description": "Cache the public workbench report catalog, flow index and summary using the origin TTL",
+  "expression": "(http.host eq \"workbench.sage.org.ai\" and http.request.uri.query eq \"\" and http.request.uri.path in {\"/word-reports/catalog.json\" \"/word-reports/flow-index.json\" \"/word-reports/flow-summary.json\"})",
+  "action": "set_cache_settings",
+  "action_parameters": {
+    "cache": true,
+    "edge_ttl": { "mode": "bypass_by_default" },
+    "browser_ttl": { "mode": "respect_origin" }
+  },
+  "enabled": true
+}

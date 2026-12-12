@@ -8,8 +8,14 @@ owner's persisted nodes. Client labels never establish identity or provenance.
 import json
 import math
 import re
+from urllib.parse import quote, unquote
 
-from ..retrieval.tree_builder import build_report_tree
+from ..public_content_source import (
+    SourceResolutionError,
+    decode_public_anchor,
+    parse_source_identity,
+)
+from ..retrieval.tree_builder import build_report_tree, report_selection_text
 from .sse import AgentRuntimeError, fail
 
 _FIELDS = frozenset(
@@ -26,6 +32,9 @@ _FIELDS = frozenset(
         "noteId",
         "dailyReportId",
         "studyId",
+        "anchor",
+        "fileId",
+        "parseVersion",
     }
 )
 _UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -56,6 +65,28 @@ def uuid_id(value):
     return value.lower()
 
 
+def private_selection_position(anchor):
+    match = re.fullmatch(
+        r"wb-sel:v1\?ptr=([^&]+)&s=(0|[1-9][0-9]{0,15})&e=([1-9][0-9]{0,15})", anchor
+    )
+    if not match:
+        raise fail("invalid_request")
+    encoded, first, last = match.groups()
+    try:
+        path = unquote(encoded, errors="strict")
+        pointer(path)
+    except (UnicodeError, ValueError):
+        raise fail("invalid_request") from None
+    start, end = int(first), int(last)
+    if (
+        quote(path, safe="~()*!.'-") != encoded
+        or not path
+        or not 0 <= start < end <= 9007199254740991
+    ):
+        raise fail("invalid_request")
+    return path, start, end
+
+
 def validate_chips(value):
     if type(value) is not list or len(value) > 16:
         raise fail("invalid_request")
@@ -65,13 +96,36 @@ def validate_chips(value):
             raise fail("invalid_request")
         for key, item in chip.items():
             clean_string(
-                item, 500 if key in {"label", "sectionTitle"} else 300, empty=key == "jsonPointer"
+                item,
+                1000 if key == "anchor" else 500 if key in {"label", "sectionTitle"} else 300,
+                empty=key == "jsonPointer",
             )
         kind = chip["kind"]
-        if kind not in {"report", "section", "note", "daily_report"}:
+        if kind not in {
+            "report",
+            "section",
+            "note",
+            "daily_report",
+            "public_selection",
+            "local_file",
+        }:
             raise fail("invalid_request")
+        if kind == "public_selection":
+            if set(chip) != {"id", "kind", "label", "dailyReportId", "anchor"}:
+                raise fail("invalid_request")
+            try:
+                parse_source_identity(chip["dailyReportId"])
+                decode_public_anchor(chip["anchor"])
+            except SourceResolutionError:
+                raise fail("invalid_request") from None
+        elif "anchor" in chip:
+            if kind != "section" or not chip.get("reportVersion"):
+                raise fail("invalid_request")
+            path, _, _ = private_selection_position(chip["anchor"])
+            if chip.get("jsonPointer") != path or chip.get("sectionId", path) != path:
+                raise fail("invalid_request")
         normalized = dict(chip)
-        for key in ("reportId", "noteId", "studyId"):
+        for key in ("reportId", "noteId", "studyId", "fileId"):
             if key in normalized:
                 normalized[key] = uuid_id(normalized[key])
         if "jsonPointer" in chip:
@@ -81,6 +135,8 @@ def validate_chips(value):
         if kind == "section" and not any(
             key in chip for key in ("jsonPointer", "sectionId", "nodeId")
         ):
+            raise fail("invalid_request")
+        if kind == "local_file" and "fileId" not in chip:
             raise fail("invalid_request")
         if kind == "note" and "noteId" not in chip:
             raise fail("invalid_request")
@@ -95,6 +151,75 @@ def validate_chips(value):
 class ReferenceResolver:
     def __init__(self, service):
         self.service = service
+
+    @staticmethod
+    def _argument_targets(tool, arguments):
+        if tool in {"decompose_report", "report_section_reader"} and any(
+            key in arguments for key in ("reportId", "resourceId")
+        ):
+            fields = {
+                "reportId": "report_id",
+                "resourceId": "resource_id",
+                "reportVersion": "version",
+                "jsonPointer": "json_pointer",
+                "sectionId": "section_id",
+            }
+            return [{fields[key]: value for key, value in arguments.items() if key in fields}]
+        if tool == "compare_reports":
+            if "reportIds" in arguments and "resourceIds" in arguments:
+                raise fail("invalid_request")
+            for key, field in (("reportIds", "report_id"), ("resourceIds", "resource_id")):
+                if key in arguments:
+                    identities = arguments[key]
+                    if type(identities) is not list or not 2 <= len(identities) <= 16:
+                        raise fail("invalid_request")
+                    return [{field: identity} for identity in identities]
+        return []
+
+    def snapshot_arguments(self, owner, tool, arguments):
+        """Capture direct tool identities before reservation, only for private metadata."""
+        snapshots = []
+        for target in self._argument_targets(tool, arguments):
+            resolved = self.report(owner, **target)
+            snapshots.append(
+                dict(
+                    target=target,
+                    reportId=resolved["report"]["report_id"],
+                    reportVersion=resolved["report"]["report_version"],
+                )
+            )
+        return snapshots
+
+    def revalidate_arguments(self, owner, tool, arguments, snapshots, *, context=None):
+        targets = self._argument_targets(tool, arguments)
+        if not targets:
+            return
+        # Legacy requests without original version evidence must be edited again.
+        if type(snapshots) is not list or len(snapshots) != len(targets):
+            raise fail("not_found")
+        for target, snapshot in zip(targets, snapshots, strict=True):
+            if (
+                type(snapshot) is not dict
+                or snapshot.get("target") != target
+                or not isinstance(snapshot.get("reportVersion"), str)
+                or not snapshot["reportVersion"]
+            ):
+                raise fail("not_found")
+            resolved = self.report(
+                owner, **(target | {"version": snapshot["reportVersion"]}), context=context
+            )
+            if resolved["report"]["report_id"] != snapshot.get("reportId"):
+                raise fail("not_found")
+
+    def public_selection(self, chip):
+        """Reconstruct a public quote from sealed artifacts, never from client text."""
+        resolver = self.service.public_source_resolver
+        if resolver is None:
+            raise fail("not_found")
+        try:
+            return resolver.resolve({key: chip[key] for key in ("dailyReportId", "anchor")})
+        except SourceResolutionError:
+            raise fail("not_found") from None
 
     def _catalog(self, owner, report_id):
         with self.service.control_store.connection() as db:
@@ -111,9 +236,14 @@ class ReferenceResolver:
             job = db.execute(
                 "SELECT owner_user_id FROM wb_research_jobs WHERE id=?", (row["job_id"],)
             ).fetchone()
+            study = db.execute(
+                "SELECT 1 FROM wb_research_studies WHERE id=? AND owner_user_id=?",
+                (row["study_id"], owner),
+            ).fetchone()
         cutoff = row["user_readable_until"]
         if (
             tomb
+            or study is None
             or (job and job[0] != owner)
             or row["delete_requested_at"] is not None
             or row["content_state"] != "ready"
@@ -125,7 +255,7 @@ class ReferenceResolver:
             raise fail("not_found")
         return dict(row)
 
-    def _tree(self, report):
+    def _document(self, report):
         research = self.service.research_store
         if research is None:
             return None
@@ -148,8 +278,17 @@ class ReferenceResolver:
                 raw = stream.read(MAX_REPORT_BYTES + 1)
             if len(raw) > MAX_REPORT_BYTES:
                 raise ValueError()
+            return json.loads(raw)
+        except Exception:
+            raise fail("not_found") from None
+
+    def _tree(self, report):
+        document = self._document(report)
+        if document is None:
+            return None
+        try:
             return build_report_tree(
-                json.loads(raw),
+                document,
                 report_id=report["report_id"],
                 report_version=report["report_version"],
                 study_id=report["study_id"],
@@ -158,6 +297,38 @@ class ReferenceResolver:
             )
         except Exception:
             raise fail("not_found") from None
+
+    def private_selection(self, owner, chip, *, context=None, found=None):
+        path, start, end = private_selection_position(chip["anchor"])
+        found = found or self.report(
+            owner,
+            report_id=chip["reportId"],
+            version=chip["reportVersion"],
+            json_pointer=path,
+            context=context,
+        )
+        expected = {
+            node.node_id
+            for node in found["metadata"].values()
+            if node.level == 3 and node.source_path == path
+        }
+        authorized = {node["node_id"] for node in found["selected"]}
+        if not expected or not expected <= authorized:
+            raise fail("not_found")
+        try:
+            text = report_selection_text(self._document(found["report"]), path)
+            if end > len(text):
+                raise ValueError()
+        except (ValueError, TypeError, AttributeError):
+            raise fail("not_found") from None
+        # Prevent a concurrent lifecycle transition from releasing a fresh excerpt.
+        if self._catalog(owner, chip["reportId"])["report_version"] != chip["reportVersion"]:
+            raise fail("version_conflict")
+        return {
+            "target": {key: chip[key] for key in ("reportId", "reportVersion", "anchor")},
+            "highlightText": text[start:end],
+            "nodeIds": sorted(expected),
+        }
 
     def report(
         self,
@@ -346,7 +517,9 @@ class ReferenceResolver:
             ]
         resolved = []
         for chip in validate_chips(chips):
-            if chip["kind"] in {"report", "section"}:
+            if chip["kind"] == "public_selection":
+                self.public_selection(chip)
+            elif chip["kind"] in {"report", "section"}:
                 found = self.report(
                     owner,
                     report_id=chip["reportId"],
@@ -357,12 +530,52 @@ class ReferenceResolver:
                     study_id=chip.get("studyId"),
                     context=context,
                 )
+                if "anchor" in chip:
+                    self.private_selection(owner, chip, context=context, found=found)
                 chip = dict(
                     chip,
                     nodeId=found["node"]["node_id"],
                     nodeIds=[row["node_id"] for row in found["selected"]],
                     reportVersion=found["report"]["report_version"],
                 )
+            elif chip["kind"] == "local_file":
+                from types import SimpleNamespace
+
+                from ..local_files.policy import allowed, verify_selected_versions
+
+                with (
+                    self.service.kb_store.connection(owner) as db,
+                    self.service.control_store.connection() as control,
+                ):
+                    if context is not None:
+                        verify_selected_versions(
+                            db,
+                            control,
+                            SimpleNamespace(
+                                references=[chip],
+                                session_id=context.session_id,
+                                owner_user_id=owner,
+                            ),
+                        )
+                    file = db.execute(
+                        "SELECT * FROM local_files WHERE file_id=? AND deleted_at IS NULL AND parse_version IS NOT NULL",
+                        (chip["fileId"],),
+                    ).fetchone()
+                    if (
+                        context is None
+                        or file is None
+                        or not allowed(
+                            db, chip["fileId"], context.session_id, control=control, owner=owner
+                        )
+                    ):
+                        raise fail("not_found")
+                    chosen = chip.get("parseVersion", file["parse_version"])
+                    if not db.execute(
+                        "SELECT 1 FROM local_file_locations WHERE file_id=? AND parse_version=? LIMIT 1",
+                        (chip["fileId"], chosen),
+                    ).fetchone():
+                        raise fail("version_conflict")
+                    chip = dict(chip, label=file["filename"], parseVersion=chosen)
             elif chip["kind"] == "note":
                 with self.service.kb_store.connection(owner) as db:
                     note = db.execute(
@@ -370,6 +583,11 @@ class ReferenceResolver:
                         (chip["noteId"],),
                     ).fetchone()
                     if note is None:
+                        raise fail("not_found")
+                    source = db.execute(
+                        "SELECT study_id FROM kb_sources WHERE source_key=?", (note["source_id"],)
+                    ).fetchone()
+                    if "studyId" in chip and (source is None or chip["studyId"] != source[0]):
                         raise fail("not_found")
                     try:
                         self.service.journal.verify_sources(
@@ -388,5 +606,21 @@ class ReferenceResolver:
                         ).fetchone()
                     ):
                         raise fail("not_found")
+            elif chip["kind"] == "daily_report":
+                with self.service.kb_store.connection(owner) as db:
+                    source = db.execute(
+                        "SELECT source_key,study_id FROM kb_sources WHERE source_type='public_daily' AND (source_id=? OR source_key=?)",
+                        (chip["dailyReportId"], chip["dailyReportId"]),
+                    ).fetchone()
+                    if source is None or (
+                        "studyId" in chip and chip["studyId"] != source["study_id"]
+                    ):
+                        raise fail("not_found")
+                    self.service.journal.verify_sources(
+                        owner,
+                        (source[0],),
+                        db=db,
+                        session_id=context.session_id if context else None,
+                    )
             resolved.append(chip)
         return resolved

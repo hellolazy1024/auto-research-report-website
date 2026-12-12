@@ -11,7 +11,7 @@ import inferenceStages from "../inference-stages.json";
 const labels = { ...inferenceStages, classification_conflict: "分类不一致" };
 
 type Stage = keyof typeof labels;
-export type IndexedPR = { day: string; version: string; stage: string; number: string; workId: string; title: string };
+export type IndexedPR = { day: string; version: string; stage: string; number: string; workId: string; title: string; originalTitle?: string; searchText?: string };
 
 const stages = Object.keys(inferenceStages) as (keyof typeof inferenceStages)[];
 const main = [

@@ -574,11 +574,13 @@ def test_deployment_bundle_has_valid_config_and_applicable_unified_patches(tmp_p
     assert "WORKBENCH_SYSTEMONE_API_KEY" not in settings
     assert (bundle / "RUNBOOK.md").is_file()
     reference = Path("/root/codex-workspaces/p2d-runtime-prod-ref.txt")
-    if not reference.exists():
-        pytest.skip("sanitized production reference not installed")
+    try:
+        reference_text = reference.read_text()
+    except (FileNotFoundError, PermissionError):
+        pytest.skip("sanitized production reference not installed or not readable")
     import re
 
-    for chunk in reference.read_text().split("=== FILE (REDACTED): ")[1:]:
+    for chunk in reference_text.split("=== FILE (REDACTED): ")[1:]:
         name = chunk.split(" (", 1)[0].removeprefix("/root/workbench/")
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,7 @@ import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import replace
 from math import ceil
 from pathlib import Path
 from time import time
@@ -15,6 +16,7 @@ from .security import fingerprint
 Pathish = str | os.PathLike[str]
 
 AUTH_SCHEMA_VERSION = 3
+LOCAL_FILE_LIMIT_FIELDS = ("local_file_bytes_limit", "local_file_count_limit")
 
 MEMBER_COLUMNS = (
     "user_id, github_id, github_login, is_admin, status, daily_generation_limit, active_job_limit, "
@@ -56,6 +58,21 @@ def _member(row):
         authz_version=row[11] if v4 else 1,
         _authz_fields=v4,
     )
+
+
+def _managed_member_columns(connection):
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(wb_auth_members)")}
+    # Auth-only legacy apps have no file feature/configuration. Keep their exact
+    # storage schema while exposing the original initial quotas in member management.
+    limits = ",".join(
+        name if name in columns else str(default)
+        for name, default in zip(LOCAL_FILE_LIMIT_FIELDS, (200 * 1048576, 100))
+    )
+    return _member_columns(connection) + "," + limits
+
+
+def _managed_member(row):
+    return replace(_member(row[:-2]), **dict(zip(LOCAL_FILE_LIMIT_FIELDS, row[-2:])))
 
 
 class AuthStore:
@@ -795,12 +812,16 @@ class AuthStore:
         with self.connection() as connection:
             self._admin(connection, actor)
             rows = connection.execute(
-                f"SELECT {_member_columns(connection)},created_at,last_login_at FROM wb_auth_members ORDER BY created_at,user_id LIMIT ? OFFSET ?",
+                f"SELECT {_managed_member_columns(connection)},created_at,last_login_at FROM wb_auth_members ORDER BY created_at,user_id LIMIT ? OFFSET ?",
                 (limit + 1, offset),
             ).fetchall()
             return {
                 "members": [
-                    {**_member(row[:-2]).public(), "created_at": row[-2], "last_login_at": row[-1]}
+                    {
+                        **_managed_member(row[:-2]).public(include_local_file_limits=True),
+                        "created_at": row[-2],
+                        "last_login_at": row[-1],
+                    }
                     for row in rows[:limit]
                 ],
                 "next_offset": offset + limit if len(rows) > limit else None,
@@ -810,14 +831,16 @@ class AuthStore:
         with self.transaction() as connection:
             self._admin(connection, actor, actor_authz_version)
             row = connection.execute(
-                f"SELECT {_member_columns(connection)} FROM wb_auth_members WHERE user_id=?",
+                f"SELECT {_managed_member_columns(connection)} FROM wb_auth_members WHERE user_id=?",
                 (user_id,),
             ).fetchone()
             if not row:
                 raise AuthError(404, "member_not_found", "成员不存在。")
             v4 = _has_member_authz(connection)
-            previous = _member(row)
+            previous = _managed_member(row)
             allowed = {"status", "daily_generation_limit", "active_job_limit"}
+            columns = {item[1] for item in connection.execute("PRAGMA table_info(wb_auth_members)")}
+            allowed |= set(LOCAL_FILE_LIMIT_FIELDS) & columns
             if v4:
                 allowed |= {"role", "is_admin"}
             elif changes.keys() & {"role", "is_admin"}:
@@ -849,6 +872,11 @@ class AuthStore:
                         ("daily_generation_limit", 0, 100000),
                         ("active_job_limit", 1, 100),
                     )
+                )
+                or any(
+                    name in changes
+                    and (type(changes[name]) is not int or not 1 <= changes[name] < 2**63)
+                    for name in LOCAL_FILE_LIMIT_FIELDS
                 )
             ):
                 raise AuthError(422, "invalid_input", "成员资格修改无效。")
@@ -909,7 +937,7 @@ class AuthStore:
                 )
             if any(
                 name in changes and changes[name] != getattr(previous, name)
-                for name in ("daily_generation_limit", "active_job_limit")
+                for name in ("daily_generation_limit", "active_job_limit", *LOCAL_FILE_LIMIT_FIELDS)
             ):
                 events.append("member.limits.update")
             for action in events:
@@ -918,9 +946,9 @@ class AuthStore:
                 self._audit(connection, actor, "member.update", user_id, result="unchanged")
             if v4 and authz_changed:
                 self._record_authz(connection, user_id)
-            return _member(
+            return _managed_member(
                 connection.execute(
-                    f"SELECT {_member_columns(connection)} FROM wb_auth_members WHERE user_id=?",
+                    f"SELECT {_managed_member_columns(connection)} FROM wb_auth_members WHERE user_id=?",
                     (user_id,),
                 ).fetchone()
             )

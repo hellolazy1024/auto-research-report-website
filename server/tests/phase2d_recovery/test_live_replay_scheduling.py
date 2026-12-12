@@ -118,7 +118,11 @@ def test_session_summary_counts_without_loading_bodies_and_keeps_header_redactio
                 summary = runtime.sessions.summary(OWNER, session)
             finally:
                 db.set_trace_callback(None)
-        assert summary == {key: value for key, value in detail.items() if key != "messages"}
+        assert summary == {
+            key: value
+            for key, value in detail.items()
+            if key not in {"messages", "turns", "turnsNextCursor"}
+        }
         assert summary["messageCount"] == 3
         assert any("SELECT count(*) FROM agent_messages" in sql for sql in statements)
         assert not any("SELECT * FROM agent_messages" in sql for sql in statements)

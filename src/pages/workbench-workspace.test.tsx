@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Blob as NodeBlob } from "node:buffer";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ let api: WorkbenchApi, items: Conversation[], history: Job[], generated: string[
 function Harness() { const location = useLocation(), navigate = useNavigate(); return <WorkbenchWorkspace api={api} ownerId="fixture-owner" available researchSearch={location.search} onNavigate={navigate} onArchives={vi.fn()} deletedReports={new Set()} onReportDeleted={vi.fn()} />; }
 const show = (path = "/research?conversation=c1") => render(<MemoryRouter initialEntries={[path]}><Harness /></MemoryRouter>);
 beforeEach(() => {
+  vi.stubGlobal("Blob", NodeBlob);
   history = [job("j1", 1)]; items = [conv("c1"), conv("c2", null)]; generated = []; read = []; failCreate = false;
   localStorage.clear(); vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }); vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:workspace-fixture") });

@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: intellistream/auto-research-report
-          ref: 0fdf0d94b6e70a2d672dd883ca0b0ee8c83a5936
+          ref: 7463944f8cb4f845ef70efeb6ce7c78c9485128b
           token: ${{ secrets.DAILY_REPORT_ARTIFACT_TOKEN }}
           path: .test-producer
           persist-credentials: false

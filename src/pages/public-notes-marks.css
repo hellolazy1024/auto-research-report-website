@@ -1,0 +1,53 @@
+.public-notes-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.public-notes-badges {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+
+.public-notes-highlight {
+  position: absolute;
+  /* Older browsers retain an underline and note marker instead of tinting glyphs. */
+  box-sizing:border-box;
+  border-bottom:2px solid;
+  background:transparent;
+  pointer-events: none;
+}
+
+.public-notes-mark {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid var(--bg-surface, #fff);
+  border-radius: 50%;
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.public-notes-mark:hover { transform: scale(1.08); }
+.public-notes-mark:focus-visible { outline: 2px solid #1f6b4f; outline-offset: 2px; }
+.public-notes-mark--stacked { font-size: 10px; font-weight: 700; letter-spacing: -0.02em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .public-notes-mark:hover { transform: none; }
+}
+
+.public-page-notes-root { position:relative; }

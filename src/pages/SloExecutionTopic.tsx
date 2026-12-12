@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Topic } from "./TopicPages";
-import TopicDirectoryCard from "./TopicDirectoryCard";
 import TopicDetailLayout from "./TopicDetailLayout";
 import AclGraphAnalysis from "./AclGraphAnalysis";
 import { resolveAclGraphSearch } from "./AclGraphTopic";
@@ -18,11 +17,7 @@ const editorial = {
   background: "背景与场景", progress: "现有工作与进展", opportunity: "研究机会",
 };
 
-export function SloExecutionCard({ topic }: { topic: Topic }) {
-  return <TopicDirectoryCard title={topic.title} description={topic.description} path={`/topics/${topic.id}`}
-    summary={`${stats.problems} 个问题 · ${stats.prs} 条工程 PR`} detail={`${stats.papers} 篇论文`}
-    repositories={{ vllm: stats.upstreamPrs, "vllm-ascend": stats.ascendPrs }} sections={sections} />;
-}
+export { SloExecutionCard } from "./TopicDirectoryCards";
 
 export default function SloExecutionTopic({ topic }: { topic: Topic }) {
   const [query, setQuery] = useSearchParams();

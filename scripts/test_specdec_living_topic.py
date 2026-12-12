@@ -1,71 +1,76 @@
-"""SpecDec living synthesis must retain first-version evidence while supporting future updates."""
+"""The live SpecDec topic must remain independent of archived publications."""
+import hashlib
 import json
 from copy import deepcopy
+from datetime import date, timedelta
 from pathlib import Path
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from topic_survey import validate_survey
+from specdec_curation import sync
 
 ROOT = Path(__file__).resolve().parents[1]
-INDEX = ROOT / "public/word-reports/topics.json"
-SOURCE = ROOT / "topics/speculative-decoding/survey.json"
+ARCHIVE = ROOT / "public/word-reports"
 
 
 class SpecDecLivingTopic(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        index = json.loads(INDEX.read_text(encoding="utf-8"))
-        cls.topic = next(t for t in index["topics"] if t["id"] == "speculative-decoding")
-        cls.acl = next(t for t in index["topics"] if t["id"] == "aclgraph")
-        cls.survey = json.loads(SOURCE.read_text(encoding="utf-8"))
+    def setUp(self):
+        self.index = json.loads((ARCHIVE / "topics.json").read_text(encoding="utf-8"))
+        self.topic = next(t for t in self.index["topics"] if t["id"] == "speculative-decoding")
 
-    def test_versioned_synthesis_tracks_academic_paper_and_report(self):
-        self.assertIn("academicPaper", self.topic)
-        self.assertEqual(self.survey["paperVersion"], self.topic["academicPaper"]["version"])
-        self.assertEqual(self.topic["survey"], self.survey)
-        self.assertEqual(self.survey["reportVersion"], self.topic["report"]["version"])
-        self.assertIs(validate_survey(self.survey, self.topic, INDEX.parent), self.survey)
-        self.assertIn("paperVersion", self.acl["survey"])
+    def test_retired_publications_and_preserved_baseline(self):
+        for field in ("report", "survey", "academicPaper"):
+            self.assertNotIn(field, self.topic)
+        # Retired from live navigation; already-published immutable URLs remain valid.
+        frozen_paper = ARCHIVE / "topic-papers/speculative-decoding" / (
+            "55a5ac0230875b20dc43011902adf41d3f47d466b4fc871309ac15c265a835ba"
+        )
+        expected = {
+            "manifest.json": "7ada09fd0d19731a5b5dc02e75da8af9616bc601c6aa211f9175494bf3e8b772",
+            "paper.docx": "984c86da97d53d5ac3b74205441c0d8995f8015cf928903189f3d3cc0012f7f4",
+            "paper.html": "8befbafc19b4ada1a25f2243d4b06fc1df3850ac68fbef6137b2204ed9ad39f4",
+            "paper.md": "72781e88cd5c560c836dedc4244c529ae00f33b2d2ab0c4de7352da076c87b38",
+            "paper.pdf": "121f32199e361d8e457e3981ad01e092b520a4b25040243e966d4723aad2cdd3",
+            "paper.tex": "0693f9d73c65b749959f5a9cc5d46ab42b25549a6cece57486124ce5d33d6783",
+            "references.bib": "b0106817cf3bd52e5113a99d731e8b3543ac708c3c2e8b652350c1f55efd4e1d",
+            "sources.zip": "67bef37a5518056409b25574fb6a513d5c698acf5f4a9bc21ea8bec60091bd17"
+        }
+        self.assertEqual({p.name for p in frozen_paper.iterdir()}, set(expected))
+        for name, digest in expected.items():
+            self.assertEqual(hashlib.sha256((frozen_paper / name).read_bytes()).hexdigest(), digest)
+        version = self.topic["archivedSurvey"]["reportVersion"]
+        frozen = ARCHIVE / "topic-reports/speculative-decoding" / version
+        self.assertTrue((frozen / "manifest.json").is_file())
+        self.assertTrue((frozen / "report.json").is_file())
+        self.assertEqual(json.loads((frozen / "report.json").read_text(encoding="utf-8"))["version"], version)
+        self.assertFalse((ROOT / "topics/speculative-decoding/weekly").exists())
+        self.assertFalse((ROOT / "topics/speculative-decoding/survey.json").exists())
+        baseline = self.topic["candidateBaseline"]
+        self.assertEqual(len(set(baseline)), 105)
+        self.assertTrue(set(baseline) <= {row["workId"] for row in self.topic["entries"]})
 
-    def test_four_technical_paths_are_traceable(self):
-        self.assertEqual([x["id"] for x in self.survey["routes"]],
-                         ["candidate", "verification", "accepted-state", "runtime"])
-        report = self.topic["report"]
-        self.assertEqual(len(report["sections"]), 8)
-        self.assertEqual(len(report["researchQuestions"]), 4)
-        self.assertEqual(len(report["evidenceDetails"]), 10)
-        self.assertEqual(len(self.topic["survey"]["candidateBaseline"]), 105)
-        entries = self.topic["entries"]
-        work_ids = {entry["workId"] for entry in entries}
-        self.assertEqual(len(work_ids), len(entries))
-        self.assertEqual(self.topic["counts"]["total"], len(entries))
-        self.assertTrue(set(self.survey["candidateBaseline"]) <= work_ids)
-        self.assertEqual(len(report["bottleneckMigration"]), 4)
-        self.assertEqual(len(self.survey["update"]["evidence"]), 4)
-        refs = {x["id"] for x in report["references"]}
-        for route in self.survey["routes"]:
-            self.assertTrue(set(route["sourceIds"]) <= refs)
-            self.assertTrue(route["mechanism"] and route["assessment"] and route["limitation"])
-
-    def test_old_acl_synthesis_remains_untouched(self):
-        self.assertTrue(self.acl["academicPaper"])
-        self.assertEqual(self.acl["survey"]["reportVersion"], self.acl["report"]["version"])
-
-    def test_invalid_or_stale_evidence_fails_closed(self):
-        stale = deepcopy(self.survey)
-        stale["reportVersion"] = "0" * 64
-        with self.assertRaisesRegex(ValueError, "version"):
-            validate_survey(stale, self.topic)
-        invalid = deepcopy(self.survey)
-        invalid["routes"][0]["sourceIds"] = ["E1"]
-        with self.assertRaisesRegex(ValueError, "evidence sources"):
-            validate_survey(invalid, self.topic)
-        spoof = deepcopy(self.survey)
-        spoof["paperVersion"] = "f" * 64
-        with self.assertRaisesRegex(ValueError, "different version"):
-            validate_survey(spoof, self.topic)
+    def test_daily_report_intake_without_survey_or_weekly_files(self):
+        day = (date.fromisoformat(self.topic["coverage"]["lastDay"]) + timedelta(days=1)).isoformat()
+        version = "f" * 64
+        work_id = "github:vllm-project/vllm#999999999"
+        title = "Dynamic speculative verification"
+        record = {"day": day, "version": version, "workId": work_id,
+                  "stage": "speculative", "title": title, "number": "1"}
+        incoming = {"day": day, "sha256": version, "sections": [{"blocks": [
+            {"kind": "entry", "workId": work_id, "title": title, "number": "1", "paragraphs": []}
+        ]}]}
+        updated, added = sync(deepcopy(self.index), {"days": {day: {"current": version}}},
+                              {"entries": [record]}, ARCHIVE, incoming=incoming)
+        topic = next(t for t in updated["topics"] if t["id"] == self.topic["id"])
+        self.assertEqual([row["workId"] for row in added], [work_id])
+        self.assertEqual(topic["candidateBaseline"], self.topic["candidateBaseline"])
+        self.assertEqual(topic["counts"]["total"], len(self.topic["entries"]) + 1)
+        self.assertEqual(topic["coverage"]["lastDay"], day)
+        self.assertEqual(topic["entries"][0]["version"], version)
+        self.assertEqual(topic["archivedSurvey"], self.topic["archivedSurvey"])
+        for field in ("report", "survey", "academicPaper"):
+            self.assertNotIn(field, topic)
+        self.assertEqual([t for t in updated["topics"] if t["id"] != topic["id"]],
+                         [t for t in self.index["topics"] if t["id"] != topic["id"]])
 
 
 if __name__ == "__main__":

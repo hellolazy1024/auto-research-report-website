@@ -4,9 +4,13 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import secrets
+import socketserver
 import sqlite3
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler
+from threading import Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
@@ -16,6 +20,7 @@ pytest.importorskip("fastapi")
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from research_workbench.assistant_chat import chat_router
 from research_workbench.auth import (
     AuthConfig,
     AuthError,
@@ -115,6 +120,62 @@ def csrf(client):
     response = client.get("/api/session")
     assert response.status_code == 200
     return {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf_token"]}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Workbench chat uses a POSIX Unix socket")
+def test_assistant_chat_requires_session_and_relays_only_the_chat_payload(setup, tmp_path):
+    _, github, _, _, make_client, _ = setup
+    client = make_client()
+    socket_path = tmp_path / "chat.sock"
+    client.app.include_router(chat_router(socket_path))
+    requests = []
+    answer = b'{"type":"delta","text":"controlled"}\n{"type":"done","truncated":false}\n'
+
+    class Upstream(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(
+                (
+                    self.path,
+                    dict(self.headers.items()),
+                    json.loads(self.rfile.read(int(self.headers["Content-Length"]))),
+                )
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *_):
+            pass
+
+    payload = {"question": "controlled test", "history": []}
+    assert client.post("/api/chat", headers={"Origin": ORIGIN}, json=payload).status_code == 401
+    assert login(client, github, "admin").status_code == 200
+    assert client.post("/api/chat", headers={"Origin": ORIGIN}, json=payload).status_code == 403
+    headers = csrf(client)
+    assert client.post("/api/chat", headers=headers, json=payload).status_code == 502
+
+    with socketserver.UnixStreamServer(str(socket_path), Upstream) as upstream:
+        thread = Thread(target=upstream.serve_forever, daemon=True)
+        thread.start()
+        try:
+            response = client.post("/api/chat", headers=headers, json=payload)
+        finally:
+            upstream.shutdown()
+            thread.join()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/x-ndjson"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == answer
+    assert len(requests) == 1
+    upstream_path, upstream_headers, upstream_payload = requests[0]
+    assert upstream_path == "/api/chat"
+    assert upstream_payload == payload
+    assert {key.lower() for key in upstream_headers}.isdisjoint(
+        {"cookie", "x-csrf-token", "origin", "authorization"}
+    )
 
 
 def admit(client, login_name):
@@ -838,4 +899,7 @@ def test_member_list_pagination_has_no_private_columns(setup):
         "created_at",
         "last_login_at",
     }
+    allowed |= {"local_file_bytes_limit", "local_file_count_limit"}
     assert set(first["members"][0]) == allowed
+    assert first["members"][0]["local_file_bytes_limit"] == 200 * 1048576
+    assert first["members"][0]["local_file_count_limit"] == 100

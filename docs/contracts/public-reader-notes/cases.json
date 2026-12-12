@@ -1,0 +1,1130 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "audit-checklist",
+      "text": "review_checklist: card_id=foo reasons=draft_missing",
+      "internal": true
+    },
+    {
+      "id": "audit-pending",
+      "text": "\u5f85\u6838\u6761\u76ee\uff1afoo\uff08checkpoint_receipt_missing_or_unconfirmed\uff09",
+      "internal": true
+    },
+    {
+      "id": "audit-zero-width",
+      "text": "\u5f85\u4eba\u5de5\u200b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "signature",
+      "text": "\u5f85\u4eba\u5de5\u5ba1\u7a3f\u7b7e\u5b57\uff08\u4ee5\u4e0b\u5f85\u6838\u4e0d\u4ee3\u8868\u5df2\u6838\u5b9e\uff09\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "ascii-colon",
+      "text": "\u5f85\u4eba\u5de5\u5ba1\u7a3f: secret",
+      "internal": true
+    },
+    {
+      "id": "wrapped-label",
+      "text": "\u5f85 \u4eba\u5de5\n\u5ba1\u7a3f \n\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "standalone-revision",
+      "text": "needs_revision",
+      "internal": true
+    },
+    {
+      "id": "isolated-revision-line",
+      "text": "\u8bf4\u660e\n\nneeds_revision",
+      "internal": true
+    },
+    {
+      "id": "revision-field",
+      "text": "status=needs_revision",
+      "internal": true
+    },
+    {
+      "id": "reason-array",
+      "text": "{\"reasons\": [\"needs_revision\"]}",
+      "internal": true
+    },
+    {
+      "id": "reason-with-id",
+      "text": "claim_not_supported:private-id",
+      "internal": true
+    },
+    {
+      "id": "receipt",
+      "text": "reader_receipt_missing",
+      "internal": true
+    },
+    {
+      "id": "alert",
+      "text": "upstream_alert_unresolved:id",
+      "internal": true
+    },
+    {
+      "id": "draft",
+      "text": "draft_missing",
+      "internal": true
+    },
+    {
+      "id": "checkpoint",
+      "text": "checkpoint_receipt_missing_or_unconfirmed",
+      "internal": true
+    },
+    {
+      "id": "github-identity",
+      "text": "github:pull:vllm-project/vllm#123",
+      "internal": true
+    },
+    {
+      "id": "github-spaced",
+      "text": "github: pull : repo#1",
+      "internal": true
+    },
+    {
+      "id": "arxiv-identity",
+      "text": "arxiv:2612.11762@v1",
+      "internal": true
+    },
+    {
+      "id": "arxiv-legacy",
+      "text": "arxiv:hep-th/9901001@v2",
+      "internal": true
+    },
+    {
+      "id": "checklist-label",
+      "text": "review_checklist:",
+      "internal": true
+    },
+    {
+      "id": "checklist-array",
+      "text": "review_checklist: [{card_id: foo, reasons: [draft_missing]}]",
+      "internal": true
+    },
+    {
+      "id": "queue-json",
+      "text": "{\"card_id\":\"foo\",\"reasons\":[\"draft_missing\"]}",
+      "internal": true
+    },
+    {
+      "id": "queue-yaml",
+      "text": "review_checklist:\n- reasons: [draft_missing]\n  card_id: foo",
+      "internal": true
+    },
+    {
+      "id": "wrapped-checkpoint",
+      "text": "\u5f85 \u6838\u6761\u76ee \uff1afoo\uff08checkpoint_receipt_missing_or_unconfirmed\uff09",
+      "internal": true
+    },
+    {
+      "id": "bom-revision",
+      "text": "\ufeffneeds_revision",
+      "internal": true
+    },
+    {
+      "id": "format-revision",
+      "text": "needs_\u2060revision",
+      "internal": true
+    },
+    {
+      "id": "queue-with-source",
+      "text": "\u5f85\u4eba\u5de5\u5ba1\u7a3f\uff1ahttps://example.org/needs_revision-guide",
+      "internal": true
+    },
+    {
+      "id": "audit-legal-url",
+      "text": "\u6765\u6e90 https://example.org/needs_revision-guide",
+      "internal": false
+    },
+    {
+      "id": "github-url",
+      "text": "https://github.com/example/needs_revision",
+      "internal": false
+    },
+    {
+      "id": "arxiv-url",
+      "text": "https://arxiv.org/abs/2612.11762v1",
+      "internal": false
+    },
+    {
+      "id": "url-query",
+      "text": "\u6765\u6e90 https://example.org/paper?status=needs_revision",
+      "internal": false
+    },
+    {
+      "id": "url-code-paths",
+      "text": "https://example.org/claim_not_supported/reader_receipt_missing",
+      "internal": false
+    },
+    {
+      "id": "url-checklist-fields",
+      "text": "\u6765\u6e90 https://example.org/review_checklist:card_id=foo&reasons=draft_missing",
+      "internal": false
+    },
+    {
+      "id": "url-chinese-label",
+      "text": "\u6765\u6e90 https://example.org/\u5f85\u4eba\u5de5\u5ba1\u7a3f:guide",
+      "internal": false
+    },
+    {
+      "id": "url-with-format",
+      "text": "\u6765\u6e90 https://example.org/needs_\u200brevision-guide",
+      "internal": false
+    },
+    {
+      "id": "repo-qualified",
+      "text": "\u4ed3\u5e93 example/needs_revision",
+      "internal": false
+    },
+    {
+      "id": "repo-name",
+      "text": "example/needs_revision-guide",
+      "internal": false
+    },
+    {
+      "id": "repo-composed",
+      "text": "my_needs_revision_repo",
+      "internal": false
+    },
+    {
+      "id": "repo-receipt-name",
+      "text": "example/reader_receipt_missing_tools",
+      "internal": false
+    },
+    {
+      "id": "paper-title",
+      "text": "\u8bba\u6587\u300aneeds_revision: A Guide to Reliable Review\u300b",
+      "internal": false
+    },
+    {
+      "id": "paper-title-unquoted",
+      "text": "needs_revision: A Guide to Reliable Review",
+      "internal": false
+    },
+    {
+      "id": "paper-prose",
+      "text": "\u8bba\u6587\u8ba8\u8bba needs_revision \u5728\u8bc4\u6d4b\u6d41\u7a0b\u4e2d\u7684\u542b\u4e49\u3002",
+      "internal": false
+    },
+    {
+      "id": "paper-alert-title",
+      "text": "Understanding upstream_alert_unresolved in Static Analysis",
+      "internal": false
+    },
+    {
+      "id": "paper-receipt-title",
+      "text": "reader_receipt_missing: Improving Reliable Delivery",
+      "internal": false
+    },
+    {
+      "id": "checklist-title",
+      "text": "review_checklist: A Practical Guide",
+      "internal": false
+    },
+    {
+      "id": "metadata-prose",
+      "text": "\u8bba\u6587\u4ecb\u7ecd card_id \u548c reasons \u5b57\u6bb5\u3002",
+      "internal": false
+    },
+    {
+      "id": "pending-label-prose",
+      "text": "\u5f85\u6838\u6761\u76ee\uff1a\u8bf7\u5bf9\u7167\u5404\u6761\u6765\u6e90\u9605\u8bfb\u3002",
+      "internal": false
+    },
+    {
+      "id": "review-badge",
+      "text": "\u7cfb\u7edf\u6807\u8bb0\u5f85\u6838\u5bf9",
+      "internal": false
+    },
+    {
+      "id": "honest-note",
+      "text": "\u672c\u671f\u5171 38 \u6761\u66f4\u65b0\uff0c\u542b 10 \u7bc7\u8bba\u6587\uff1b\u90e8\u5206\u6761\u76ee\u4ecd\u5f85\u6838\u5bf9\u3002",
+      "internal": false
+    },
+    {
+      "id": "embedded-word",
+      "text": "needs_revision-guide",
+      "internal": false
+    },
+    {
+      "id": "embedded-receipt",
+      "text": "reader_receipt_missingness",
+      "internal": false
+    },
+    {
+      "id": "embedded-github-name",
+      "text": "repo/github:pull:tools",
+      "internal": false
+    },
+    {
+      "id": "arxiv-version-word",
+      "text": "arxiv:2612.11762@version-control",
+      "internal": false
+    },
+    {
+      "id": "format-U+00AD",
+      "text": "\u5f85\u4eba\u5de5\u00ad\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0600",
+      "text": "\u5f85\u4eba\u5de5\u0600\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0601",
+      "text": "\u5f85\u4eba\u5de5\u0601\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0602",
+      "text": "\u5f85\u4eba\u5de5\u0602\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0603",
+      "text": "\u5f85\u4eba\u5de5\u0603\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0604",
+      "text": "\u5f85\u4eba\u5de5\u0604\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0605",
+      "text": "\u5f85\u4eba\u5de5\u0605\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+061C",
+      "text": "\u5f85\u4eba\u5de5\u061c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+06DD",
+      "text": "\u5f85\u4eba\u5de5\u06dd\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+070F",
+      "text": "\u5f85\u4eba\u5de5\u070f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0890",
+      "text": "\u5f85\u4eba\u5de5\u0890\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+0891",
+      "text": "\u5f85\u4eba\u5de5\u0891\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+08E2",
+      "text": "\u5f85\u4eba\u5de5\u08e2\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+180E",
+      "text": "\u5f85\u4eba\u5de5\u180e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+200B",
+      "text": "\u5f85\u4eba\u5de5\u200b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+200C",
+      "text": "\u5f85\u4eba\u5de5\u200c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+200D",
+      "text": "\u5f85\u4eba\u5de5\u200d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+200E",
+      "text": "\u5f85\u4eba\u5de5\u200e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+200F",
+      "text": "\u5f85\u4eba\u5de5\u200f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+202A",
+      "text": "\u5f85\u4eba\u5de5\u202a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+202B",
+      "text": "\u5f85\u4eba\u5de5\u202b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+202C",
+      "text": "\u5f85\u4eba\u5de5\u202c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+202D",
+      "text": "\u5f85\u4eba\u5de5\u202d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+202E",
+      "text": "\u5f85\u4eba\u5de5\u202e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2060",
+      "text": "\u5f85\u4eba\u5de5\u2060\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2061",
+      "text": "\u5f85\u4eba\u5de5\u2061\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2062",
+      "text": "\u5f85\u4eba\u5de5\u2062\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2063",
+      "text": "\u5f85\u4eba\u5de5\u2063\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2064",
+      "text": "\u5f85\u4eba\u5de5\u2064\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2066",
+      "text": "\u5f85\u4eba\u5de5\u2066\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2067",
+      "text": "\u5f85\u4eba\u5de5\u2067\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2068",
+      "text": "\u5f85\u4eba\u5de5\u2068\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+2069",
+      "text": "\u5f85\u4eba\u5de5\u2069\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+206A",
+      "text": "\u5f85\u4eba\u5de5\u206a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+206B",
+      "text": "\u5f85\u4eba\u5de5\u206b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+206C",
+      "text": "\u5f85\u4eba\u5de5\u206c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+206D",
+      "text": "\u5f85\u4eba\u5de5\u206d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+206E",
+      "text": "\u5f85\u4eba\u5de5\u206e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+206F",
+      "text": "\u5f85\u4eba\u5de5\u206f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+FEFF",
+      "text": "\u5f85\u4eba\u5de5\ufeff\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+FFF9",
+      "text": "\u5f85\u4eba\u5de5\ufff9\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+FFFA",
+      "text": "\u5f85\u4eba\u5de5\ufffa\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+FFFB",
+      "text": "\u5f85\u4eba\u5de5\ufffb\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+110BD",
+      "text": "\u5f85\u4eba\u5de5\ud804\udcbd\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+110CD",
+      "text": "\u5f85\u4eba\u5de5\ud804\udccd\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13430",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc30\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13431",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc31\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13432",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc32\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13433",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc33\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13434",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc34\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13435",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc35\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13436",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc36\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13437",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc37\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13438",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc38\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+13439",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc39\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1343A",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc3a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1343B",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc3b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1343C",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc3c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1343D",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc3d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1343E",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc3e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1343F",
+      "text": "\u5f85\u4eba\u5de5\ud80d\udc3f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1BCA0",
+      "text": "\u5f85\u4eba\u5de5\ud82f\udca0\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1BCA1",
+      "text": "\u5f85\u4eba\u5de5\ud82f\udca1\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1BCA2",
+      "text": "\u5f85\u4eba\u5de5\ud82f\udca2\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1BCA3",
+      "text": "\u5f85\u4eba\u5de5\ud82f\udca3\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D173",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd73\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D174",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd74\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D175",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd75\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D176",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd76\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D177",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd77\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D178",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd78\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D179",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd79\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+1D17A",
+      "text": "\u5f85\u4eba\u5de5\ud834\udd7a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0001",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc01\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0020",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc20\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0021",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc21\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0022",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc22\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0023",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc23\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0024",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc24\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0025",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc25\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0026",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc26\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0027",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc27\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0028",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc28\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0029",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc29\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E002A",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc2a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E002B",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc2b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E002C",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc2c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E002D",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc2d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E002E",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc2e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E002F",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc2f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0030",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc30\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0031",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc31\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0032",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc32\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0033",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc33\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0034",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc34\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0035",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc35\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0036",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc36\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0037",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc37\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0038",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc38\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0039",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc39\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E003A",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc3a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E003B",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc3b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E003C",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc3c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E003D",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc3d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E003E",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc3e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E003F",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc3f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0040",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc40\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0041",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc41\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0042",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc42\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0043",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc43\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0044",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc44\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0045",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc45\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0046",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc46\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0047",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc47\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0048",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc48\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0049",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc49\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E004A",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc4a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E004B",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc4b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E004C",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc4c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E004D",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc4d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E004E",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc4e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E004F",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc4f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0050",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc50\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0051",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc51\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0052",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc52\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0053",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc53\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0054",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc54\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0055",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc55\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0056",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc56\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0057",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc57\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0058",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc58\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0059",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc59\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E005A",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc5a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E005B",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc5b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E005C",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc5c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E005D",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc5d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E005E",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc5e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E005F",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc5f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0060",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc60\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0061",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc61\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0062",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc62\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0063",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc63\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0064",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc64\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0065",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc65\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0066",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc66\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0067",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc67\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0068",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc68\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0069",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc69\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E006A",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc6a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E006B",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc6b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E006C",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc6c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E006D",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc6d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E006E",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc6e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E006F",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc6f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0070",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc70\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0071",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc71\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0072",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc72\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0073",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc73\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0074",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc74\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0075",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc75\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0076",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc76\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0077",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc77\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0078",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc78\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E0079",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc79\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E007A",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc7a\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E007B",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc7b\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E007C",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc7c\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E007D",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc7d\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E007E",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc7e\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "format-U+E007F",
+      "text": "\u5f85\u4eba\u5de5\udb40\udc7f\u5ba1\u7a3f\uff1asecret",
+      "internal": true
+    },
+    {
+      "id": "real-2026-12-07",
+      "text": "\u672c\u671f\u4e3a\u79bb\u7ebf\u9884\u6e05\u6d17\u5f85\u5ba1\u7a3f\uff0c\u672a\u65b0\u589e\u6a21\u578b\u5ba1\u8bfb\u3002\u672c\u7248\u4fdd\u7559 vLLM \u5de5\u7a0b PR 16 \u6761\u3001vLLM Ascend \u5de5\u7a0b PR 15 \u6761\uff0c\u8bba\u6587\u7531 31 \u7bc7\u6e05\u6d17\u4e3a 8 \u7bc7\uff1b23 \u7bc7\u79fb\u5165\u9010\u7bc7\u5bf9\u7167\u6e05\u5355\u3002\u5de5\u7a0b\u6761\u76ee\u548c\u4fdd\u7559\u8bba\u6587\u7684\u6b63\u6587\u3001\u6765\u6e90\u3001\u5f85\u6838\u539f\u56e0\u539f\u6837\u4fdd\u7559\uff1b\u539f\u6709\u81ea\u52a8\u5ba1\u8bfb\u4e0d\u7b49\u4e8e\u4eba\u5de5\u7b7e\u5b57\uff0c\u8be6\u7ec6\u95ee\u9898\u89c1 review-checklist.json\uff08\u5171 7 \u9879\uff09\u3002\u539f\u5019\u9009\u6863\u6848\u4e0e\u5386\u53f2\u7b5b\u9009\u6570\u5b57\u4ec5\u4fdd\u5b58\u5728\u539f\u4ef6\u548c\u672c\u6b21\u6765\u6e90\u8bb0\u5f55\u4e2d\uff0c\u4e0d\u4ee3\u8868\u672c\u7248\u6b63\u6587\u7bc7\u6570\u3002",
+      "internal": false
+    },
+    {
+      "id": "real-2026-12-08",
+      "text": "\u672c\u671f\u4e3a\u79bb\u7ebf\u9884\u6e05\u6d17\u5f85\u5ba1\u7a3f\uff0c\u672a\u65b0\u589e\u6a21\u578b\u5ba1\u8bfb\u3002\u672c\u7248\u4fdd\u7559 vLLM \u5de5\u7a0b PR 38 \u6761\u3001vLLM Ascend \u5de5\u7a0b PR 7 \u6761\uff0c\u8bba\u6587\u7531 31 \u7bc7\u6e05\u6d17\u4e3a 19 \u7bc7\uff1b12 \u7bc7\u79fb\u5165\u9010\u7bc7\u5bf9\u7167\u6e05\u5355\u3002\u5de5\u7a0b\u6761\u76ee\u548c\u4fdd\u7559\u8bba\u6587\u7684\u6b63\u6587\u3001\u6765\u6e90\u3001\u5f85\u6838\u539f\u56e0\u539f\u6837\u4fdd\u7559\uff1b\u539f\u6709\u81ea\u52a8\u5ba1\u8bfb\u4e0d\u7b49\u4e8e\u4eba\u5de5\u7b7e\u5b57\uff0c\u8be6\u7ec6\u95ee\u9898\u89c1 review-checklist.json\uff08\u5171 33 \u9879\uff09\u3002\u539f\u5019\u9009\u6863\u6848\u4e0e\u5386\u53f2\u7b5b\u9009\u6570\u5b57\u4ec5\u4fdd\u5b58\u5728\u539f\u4ef6\u548c\u672c\u6b21\u6765\u6e90\u8bb0\u5f55\u4e2d\uff0c\u4e0d\u4ee3\u8868\u672c\u7248\u6b63\u6587\u7bc7\u6570\u3002",
+      "internal": false
+    }
+  ]
+}

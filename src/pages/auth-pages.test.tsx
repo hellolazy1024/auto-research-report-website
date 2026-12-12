@@ -28,7 +28,7 @@ function Probe() {
   const location = useLocation(); latestState = useWorkbenchSession();
   return <><output data-testid="location">{location.pathname + location.search}</output><output data-testid="identity">{latestState?.session?.member.username ?? "anonymous"}</output></>;
 }
-function Admin() { const state = useWorkbenchSession(); return state?.session ? <WorkbenchAdmin api={state.api} available /> : null; }
+function Admin() { const state = useWorkbenchSession(); return state?.session ? <WorkbenchAdmin api={state.api} available readOnly={state.session.member.read_only} /> : null; }
 function TestApp() {
   return <WorkbenchSessionProvider><SiteLayout days={[]}><Probe /><Routes>
     <Route path="/login" element={<AuthLoginPage />} /><Route path="/register" element={<AuthRegisterPage />} />
@@ -534,4 +534,17 @@ describe("pure local member administration", () => {
       <AuditTable items={[{ id: "event", action: "auth.local.login", actorUserId: local.user_id, actorGithubLogin: null, actorUsername: local.username, targetUserId: "target", targetGithubLogin: null, targetUsername: "Bob.dev_2", result: "ok" }]} /></>);
     expect(screen.getAllByText(local.username)).toHaveLength(5); expect(screen.getByText("Bob.dev_2")).toBeTruthy(); expect(screen.getByText("本地账号登录")).toBeTruthy(); expect(document.body.textContent).not.toContain("null");
   });
+});
+
+it("keeps real administrator reads available while disabling acceptance writes", async () => {
+  sessionReply = () => json(sessionFor({ ...local, is_admin: true, read_only: true }));
+  otherReply = (path) => path.startsWith("/api/admin/members?") ? json({ members: [local], next_offset: null }) : json({}, 404);
+  show("/research/admin");
+  const row = within(await screen.findByTestId(`member-row-${local.user_id}`));
+  expect(screen.getByText(/只读验收账号/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "新增用户" })).toBeNull();
+  expect((row.getByRole("button", { name: "停用成员" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((row.getByRole("spinbutton", { name: /每日生成上限/ }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "刷新" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(fetcher.mock.calls.filter(([, options]) => ["POST", "PATCH", "DELETE", "PUT"].includes(options.method))).toHaveLength(0);
 });

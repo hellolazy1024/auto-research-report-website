@@ -1,0 +1,10 @@
+.selection-feedback-drawer { z-index: 123; }
+.selection-feedback-tab { top: calc(var(--reader-tab-top) + 88px); z-index: 122; }
+.selection-feedback-drawer h3 { margin: 0 0 8px; font-size: 13px; }
+.selection-feedback-drawer blockquote { margin: 0 0 20px; padding: 12px; max-height: 32dvh; overflow-y: auto; border-left: 3px solid var(--brand-primary); background: var(--bg-subtle); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; }
+.selection-feedback-drawer .feedback-form { width: 100%; }
+.selection-feedback-drawer :is(select, textarea) { width: 100%; max-width: 100%; }
+.selection-feedback-drawer textarea { min-height: 140px; }
+.selection-feedback-drawer .public-notes-body { font-size: 14px; line-height: 1.6; }
+.selection-feedback-drawer a { color: var(--brand-primary); }
+.selection-feedback-drawer .public-notes-body button { padding: 8px 12px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); font: inherit; cursor: pointer; }

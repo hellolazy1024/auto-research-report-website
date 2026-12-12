@@ -49,6 +49,7 @@ export default function WorkbenchReport({ api, job, available, readReport, enfor
           report={dualView.structuredReport}
           highlights={dualView.highlights}
           activeSectionPointer={dualView.activeSectionPointer}
+          scrollToActiveSection={dualView.scrollToActiveSection}
           activeNoteId={dualView.activeNoteId}
           canWriteNotes={dualView.canWriteNotes}
           noteBusy={dualView.noteBusy}

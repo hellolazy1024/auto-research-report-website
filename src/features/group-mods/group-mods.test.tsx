@@ -18,12 +18,36 @@ const text=Object.entries(frozen).find(([key])=>key.endsWith(row.bundlePath!))![
 const bundle=JSON.parse(text) as Bundle;
 const baselineRow=index.snapshots.find(s=>s.isBaseline)!;
 const baselineBundle=JSON.parse(Object.entries(frozen).find(([key])=>key.endsWith(baselineRow.bundlePath!))![1]) as Bundle;
-const render=(url:string,data:Bundle=bundle)=>renderToStaticMarkup(<MemoryRouter initialEntries={[url]}><GroupModContent bundle={data} index={index}/></MemoryRouter>);
+const render=(url:string,data:Bundle=bundle,publication:GroupIndex=index)=>renderToStaticMarkup(<MemoryRouter initialEntries={[url]}><GroupModContent bundle={data} index={publication}/></MemoryRouter>);
 const decode=(s:string)=>s.replace(/&amp;/g,"&");
 const links=(html:string)=>[...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(m=>({href:decode(m[1].match(/href="([^"]*)"/)?.[1]||""),text:m[2].replace(/<[^>]+>/g,""),attrs:m[1]}));
 const articles=(html:string)=>[...html.matchAll(/<article class="gm-card">[\s\S]*?<\/article>/g)].map(m=>m[0]);
 const comparisonIds=(html:string)=>[...html.matchAll(/<article class="gm-panel gm-comparison" id="([^"]+)"/g)].map(m=>m[1]);
 const mainId="mod:vllm-hust:fixture",otherId="mod:vllm-hust:other";
+
+describe("published group reader identity",()=>{
+ it.each(["/group-mods", "/group-mods/sources", "/group-mods/fixture?view=overview"])("identifies the verified snapshot or its registered alias at %s",url=>{
+  const data=fixture();
+  for(const requested of [null,row.snapshotId,...(row.aliases||[])]) {
+   const html=render(url+(requested?(url.includes("?")?"&":"?")+"snapshot="+requested:""),data);
+   expect(html).toContain('data-public-reader-kind="group"');
+   expect(html).toContain('data-public-reader-id="'+url.split("?")[0]+'"');
+   expect(html).toContain('data-public-reader-version="'+(requested||data.payloadSha256)+'"');
+  }
+ });
+ it("does not certify an unregistered query, withdrawn snapshot or unlisted payload",()=>{
+  expect(render("/group-mods?snapshot="+"f".repeat(64))).not.toContain("data-public-reader-version=");
+  const withdrawn={...index,snapshots:index.snapshots.map(s=>s.snapshotId===row.snapshotId?{...s,withdrawn:true}:s)};
+  expect(render("/group-mods?snapshot="+row.snapshotId,bundle,withdrawn)).not.toContain("data-public-reader-version=");
+  const unlisted={...index,snapshots:index.snapshots.filter(s=>s.snapshotId!==row.snapshotId)};
+  expect(render("/group-mods",bundle,unlisted)).not.toContain("data-public-reader-version=");
+ });
+ it.each(["/group-mods/not-real", "/group-mods/fixture?view=not-real", "/group-mods/fixture?relation=missing", "/group-mods/fixture?question=missing"])("does not certify a missing object as a loaded public reader at %s",url=>{
+  const html=render(url,fixture());
+  expect(html).toContain("未找到所指定的 MOD、视图、关系或问题");
+  expect(html).not.toContain("data-public-reader-version=");
+ });
+});
 
 /** Controlled relationships exercise UI behavior independently of the expanding corpus. */
 function fixture() {

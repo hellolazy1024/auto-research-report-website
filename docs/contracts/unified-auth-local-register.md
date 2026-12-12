@@ -207,3 +207,15 @@ PYTHONPATH=server/src python -m research_workbench.operations local-admin disabl
 可用 `--config <私有JSON路径>` 替代 `--data-dir`；provision 支持 `--rotate`、`--daily-limit` 和 `--active-limit`。已存在管理员的普通 provision 安全拒绝，bootstrap 无 --rotate 则幂等返回 exists。operations 轮换会重新激活账号与凭据，清零锁定；bootstrap 轮换保留停用状态，两者均撤销旧会话。disable 拒绝停用最后一位 active 管理员。
 
 operations 生成 `secrets.token_urlsafe(32)` 的 43 字符密码（256 bit 随机熵）；只发布到原子替换的 0600 文件，不输出明文。receipt 保留 `operation`、`username`、`userId`、`authKind`、`isAdmin`、`status`、`rotated`；写密码的操作另含 `passwordOut` 与 `passwordOutMode="0600"`。两种 CLI 均持有 InstanceLock，使用 open_private_directory、O_NOFOLLOW 和数据库 inode pinning；现有账号严格通过 username_norm 定位，普通 local 用户不能提权，同名 GitHub 后续加入不会影响轮换/停用，新 provision 仍拒绝与 GitHub 占名冲突。
+
+
+## 开发验收与运行数据边界
+
+仓库保留真实登录、管理员授权、成员管理和业务 API。管理员账号须通过上文的 `local-admin` 运维命令显式创建；不提供默认账号、固定密码或预置的私人研究记录。
+
+GitHub Pages 提供公开内容与选文界面预览。登录后的笔记、反馈、私域检索和管理操作需要同源真实后端；静态页面不提供模拟管理员登录。此前的管理员演示入口和带种子数据的本地启动脚本已从仓库移除，本地演示材料可在仓库外单独保存。
+
+自动化测试的合成数据仅用于测试目录中的隔离夹具，不是网站初始业务数据。不得将本地数据库、密码文件、环境私密配置或手工验收记录提交到仓库或复制进静态发布目录。
+
+
+仅浏览验收使用[真实只读验收账号](readonly-acceptance.md)：复用本地认证与管理员读取接口，由服务端限制写入，密码与数据不进入仓库。

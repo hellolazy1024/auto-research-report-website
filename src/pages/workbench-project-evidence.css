@@ -1,0 +1,13 @@
+.project-evidence { min-width: 0; width: 100%; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; }
+.project-evidence header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.project-evidence h2 { margin: 0; font-size: 1.1rem; }
+.project-evidence select, .project-evidence button { font: inherit; padding: 8px; max-width: 100%; }
+.project-evidence > ul { list-style: none; padding: 0; display: grid; gap: 12px; }
+.project-evidence > ul > li { min-width: 0; border: 1px solid var(--border, #858585); border-radius: 10px; padding: 12px; }
+.project-evidence-badges { display: flex; flex-wrap: wrap; gap: 6px; font-size: .8rem; }
+.project-evidence-badges span { border: 1px solid var(--border, #858585); border-radius: 6px; padding: 3px 6px; max-width: 100%; }
+.project-evidence-source strong, .project-evidence-source small { display: block; }
+.project-evidence dl > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 8px; margin-block: 6px; }
+.project-evidence dd { margin: 0; }
+.project-evidence summary { cursor: pointer; padding-block: 8px; }
+@media (max-width: 400px) { .project-evidence { padding: 8px; } .project-evidence header { align-items: stretch; flex-direction: column; } }

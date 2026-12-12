@@ -1,19 +1,21 @@
 import type { AclGraphEvidenceRef, AclGraphPaperCard } from "./aclgraph-analysis";
 
 function paper(
-  id: string, name: string, arxivVersion: string, title: string, authors: string[], venue: string,
-  content: Pick<AclGraphPaperCard, "url" | "summaryLine" | "problem" | "method" | "effectsAndLimits">,
+  id: string, name: string, source: string, title: string, authors: string[], venue: string,
+  content: Pick<AclGraphPaperCard, "url" | "summaryLine" | "problem" | "method" | "effectsAndLimits">
+    & Partial<Pick<AclGraphPaperCard, "venueTier">>,
   evidenceRefs: AclGraphEvidenceRef[],
 ): AclGraphPaperCard {
   const preprint = venue.startsWith("arXiv");
+  const arxivVersion = source.startsWith("https://") ? undefined : source;
   return {
-    id: `paper-${id}`, kind: "paper", paperId: name, arxivId: arxivVersion.replace(/v\d+$/, ""),
-    title, authors, url: `https://arxiv.org/abs/${arxivVersion}`, venueName: venue.split(" ")[0],
+    id: `paper-${id}`, kind: "paper", paperId: name, arxivId: arxivVersion?.replace(/v\d+$/, ""),
+    title, authors, url: arxivVersion ? `https://arxiv.org/abs/${arxivVersion}` : source, venueName: venue.split(" ")[0],
     venueOrYear: venue, venueTier: preprint ? "preprint" : "top_venue",
     publicationStatus: preprint ? "preprint" : "accepted", readDepth: "sections",
     ...content,
     evidenceRefs: evidenceRefs.map(ref => ({
-      ...ref, sourceUrl: ref.sourceUrl ?? `https://arxiv.org/pdf/${arxivVersion}`,
+      ...ref, sourceUrl: ref.sourceUrl ?? (arxivVersion ? `https://arxiv.org/pdf/${arxivVersion}` : source),
     })),
   };
 }
@@ -422,4 +424,131 @@ export const taiChi = paper("taichi", "TaiChi", "2508.01989v1",
     evidence("taichi-experiments", "arXiv v1 §4，图 15–18", "单节点实机的 SLO 对照、消融和延迟分布，分别核算两个阶段。"),
     evidence("taichi-venue", "SC26 论文集条目", "核实正式发表信息；正文技术细节以单列的 arXiv v1 为依据。", [],
       "https://sc26.supercomputing.org/proceedings/papers/paper_pages/pap819.html"),
+  ]);
+
+export const ppd = paper("ppd", "PPD", "2603.13358v2",
+  "Not All Prefills Are Equal: PPD Disaggregation for Multi-turn LLM Serving",
+  ["Zongze Li", "Jingyu Liu", "Zach Xu", "Yineng Zhang", "Tahseen Rabbani", "Ce Zhang"], "ICML 2026", {
+    url: "https://proceedings.mlr.press/v306/li26dq.html",
+    summaryLine: "后续轮次可在已有历史的 D 上只算新增输入，路由器按请求选择本地 D 或专用 P。",
+    problem: { question: "下一轮可能只新增长历史后的一小段输入。哪些轮次值得留在原 D，省下再次交接的时间？",
+      inputs: "累计上下文、输入输出比例、系统请求率、初始 P/D 配置及服务目标。",
+      output: "对本轮增量 Prefill 选择本地 D 或经 P 的路径。", constraints: "本地计算占用已有解码流的时间，最优选择随工作点变化。" },
+    method: { keyIdea: "区分第一轮完整 Prefill 与后续轮次的增量 Prefill，分别安排执行位置。",
+      designPoints: [
+        { title: "量化增量输入的干扰", challengeAddressed: "历史长度本身不能代表待算工作量",
+          mechanism: "复用 D 的历史 KV，只对新增位置做前向。用相同解码批次分别加入完整或增量 Prefill，测量 TPOT 变化。" },
+        { title: "在本轮开始时查表", challengeAddressed: "不同流量下 TTFT 和 TPOT 的权衡会变化",
+          mechanism: "离线测量两种路线，按运营目标给结果加权。在线把每条后续请求映射到相近的负载区间，选择这一轮的路径。" },
+      ] },
+    effectsAndLimits: {
+      performanceSummary: "作者在单张 H100、解码批量 200 的微基准中测得，加入完整 Prefill 时 TPOT 约增 48%，加入增量 Prefill 时约增 2%。",
+      experimentalConditions: "主实验为单机 4×H100 80 GB、NVLink，含 1P3D、2P2D、3P1D 和共置对照。主模型 Llama-3.1-8B，多轮数据含 ShareGPT 和 WildChat。较慢跨机链路采用带宽模拟。",
+      limitations: "差值取决于新增输入、解码批量和缓存命中。论文的路由粒度是一轮请求，未测运行中的增量任务跨 D 续算。",
+      engineeringApplicability: "适合作为轮首路由对照，尤其应按实际新增 token 数和已有解码流延迟分组。",
+    },
+  }, [
+    evidence("ppd-policy", "§3、§5，算法 1", "第一轮走 P，后续轮次对本地和远端作二选一。", [], "https://arxiv.org/html/2603.13358v2#S5"),
+    evidence("ppd-evaluation", "§4.1–4.2、图 2，§6.4", "单卡微基准测干扰，四卡实机扫配置，带宽敏感性实验另列。", ["4 张 H100，单节点"], "https://arxiv.org/html/2603.13358v2#S4"),
+  ]);
+
+export const fluidPd = paper("fluidpd", "FluidPD", "2610.06917v2",
+  "FluidPD: In-Place Elasticity for SLO-Aware Prefill-Decode Disaggregated LLM Serving",
+  ["Kartik Ramesh", "Kaidi Fu", "Zihan Zheng", "Yi Zhao", "Jiahuan Yu", "Fabio Oliveira", "Carlos H. A. Costa", "Minjia Zhang"], "arXiv 2026", {
+    summaryLine: "FluidToken 从 P 的等待队列选请求，交给配对 D 续算后缀。D 按解码步的时延余量控制后缀进度。",
+    problem: { question: "P 短时积压、D 仍有余量时，哪些请求可以让出一段 Prefill，给队列里的后续请求腾出时间？",
+      inputs: "P 队首请求、预计首 token 时限、配对 D 的活跃批次和已接收的后缀。",
+      output: "每条候选请求留在 P 的前缀与送到 D 的后缀。", constraints: "D 需要已有前缀 KV，每次额外前向会延后该 D 的下一步生成。" },
+    method: { keyIdea: "在既有 P→D 交接路径上提前交接前缀 KV，让 D 分块算完后缀后直接生成。",
+      designPoints: [
+        { title: "对等待请求选择切点", challengeAddressed: "让一条请求少占用 P，还要照顾它自己的首 token 时限",
+          mechanism: "算法 1 在 P 等待队列的窗口内选择让出的后缀长度。已经部分完成的 Prefill 计入 P 的剩余工作估计，论文没有把它列入该窗口重新选切点。" },
+        { title: "限制每步额外工作", challengeAddressed: "一次执行长后缀会让整批解码流停顿",
+          mechanism: "配对 D 复用传入的前缀，按本步预测余量安排后缀 token，和解码步交替执行。持续失衡由另一机制 FluidRole 调整实例角色。" },
+      ] },
+    effectsAndLimits: {
+      performanceSummary: "分阶段 Azure 轨迹、Llama-3.1-8B、45 请求/秒时，完整系统联合 SLO 达标率为 73.7%，作者在该负载测得的最佳静态配比为 40.5%。",
+      experimentalConditions: "单次使用一台 8×A100 80 GB、NVLink 服务器，另有相同机型复测。主图从 4P4D 起步，通常 TP=1，32B 实验 TP=2。SGLang 0.5.4，主对照关闭前缀缓存。",
+      limitations: "完整系统结果同时包含后缀分流和角色调整。缓存命中低的负载无法验证持有长历史的 D 在本轮中途移交的收益。",
+      engineeringApplicability: "适合作为开算前定切点的强对照，可保持同一条 KV 传输路径并单测执行中新负载带来的增益。",
+    },
+  }, [
+    evidence("fluidpd-selection", "v2 §4.2–4.3，式 2、算法 1", "区分部分完成的请求与等待队列，给出前缀 KV 和后缀 token 在两端的执行顺序。", [], "https://arxiv.org/html/2610.06917v2#S4.SS3"),
+    evidence("fluidpd-evaluation", "v2 §5.1，图 8", "按模型和到达率比较相同构建上的静态与弹性路径，文中另列机制消融。", ["45 请求/秒，达标率相差 33.2 个百分点"], "https://arxiv.org/html/2610.06917v2#S5.SS1"),
+  ]);
+
+const libraPdf = "https://www.usenix.org/system/files/nsdi26-ruan-libra.pdf";
+export const libra = paper("libra", "Libra", "https://www.usenix.org/conference/nsdi26/presentation/ruan-libra",
+  "Libra: Flexible Request Partitioning and Scheduling for Serving Unbalanced and Dynamic LLM Workloads",
+  ["Chaoyi Ruan", "Yinhe Chen", "Dongqi Tian", "Yandong Shi", "Yongji Wu", "Jialin Li", "Cheng Li"], "NSDI 2026", {
+    summaryLine: "请求到达时选择 token 切点和执行引擎对。切点可落在 Prefill 内部，第二个引擎复用前缀继续计算。",
+    problem: { question: "到达流量的输入和输出长度不均衡时，固定按阶段交界切开会让一侧排队。能否把同一请求的预计工作分配得更均匀？",
+      inputs: "输入长度、预测输出长度、引擎负载、当前吞吐与延迟目标。",
+      output: "切分比例、执行两段的引擎，以及本地批次选择。", constraints: "后段依赖前段状态，切点影响 KV 搬运量和本地批处理开销。" },
+    method: { keyIdea: "用同一组引擎承接按 token 划分的微请求，全局分配工作，本地调度批次。",
+      designPoints: [
+        { title: "在派发前决定两段的分工", challengeAddressed: "阶段边界不能匹配不均衡的工作量",
+          mechanism: "前端收到请求后预测长度，选择切分比例并派发给一对 GPU 引擎。切点位于输入时，两端依次为同一条 prompt 计算 KV。" },
+        { title: "分块交接与本地合批", challengeAddressed: "后段等待前缀状态会损失时间",
+          mechanism: "分块传送 KV，并在各引擎按 SLO 组织本地微请求，使其他可运行请求能够推进。" },
+      ] },
+    effectsAndLimits: {
+      performanceSummary: "作者在输入输出失衡和负载变化的轨迹上报告了达标吞吐改善。该结果同时包含切分、两级调度与 KV 传输。",
+      experimentalConditions: "主要平台为 2 台服务器，每台 4×A100 80 GB、4×200 Gb/s RoCE。Qwen2.5 14B、32B、72B 分别用 2、4、8 张卡，两段各用 1、2、4 张卡。论文以相同卡数的共置和严格分离作对照，另在 H100 上验证。",
+      limitations: "实现附录给出的切点在请求到达时产生。实际交接发生在 Prefill 中间，仍可沿用该初始计划。",
+      engineeringApplicability: "对照轮中重调度时，可给轮首策略同等选址和切分能力，再单独开放 chunk 边界的改派。",
+    },
+  }, [
+    evidence("libra-dispatch", "附录 Implementation，第 17 页", "前端在请求到达时预测长度、选择切分比例，随后派发两段微请求。", [], libraPdf + "#page=17"),
+    evidence("libra-evaluation", "§6 Evaluation，第 10 页", "列出主服务器与互连，以及三种模型在共置、分离和 Libra 下的卡数与分组。", ["主平台 2 台、每台 4 张 A100"], libraPdf + "#page=10"),
+  ]);
+
+export const cronus = paper("cronus", "Cronus", "2509.17357v1",
+  "Cronus: Efficient LLM inference on Heterogeneous GPU Clusters via Partially Disaggregated Prefill",
+  ["Yunzhao Liu", "Qiang Xu", "Y. Charlie Hu"], "arXiv 2025", {
+    summaryLine: "派发前读取高端 GPU 的负载，决定在低端 GPU 算多长的前缀。高端 GPU 接着算后缀并生成。",
+    problem: { question: "一张低端卡与一张高端卡协作时，怎样避免低端卡独担长 Prefill，又能把 Decode 放在高端卡？",
+      inputs: "输入长度、高端卡当前的解码负载、两端的执行时间模型。",
+      output: "低端卡执行的前缀长度及交给高端卡的剩余输入。", constraints: "两端依赖同一条前缀，跨机传输和后端混批均耗时。" },
+    method: { keyIdea: "把一条请求的 Prefill 分配给异构设备，由高端卡承担全部 Decode。",
+      designPoints: [
+        { title: "派发前取最新负载", challengeAddressed: "高端卡承担旧请求的解码，剩余算力随时间变",
+          mechanism: "前端等低端实例等待队列清空后，查询高端实例状态，估计两边用时，选好前缀长度再向低端卡派发。" },
+        { title: "从已完成的位置续算", challengeAddressed: "高端卡需要正确的上下文",
+          mechanism: "低端卡缓存前缀 KV 并报告完成位置，高端卡取回该前缀，把后续输入块与已有请求的 Decode 一起调度。" },
+      ] },
+    effectsAndLimits: {
+      performanceSummary: "相对论文调优的 DP 对照，A100+A10 与 A100+A30 上的 P99 TTFT 最大降幅分别为 55% 和 26%。",
+      experimentalConditions: "两台机器各用一张卡，A100 80 GB 搭配 A10 或 A30 24 GB，跨机 100 Gb/s InfiniBand。模型为 Llama 3 8B 和 Qwen2 7B，一端处理前缀，另一端做剩余 Prefill 与 Decode。",
+      limitations: "结果反映一对异构卡的分工。论文在前缀执行前确定长度，原型未给出同类 D 实例之间的轮中改派数据。",
+      engineeringApplicability: "用于估计提前选切点已能兑现多少收益，尤其适用于执行两段的设备速度差别较大的部署。",
+    },
+  }, [
+    evidence("cronus-split", "§4.2–4.3，图 1–2", "派发前采样负载，后端按已处理的前缀长度接续。", [], "https://arxiv.org/html/2509.17357v1#S4.SS2"),
+    evidence("cronus-platform", "§5.1–5.3", "说明异构双机、互连、模型和 DP 等对照的 P99 结果。", ["两节点，每节点一张 GPU"], "https://arxiv.org/html/2509.17357v1#S5"),
+  ]);
+
+export const star = paper("star", "STAR", "2510.13668v2", "STAR: Decode-Phase Rescheduling for LLM Inference",
+  ["Zhibin Wang", "Zetao Hong", "Xue Li", "Zibo Wang", "Shipeng Li", "Qingkai Meng", "Qing Wang", "Chengying Huan", "Rong Gu", "Sheng Zhong", "Chen Tian"], "HPDC 2026", {
+    url: "https://doi.org/10.1145/3806645.3807813", venueTier: "peer_reviewed",
+    summaryLine: "首 token 产生后，利用已生成的进度预测剩余长度，在 D 实例间迁移活跃的生成请求。",
+    problem: { question: "起初均衡的一组 D 可能因少数请求生成很长而出现显存和延迟热点。什么时候值得把一条生成流移给另一台 D？",
+      inputs: "各 D 的当前工作量、已生成长度、剩余输出预测和缓存规模。",
+      output: "需要迁移的活跃 Decode 请求及接收实例。", constraints: "预测有误差，KV 搬运会与生成竞争，目标端仍需有显存。" },
+    method: { keyIdea: "在生成过程中更新负载预测，重新平衡多个 D 的当前与未来工作量。",
+      designPoints: [
+        { title: "随解码更新输出长度预测", challengeAddressed: "请求到达时难以预见长尾输出",
+          mechanism: "使用模型的隐藏状态预测剩余生成长度，随着输出推进更新估计，帮助选择何时迁移哪条生成流。" },
+        { title: "把迁移开销纳入 D 间再平衡", challengeAddressed: "迁移本身占用链路并打断请求推进",
+          mechanism: "调度器暂停选中的请求，通过 NIXL 异步传送 KV。同批的其他请求可继续生成，代理保持客户端的流连接。" },
+      ] },
+    effectsAndLimits: {
+      performanceSummary: "论文八卡实机、到达率 0.20 请求/秒的测点中，达标吞吐从 vLLM 的 0.102 提升至仅重调度的 0.142，加入预测后为 0.157 请求/秒。",
+      experimentalConditions: "两个独立单机配置，4×RTX 4090D 为 1P3D，8×H800 为 2P6D。模型含 DeepSeek-R1-Distill-Qwen-7B、Qwen3-14B。8–256 实例的扩展性结果来自模拟。",
+      limitations: "迁移利用已经生成的输出，解决的是 Decode 长度不均。增量 Prefill 尚未产生本轮首 token，其剩余输入长度已经可知。",
+      engineeringApplicability: "可与移走长 Prefill 对照，检查转移一条 KV 较小的解码流能否同样解除 D₀ 拥塞。",
+    },
+  }, [
+    evidence("star-migrate", "v2 §5，特别是 §5.1、§5.4", "从初始 P→D 分配扩展到生成过程中的 D→D 重调度及传输重叠。", [], "https://arxiv.org/html/2510.13668v2#S5"),
+    evidence("star-hardware", "v2 §6.1–6.3，图 10、13", "小规模和大规模单机实测分别列出，论文另给出多实例离散事件模拟。", ["实机 1P3D、2P6D"], "https://arxiv.org/html/2510.13668v2#S6"),
   ]);

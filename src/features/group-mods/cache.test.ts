@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import actualIndex from "../../../public/group-research/index.json";
 import { useGroupData, useGroupIndex } from "./data";
 import { useModSearchIndex } from "./search";
 import type { GroupIndex } from "./types";
+import GroupMods from "../../pages/GroupMods";
 
 const { webcrypto } = await vi.importActual<{ webcrypto: Crypto }>("node:crypto");
 const index = actualIndex as unknown as GroupIndex;
@@ -37,6 +40,42 @@ describe.each(["/", "/auto-research-report-website/"])("group JSON fetch caching
     const signal = fetcher.mock.calls[0][1].signal as AbortSignal;
     view.unmount();
     expect(signal.aborted).toBe(true);
+  });
+
+  it("publishes reader identity only after the requested bundle has passed verification", async () => {
+    let resolveIndex!: (response: Response) => void;
+    let resolveBundle!: (response: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveIndex = resolve; }));
+    fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveBundle = resolve; }));
+    const requested = snapshot.aliases?.[0] || snapshot.snapshotId;
+    const view = render(createElement(MemoryRouter, { initialEntries: ["/group-mods?snapshot=" + requested] }, createElement(GroupMods)));
+    expect(screen.getByRole("status").textContent).toContain("正在核验");
+    expect(view.container.querySelector("[data-public-reader-version]")).toBeNull();
+    resolveIndex(new Response(JSON.stringify(index), { status: 200 }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(view.container.querySelector("[data-public-reader-version]")).toBeNull();
+    resolveBundle(new Response(bundleText, { status: 200 }));
+    await waitFor(() => expect(view.container.querySelector("[data-public-reader-version]")?.getAttribute("data-public-reader-version")).toBe(requested));
+    const reader = view.container.querySelector("[data-public-reader-version]")!;
+    expect(reader.getAttribute("data-public-reader-kind")).toBe("group");
+    expect(reader.getAttribute("data-public-reader-id")).toBe("/group-mods");
+    expect(screen.queryByText("正在核验并打开组内 MOD 数据…")).toBeNull();
+  });
+
+  it.each(["index-unavailable", "bundle-unavailable", "bundle-corrupt", "snapshot-missing", "snapshot-withdrawn"])("does not publish a reader version for %s", async failure => {
+    const historical = index.snapshots.find(row => row.snapshotId !== snapshot.snapshotId)!;
+    const responseIndex = failure === "snapshot-withdrawn" ? {...index, snapshots: index.snapshots.map(row => row.snapshotId === historical.snapshotId ? {...row, withdrawn: true} : row)} : index;
+    fetcher.mockImplementation(async (url: string) => {
+      if (url === indexUrl) return new Response(JSON.stringify(responseIndex), { status: failure === "index-unavailable" ? 503 : 200 });
+      if (url === bundleUrl) return new Response(failure === "bundle-corrupt" ? bundleText + " " : bundleText, { status: failure === "bundle-unavailable" ? 404 : 200 });
+      throw new Error("Unexpected static URL: " + url);
+    });
+    const requested = failure === "snapshot-missing" ? "f".repeat(64) : failure === "snapshot-withdrawn" ? historical.snapshotId : snapshot.snapshotId;
+    const view = render(createElement(MemoryRouter, { initialEntries: ["/group-mods?snapshot=" + requested] }, createElement(GroupMods)));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("heading", { name: "组内 MOD" })).toBeTruthy();
+    expect(view.container.querySelector("[data-public-reader-version]")).toBeNull();
+    expect(view.container.querySelector("[data-public-reader-kind]")).toBeNull();
   });
 
   it.each([null, index.currentSnapshotId, ...(snapshot.aliases||[])])("revalidates the index and caches the verified immutable bundle (requested=%s)", async requested => {

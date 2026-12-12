@@ -33,19 +33,25 @@ export async function askAssistant(
   history: ChatHistory[],
   signal: AbortSignal,
   onDelta: (text: string) => void,
+  csrfToken?: string,
 ): Promise<{ truncated: boolean }> {
+  if (csrfToken && endpoint !== "/api/chat") throw new Error("提问服务地址无效。");
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/x-ndjson" };
+  if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
   const response = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+    headers,
     body: JSON.stringify({ question, history: recentHistory(history) }),
-    credentials: "omit",
+    credentials: csrfToken ? "same-origin" : "omit",
+    ...(csrfToken ? { redirect: "error", cache: "no-store" } : {}),
     signal,
   });
   if (!response.ok) {
     const error = response.headers.get("content-type")?.includes("application/json")
       ? await response.json().catch(() => null)
       : null;
-    throw new Error(typeof error?.detail === "string" ? error.detail : "提问服务暂不可用，请稍后再试。");
+    const detail = typeof error?.detail === "string" ? error.detail : error?.detail?.message;
+    throw new Error(typeof detail === "string" ? detail : "提问服务暂不可用，请稍后再试。");
   }
   if (!response.body || !response.headers.get("content-type")?.includes("application/x-ndjson")) {
     throw new Error("提问服务返回了非预期响应，请稍后再试。");

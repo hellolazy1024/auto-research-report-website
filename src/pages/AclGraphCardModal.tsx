@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 import {
   ASCEND_APPLICABILITY_BADGES,
+  EVIDENCE_LEVEL_LABELS,
   READ_DEPTH_BADGES,
   VLLM_STATUS_BADGES,
   formatPrStateBadge,
@@ -12,10 +13,13 @@ import {
   type AclGraphModalEntry,
 } from "./aclgraph-analysis";
 import "./aclgraph-analysis.css";
+import type { LifecycleBrief } from "./aclgraph-lifecycle-brief";
 
 export type AclGraphModalNavScope = "problem" | "global";
 export type AclGraphCardModalProps = {
   entry: AclGraphModalEntry;
+  brief?: LifecycleBrief;
+  generalTopic?: boolean;
   problemCardTotal: number;
   globalCardTotal: number;
   globalScopeLabel?: string;
@@ -63,8 +67,8 @@ function FieldGrid({ fields }: { fields: readonly (readonly [string, string])[] 
 }
 
 export default function AclGraphCardModal({
-  entry, problemCardTotal, globalCardTotal, navScope, onNavScopeChange,
-  previous, next, onSelectEntry, onClose, globalScopeLabel = "全专题",
+  entry, brief, problemCardTotal, globalCardTotal, navScope, onNavScopeChange,
+  previous, next, onSelectEntry, onClose, globalScopeLabel = "全专题", generalTopic = false,
 }: AclGraphCardModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -171,8 +175,8 @@ export default function AclGraphCardModal({
               <AclGraphBadge badge={READ_DEPTH_BADGES[card.readDepth]} />
               {arxivUrl && <a className="acl-badge acl-tone-blue" href={arxivUrl} target="_blank" rel="noopener noreferrer">arXiv {card.arxivId}</a>}
             </> : <>
-              {card.state !== "closed" && <AclGraphBadge badge={VLLM_STATUS_BADGES[card.vllmStatus]} />}
-              <AclGraphBadge badge={ASCEND_APPLICABILITY_BADGES[card.ascendApplicability]} />
+              {!generalTopic && card.state !== "closed" && <AclGraphBadge badge={VLLM_STATUS_BADGES[card.vllmStatus]} />}
+              {!generalTopic && <AclGraphBadge badge={ASCEND_APPLICABILITY_BADGES[card.ascendApplicability]} />}
               <span className="acl-badge acl-tone-gray">{card.hardwareDependency}</span>
               <AclGraphBadge badge={formatPrStateBadge(card.state, card.mergedAt)} />
             </>}
@@ -184,6 +188,10 @@ export default function AclGraphCardModal({
       </header>
 
       <div className="acl-modal-body" ref={bodyRef}>
+        {brief && <section className="acl-evidence-brief" aria-label="材料证据摘要">
+          <h3>{brief.label}</h3><p>{brief.claim}</p>
+          <FieldGrid fields={[["作者报告的结果", brief.result], ["测量条件", brief.conditions], ["证据边界", brief.boundary]]} />
+        </section>}
         {card.kind === "paper" ? <>
           <section className="acl-v2-section" aria-labelledby="acl-v2-problem">
             {"question" in card.problem ? <>
@@ -247,6 +255,12 @@ export default function AclGraphCardModal({
                     <code>[{ref.refId}]</code><strong>{ref.section}</strong>
                     {href && <a href={href} target="_blank" rel="noopener noreferrer">核查原文 ↗</a>}
                   </div>
+                  {(problem.assessment || ref.level || ref.sourceRevision || ref.checkedAt || ref.applicability) && <dl className="acl-evidence-version">
+                    {ref.level && <div><dt>主张类别</dt><dd>{EVIDENCE_LEVEL_LABELS[ref.level]}</dd></div>}
+                    <div><dt>证据版本</dt><dd>{ref.sourceRevision ?? "既有来源未固定版本，不能据此判断最新实现"}</dd></div>
+                    <div><dt>核验日期</dt><dd>{ref.checkedAt ?? "既有卡片未登记本轮复核"}</dd></div>
+                    {ref.applicability && <div><dt>适用条件</dt><dd>{ref.applicability}</dd></div>}
+                  </dl>}
                   <blockquote><Prose text={ref.quoteExcerpt} /></blockquote>
                   {ref.metrics.length > 0 && <ul className="acl-evidence-metrics" aria-label="证据指标">
                     {ref.metrics.map((metric, index) => <li key={index}>{metric}</li>)}

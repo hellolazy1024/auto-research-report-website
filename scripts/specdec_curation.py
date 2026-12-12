@@ -1,6 +1,6 @@
 """Maintain the SpecDec candidate intake from the same reviewed daily flow as the website.
 
-Only append secondary-source leads; do not change frozen academic conclusions.
+Only append secondary-source leads; keep the original PR intake baseline.
 """
 from __future__ import annotations
 
@@ -73,9 +73,9 @@ def classify(record, block):
 def sync(index, catalog, flow, archive, incoming=None):
     """Returns a new index; requires current, version-matched immutable reports."""
     topic = next((x for x in index["topics"] if x["id"] == "speculative-decoding"), None)
-    if not topic or not topic.get("survey"):
-        raise ValueError("SpecDec source index and reviewed guide required")
-    baseline = set(topic["survey"].get("candidateBaseline", []))
+    if not topic:
+        raise ValueError("SpecDec source index required")
+    baseline = set(topic.get("candidateBaseline", []))
     baseline_dates = [row["day"] for row in topic["entries"] if row["workId"] in baseline]
     if not baseline_dates:
         raise ValueError("Original reviewed candidate baseline is missing")
@@ -132,7 +132,7 @@ def sync(index, catalog, flow, archive, incoming=None):
     topic["coverage"]["lastDay"] = end
     topic["coverage"]["days"] = (date.fromisoformat(end) - date.fromisoformat(topic["coverage"]["firstDay"])).days + 1
     topic["coverage"]["prs"] = len(current)
-    # Do not edit topic.report, frozen ledger or survey.candidateBaseline here.
+    # Do not edit the original candidateBaseline here.
     return index, added
 
 

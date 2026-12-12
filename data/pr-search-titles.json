@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "workId": "github:vllm-project/vllm-ascend#20427",
+      "title": "[Feature] Restore A5 MRV2 ACL graphs in place across sleep",
+      "url": "https://github.com/vllm-project/vllm-ascend/pull/20427",
+      "headSha": "575000fda83cf9c261aceeeecef589bf33b7cbf7",
+      "observedOn": "2026-12-09",
+      "reportVersions": [
+        "3577813b3ff83b548b215853ae8ed3fa21495ee4c8c7a10ae7b006281029456f"
+      ]
+    },
+    {
+      "workId": "github:vllm-project/vllm-ascend#18604",
+      "title": "[Feature][MoE] Add exact expert offload for V2 eager and decode ACL graphs",
+      "url": "https://github.com/vllm-project/vllm-ascend/pull/18604",
+      "headSha": "f687e5ba2d672a9f10eebc6b516ddcc160060f05",
+      "observedOn": "2026-12-09",
+      "reportVersions": [
+        "d8db06dde8101c5c37ce91b1c26617052fa58a291440fd51816f4cd6130c4822"
+      ]
+    },
+    {
+      "workId": "github:vllm-project/vllm-ascend#21256",
+      "title": "[Feature][KV Pool] Enable prefill KV offload for GLM-5.3-Flash",
+      "url": "https://github.com/vllm-project/vllm-ascend/pull/21256",
+      "headSha": "d5867c0c8d929bc7174b661d7556e60542082258",
+      "observedOn": "2026-12-09",
+      "reportVersions": [
+        "657b48f26fd401e93ce014ba59d8ab26cf53f118cfaedc8c09743be4a103af42"
+      ]
+    },
+    {
+      "workId": "github:vllm-project/vllm#67279",
+      "title": "[Bugfix] Clear cuBLAS workspaces at in-process shutdown to free the graph pool",
+      "url": "https://github.com/vllm-project/vllm/pull/67279",
+      "headSha": "5ce48661190f5af01d734dda28fcd8059b328f74",
+      "observedOn": "2026-12-09",
+      "reportVersions": [
+        "fc56b68ce1c38726d3704a4bafe88bc77cfe8fa7533fcb6ffbdeeb625c2375bb"
+      ]
+    }
+  ]
+}

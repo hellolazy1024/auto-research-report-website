@@ -122,6 +122,20 @@ def test_missing_usage_remains_reserved(budget_context):
     assert [x[0] for x in calls] == ["reserve", "sent"]
 
 
+def test_error_after_response_headers_never_refunds_a_possible_send(budget_context):
+    class Interrupted(httpx.SyncByteStream):
+        def __iter__(self):
+            raise httpx.ConnectError("ambiguous failure after response headers")
+            yield b""  # pragma: no cover
+
+    adapter, calls = transport(
+        lambda req: httpx.Response(200, stream=Interrupted()), budget_context
+    )
+    with pytest.raises(httpx.ConnectError):
+        request(adapter)
+    assert [action for action, _ in calls] == ["reserve", "sent"]
+
+
 def test_cancel_after_reserving_refunds_without_sending(budget_context):
     count = 0
 

@@ -76,9 +76,10 @@ async function assertClosed(page, width, draft) {
   assert.equal(state.focusInert, false);
   if (width < 1024) assert.equal(state.activeTag, 'TEXTAREA');
   else assert.equal(state.activeText, '我的记忆');
-  await button(page, '对比两份报告的主要发现').click();
+  await button(page, '如何把一个研究方向拆成可验证的问题？').click();
+  await page.getByRole('dialog', { name: '替换现有草稿' }).getByRole('button', { name: '替换现有草稿', exact: true }).click();
   await input(page).press('End'); await input(page).pressSequentially('（未发送）');
-  assert.equal(await input(page).inputValue(), '对比两份报告的主要发现（未发送）');
+  assert.equal(await input(page).inputValue(), '如何把一个研究方向拆成可验证的问题？（未发送）');
   if (width >= 1024) {
     await button(page, '折叠侧栏').click();
     assert.equal(await page.locator('.wb-agent-workspace').getAttribute('data-sidebar-collapsed'), 'true');

@@ -260,6 +260,10 @@ def build_agent_skills_router(
             bridge.reject_tool_call, user, call_id, reason=payload.get("reason")
         )
 
+    @router.get("/api/agent/projects/{study_id}/jobs/{job_id}/origin")
+    def report_origin(study_id: str, job_id: str, user=Depends(member)):
+        return {"source": bridge.report_origin(user, study_id, job_id)}
+
     @router.get("/api/agent/sessions/{session_id}/research-cards")
     def research_cards(session_id: str, user=Depends(member)):
         return {

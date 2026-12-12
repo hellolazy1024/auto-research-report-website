@@ -12,6 +12,7 @@ from starlette.responses import JSONResponse
 
 LOG = logging.getLogger(__name__)
 MAX_BODY_BYTES = 16 * 1024
+MAX_CHAT_BODY_BYTES = 64 * 1024
 MAX_BODY_SECONDS = 10
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -149,10 +150,22 @@ class RequestBoundary:
         max_seconds = 5 if local_auth else MAX_BODY_SECONDS
         if notes_batch:
             max_bytes, max_seconds = 1024 * 1024, 30
+        elif scope["method"] == "POST" and canonical_path == "/api/feedback/v1/items":
+            max_bytes, max_seconds = 320 * 1024, 15
+        elif (
+            scope["method"] == "PATCH"
+            and re.fullmatch(r"/api/feedback/v1/items/[^/]+", canonical_path or "")
+        ) or (
+            scope["method"] == "POST"
+            and re.fullmatch(r"/api/feedback/v1/review/items/[^/]+/decisions", canonical_path or "")
+        ):
+            max_bytes, max_seconds = 128 * 1024, 15
         elif notes_items or agent_turn:
             max_bytes, max_seconds = 128 * 1024, 15
         elif agent_memory_patch:
             max_bytes, max_seconds = 64 * 1024, 15
+        elif canonical_path == "/api/chat" and scope["method"] == "POST":
+            max_bytes = MAX_CHAT_BODY_BYTES
 
         async def safe_send(message):
             nonlocal started
@@ -277,7 +290,9 @@ class RequestBoundary:
         if origin_rejected and not notes:
             await reject(403, "origin_rejected", "请从研究工作台发起操作。")
             return
-        if unsafe or notes:
+        local_upload = scope["method"] == "POST" and canonical_path == "/api/agent/local-files"
+        # The authenticated upload route streams to a bounded private file.
+        if (unsafe or notes) and not local_upload:
             lengths = [v for k, v in headers if k == b"content-length"]
             invalid_lengths = lengths and (
                 len(lengths) != 1
