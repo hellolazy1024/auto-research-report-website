@@ -1,5 +1,4 @@
-import Ajv2020 from "ajv/dist/2020.js";
-import schema from "../../server/schemas/ResearchContracts.v1.schema.json";
+import { researchValidator } from "./workbench-research-validator";
 import { AgentHttpClient, agentObject, agentPathId, agentQuery } from "./workbench-agent-api";
 import { AgentApiError } from "./workbench-agent-contracts";
 import type { Conditions, FalsifiableJudgmentCard, JudgmentValidationError, MechanismMatrixEntry, WriteJudgment } from "./workbench-research-contracts";
@@ -13,9 +12,8 @@ export function judgmentFieldErrors(error: unknown): JudgmentFieldError[] {
   return error.details.errors.filter((value): value is JudgmentFieldError => agentObject(value)
     && typeof value.field === "string" && typeof value.code === "string" && typeof value.message === "string");
 }
-const ajv = new Ajv2020({ strict: false, coerceTypes: false });
-const validateCard = ajv.compile<FalsifiableJudgmentCard>({ ...schema, $ref: "#/$defs/FalsifiableJudgmentCard" });
-const validateEntry = ajv.compile<MechanismMatrixEntry>({ ...schema, $ref: "#/$defs/MechanismMatrixEntry" });
+const validateCard = researchValidator<FalsifiableJudgmentCard>("FalsifiableJudgmentCard");
+const validateEntry = researchValidator<MechanismMatrixEntry>("MechanismMatrixEntry");
 function card(value: unknown, project: string): FalsifiableJudgmentCard {
   if (!validateCard(value) || value.projectId !== project) throw new Error("Invalid judgment");
   return value;

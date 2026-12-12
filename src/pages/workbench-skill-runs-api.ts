@@ -1,5 +1,4 @@
-import Ajv2020 from "ajv/dist/2020.js";
-import schema from "../../server/schemas/ResearchContracts.v1.schema.json";
+import { researchValidator as validator } from "./workbench-research-validator";
 import {
   AgentHttpClient, agentAbortable, agentAbortError, agentPathId, parseAgentApiError,
   readAgentAuthErrorBody, resolveAgentAuth, type AgentClientOptions,
@@ -63,8 +62,6 @@ export function skillRunErrorMessage(error: unknown): string {
   return messages[classifySkillRunError(error)];
 }
 
-const ajv = new Ajv2020({ strict: false, coerceTypes: false });
-const validator = <T,>(name: string) => ajv.compile<T>({ ...schema, $ref: `#/$defs/${name}` });
 const validRun = validator<SkillRunView>("SkillRunView"), validArtifact = validator<SkillArtifact>("SkillArtifact");
 const validEvent = validator<SkillSseEnvelope>("SkillSseEnvelope");
 const validCreate = validator<CreateSkillRun>("CreateSkillRun"), validResume = validator<ResumeSkillRun>("ResumeSkillRun");

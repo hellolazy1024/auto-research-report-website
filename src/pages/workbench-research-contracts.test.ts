@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import schema from "../../server/schemas/ResearchContracts.v1.schema.json";
 import fixture from "../../server/tests/fixtures/research_contracts_v1.json";
 import type { SkillSseEnvelope } from "./workbench-research-contracts";
+import { researchValidator } from "./workbench-research-validator";
 
 const ajv = new Ajv2020({ strict: false, allErrors: true, coerceTypes: false, useDefaults: false, removeAdditional: false });
 const validators = new Map(Object.keys(schema.$defs).map(name => [name, ajv.compile({ ...schema, $ref: `#/$defs/${name}` })]));
@@ -25,6 +26,7 @@ describe("single-source research contracts", () => {
     const validate = validators.get(testCase.model)!;
     const before = JSON.stringify(testCase.value);
     expect(Boolean(validate(testCase.value)), JSON.stringify(validate.errors)).toBe(testCase.valid);
+    expect(researchValidator(testCase.model as keyof typeof schema.$defs)(testCase.value)).toBe(testCase.valid);
     expect(JSON.stringify(testCase.value)).toBe(before);
   });
 
