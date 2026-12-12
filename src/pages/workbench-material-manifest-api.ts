@@ -1,12 +1,9 @@
-import Ajv2020 from "ajv/dist/2020.js";
-import schema from "../../server/schemas/ResearchContracts.v1.schema.json";
+import { researchValidator } from "./workbench-research-validator";
 import { AgentHttpClient, agentPathId } from "./workbench-agent-api";
 import { AgentApiError } from "./workbench-agent-contracts";
 import type { CreateMaterialManifest, MaterialManifestView } from "./workbench-research-contracts";
 
-const validate = new Ajv2020({ strict: false, coerceTypes: false }).compile<MaterialManifestView>({
-  ...schema, $ref: "#/$defs/MaterialManifestView",
-});
+const validate = researchValidator<MaterialManifestView>("MaterialManifestView");
 
 export function isManifestBillingPending(error: unknown): boolean {
   return error instanceof AgentApiError && [error.code, error.details?.code, error.details?.reason, error.details?.billingState]

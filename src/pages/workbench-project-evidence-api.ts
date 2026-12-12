@@ -1,5 +1,4 @@
-import Ajv2020 from "ajv/dist/2020.js";
-import schema from "../../server/schemas/ResearchContracts.v1.schema.json";
+import { researchValidator } from "./workbench-research-validator";
 import { AgentHttpClient, agentObject, agentPathId, agentQuery } from "./workbench-agent-api";
 import { AgentApiError } from "./workbench-agent-contracts";
 import type { ProjectEvidenceItem } from "./workbench-research-contracts";
@@ -10,9 +9,7 @@ export type ProjectEvidencePage = { items: ProjectEvidenceItem[]; nextCursor: st
 export type ProjectEvidenceFilters = { cursor?: string; limit?: number; kind?: ProjectEvidenceItem["kind"]; arxivId?: string; prKey?: string };
 
 // Validate responses against PR-1's generated schema, with no second wire model.
-const validate = new Ajv2020({ strict: false, coerceTypes: false }).compile<ProjectEvidenceItem>({
-  ...schema, $ref: "#/$defs/ProjectEvidenceItem",
-});
+const validate = researchValidator<ProjectEvidenceItem>("ProjectEvidenceItem");
 function evidence(value: unknown, projectId: string): ProjectEvidenceItem {
   if (!validate(value) || value.projectId !== projectId) throw new Error("Invalid project evidence");
   return value;
