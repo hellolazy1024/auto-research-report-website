@@ -1,0 +1,261 @@
+[
+  {
+    "id": "output-initialization",
+    "index": 1,
+    "slug": "output-initialization",
+    "shortTitle": "冗余清零",
+    "title": "矩阵乘会写回结果，为什么还要先清零？",
+    "priorityBadge": "输出覆盖",
+    "gap": {
+      "background": "OPset 调优的线性层先分配全零张量，再由 Persistent MatMul 写入结果。如果每个有效元素都被直接赋值，预先写入的零就不会被读到。",
+      "existingLimitations": "OPset 在已核验的 Triton 路径改用 torch.empty。Ascend 的量化 MoE 案例还有填充行，消费者会读到这些位置，因此仍要为填充行写零。",
+      "researchOpportunity": "让同一缓冲区依次经历满批、部分有效和全填充。用非零值预填，在对齐与尾块形状下逐项比对有效输出、填充字节和重复运行结果，再统计清零调用。",
+      "keyTakeaway": "删除初始化前，要证明消费者读取的每个元素在本次调用中都已经写入。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "ascend-24990",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#24990",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 24990,
+        "title": "[Performance][Ops]Reduced inference overhead on Ascend 950 for eligible MX-quantized MoE models by eliminating a separate padding initialization step.",
+        "displayTitle": "只清零本轮图重放的填充行",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/24990",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "vLLM Ascend 的原生实现，具体设备和数据类型见实验条件。",
+        "hardwareDependency": "Ascend 950",
+        "summaryLine": "有效行会被计算覆盖，填充行仍需清零。每次图重放都要根据当前分组确定边界。",
+        "problem": "宿主在融合内核运行前把整个缩放输出清零。同一块缓冲区复用时，上一次的有效行可能在下一次成为填充行。",
+        "optimization": "在融合内核写完输出后读取当前 groupList，只对填充行补零。对不连续或有偏移的输出视图使用临时缓冲和拷贝。",
+        "effectsAndLimits": {
+          "resultSummary": "原始解码轨迹中，每次图重放每卡调用 44 次 Fill。改动把独立的填充步骤纳入已有内核。",
+          "experimentalConditions": "MiniMax M3.1 Flash，8 张 Ascend 950DT。PR 另列了早期 W4A4 原型的历史 A/B 数据。",
+          "limitations": "原型的吞吐提升不能归给最终修订版。复用缓冲区时应覆盖有效行转填充行、全填充和尾块。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ascend-24990",
+            "section": "What this PR does 与 Historical A/B",
+            "quoteExcerpt": "作者区分了原型对照和当前修订。前者用于解释开销来源，后者明确了填充范围与视图处理。",
+            "metrics": [
+              "原始轨迹每卡每次重放 44 次 Fill"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/24990"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "linear-swiglu",
+    "index": 2,
+    "slug": "linear-swiglu",
+    "shortTitle": "融合边界",
+    "title": "Linear 和 SwiGLU 合在一起，哪次读写消失了？",
+    "priorityBadge": "中间张量",
+    "gap": {
+      "background": "门控投影和上投影先产生两组特征。分开执行时，矩阵乘把它们写入设备内存，激活内核随后又把两组特征读回来。",
+      "existingLimitations": "组内 OPset 把配对的 gate 与 up 留在片上，算完门控乘积再写回。社区的 MXFP8 实现融合的是激活和后续量化，遇到张量并行补齐时还需要调整顺序。",
+      "researchOpportunity": "固定权重、输入与输出精度，对比独立激活和融合实现。分别记录内核启动次数、实际内存流量和误差，并检查下投影后的输出。",
+      "keyTakeaway": "先找出相邻算子之间可以省掉的中间结果，再检查数值精度、布局与片上容量。"
+    },
+    "papers": [
+      {
+        "id": "glu-variants",
+        "kind": "paper",
+        "paperId": "arxiv:2002.05202",
+        "arxivId": "2002.05202v1",
+        "title": "GLU Variants Improve Transformer",
+        "url": "https://arxiv.org/pdf/2002.05202v1",
+        "authors": [
+          "Noam Shazeer"
+        ],
+        "venueOrYear": "2020",
+        "venueName": "",
+        "venueTier": "preprint",
+        "publicationStatus": "preprint",
+        "readDepth": "sections",
+        "summaryLine": "SwiGLU 在两路线性投影之间引入逐元素门控。两路同一位置的结果就绪后，即可计算该位置的输出。",
+        "problem": {
+          "scenario": "Transformer 前馈层通常先投影到中间维度，再通过激活函数和下投影返回原宽度。",
+          "existingGap": "引入门控后，投影矩阵的数量和中间宽度会影响比较的公平性。",
+          "impact": "理解两路投影在何处汇合，有助于判断哪些中间值能够留在片上。"
+        },
+        "method": {
+          "keyIdea": "对 gate 分支应用 Swish，逐元素乘以 up 分支，再送入下投影。",
+          "designPoints": [
+            {
+              "title": "逐元素配对",
+              "challengeAddressed": "如何用两路投影控制每个特征的输出",
+              "mechanism": "取相同位置的 gate 与 up，计算 gate × sigmoid(gate) × up。下投影消费乘积。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "文中表 1 的训练任务上，SwiGLU 和 GEGLU 得到了较低的验证集对数困惑度。",
+          "experimentalConditions": "作者用文本片段填充任务比较多种前馈层，在门控版本中调整中间宽度以对齐计算量和参数量。",
+          "limitations": "论文评估模型质量。内核耗时、访存量和昇腾上的服务收益需单独测量。",
+          "engineeringApplicability": "用于核对数值参考实现及 gate 与 up 的布局。融合时应检查激活定义、精度和输出顺序。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "glu-definition",
+            "section": "第 2 节及表 1",
+            "quoteExcerpt": "原文给出无偏置 SwiGLU 前馈层的两路投影、乘法和下投影，并比较了门控变体。",
+            "metrics": [],
+            "sourceUrl": "https://arxiv.org/pdf/2002.05202v1#page=2"
+          }
+        ]
+      },
+      {
+        "id": "tvm-fusion",
+        "kind": "paper",
+        "paperId": "osdi18:tvm",
+        "title": "TVM: An Automated End-to-End Optimizing Compiler for Deep Learning",
+        "url": "https://www.usenix.org/conference/osdi18/presentation/chen",
+        "authors": [
+          "Tianqi Chen",
+          "Thierry Moreau",
+          "Ziheng Jiang",
+          "Lianmin Zheng",
+          "Eddie Yan",
+          "Haichen Shen",
+          "Meghan Cowan",
+          "Leyuan Wang",
+          "Yuwei Hu",
+          "Luis Ceze",
+          "Carlos Guestrin",
+          "Arvind Krishnamurthy"
+        ],
+        "venueOrYear": "OSDI 2018",
+        "venueName": "OSDI",
+        "venueTier": "ccf_a",
+        "publicationStatus": "accepted",
+        "readDepth": "sections",
+        "summaryLine": "TVM 根据算子间的数据依赖选择融合边界，展示了减少中间结果读写的收益随负载变化的现象。",
+        "problem": {
+          "scenario": "计算图描述了张量之间的依赖，设备上的内核还要决定分块、调度和存储位置。",
+          "existingGap": "若相邻算子分别启动，中间张量可能在设备内存中写出后立即被读回。",
+          "impact": "同一个模型在不同设备和形状上需要匹配不同的内核实现。"
+        },
+        "method": {
+          "keyIdea": "先按计算图依赖判断能融合的操作，再根据硬件选择低层实现。",
+          "designPoints": [
+            {
+              "title": "把逐元素运算放在生产者的输出端",
+              "challengeAddressed": "如何避免传递整块中间结果",
+              "mechanism": "区分逐元素映射、归约、可在输出端融合的复杂操作和不透明操作，按依赖关系组合兼容的计算。"
+            }
+          ]
+        },
+        "effectsAndLimits": {
+          "performanceSummary": "图 4 展示不同算子组合开启融合前后的相对性能，收益随工作负载而变化。",
+          "experimentalConditions": "NVIDIA Titan X 上的卷积组合和循环神经网络单元等工作负载。",
+          "limitations": "图 4 与 OPset 的模型、设备、实现均不同，数值不能直接用来预测 Linear–SwiGLU 的加速比。",
+          "engineeringApplicability": "可用来区分两个判断。先检查依赖是否允许融合，再实测分块、寄存器和片上容量是否允许高效执行。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "tvm-graph",
+            "section": "Operator Fusion 与图 4",
+            "quoteExcerpt": "作者在计算图层面给出融合规则，并在多组输入形状上对照开启与关闭融合时的表现。",
+            "metrics": [],
+            "sourceUrl": "https://www.usenix.org/system/files/osdi18-chen.pdf#page=5"
+          }
+        ]
+      }
+    ],
+    "prs": [
+      {
+        "id": "ascend-24799",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm-ascend#24799",
+        "repository": "vllm-project/vllm-ascend",
+        "number": 24799,
+        "title": "[Performance][MoE] Reduce MXFP8 SwiGLU kernel launches on Ascend A5",
+        "displayTitle": "把 SwiGLU 激活和动态 MX 量化合并",
+        "url": "https://github.com/vllm-project/vllm-ascend/pull/24799",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "ascend_native",
+        "ascendEvidence": "vLLM Ascend 的原生实现，具体设备和数据类型见实验条件。",
+        "hardwareDependency": "Ascend 950DT · MXFP8",
+        "summaryLine": "两次矩阵乘之间还要完成激活与量化。若张量并行需要补齐，量化必须等到补齐之后。",
+        "problem": "MiniMax M3.1 的共享专家和前三层稠密前馈网络逐步运行激活与量化，会产生多次小内核启动。",
+        "optimization": "支持 MXFP8 且形状满足条件时调用 SwigluMxQuant。需要 TP 填充时保留 BF16 激活，先由下投影路径补齐再量化。",
+        "effectsAndLimits": {
+          "resultSummary": "共享专家的 8 × 6144 激活形状下，两次矩阵乘之间的内核耗时之和的中位数从 31.425 µs 降至 5.276 µs。",
+          "experimentalConditions": "MiniMax M3.1 Flash，8 张 Ascend 950DT，虚拟权重，Eager 模式，按激活形状匹配样本。",
+          "limitations": "该计时只覆盖两个矩阵乘之间的区间。单卡合成输入有数值偏差，真实权重的整模精度与服务吞吐需独立验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "ascend-24799",
+            "section": "Same-environment 8-card profile 与 Single-card operator accuracy",
+            "quoteExcerpt": "对照按形状汇总局部内核时间，保留补齐要求和下投影结果的误差检查。",
+            "metrics": [
+              "8 × 6144 共享专家局部耗时 31.425 → 5.276 µs"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm-ascend/pull/24799"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shape-dispatch",
+    "index": 3,
+    "slug": "shape-dispatch",
+    "shortTitle": "形状与回退",
+    "title": "同一个线性层，为什么换一批 token 就要换内核？",
+    "priorityBadge": "执行路径",
+    "gap": {
+      "background": "一次调用处理的 token 行数 M 随调度变化。小批解码与长文本预填充可能使用同一份权重，矩阵大小和分块条件却相差很大。",
+      "existingLimitations": "当前 OPset 的未量化融合路径只覆盖 M ≤ 128 的已验证图结构。更大形状曾出现片上缓冲溢出或结果错误。vLLM 在另一组 GPU 上还要检查 K 维对齐和输出规模。",
+      "researchOpportunity": "按真实轨迹统计 M、N、K 和各实现的命中率。在边界两侧做配对测试，保留冷启动、稳态、回退和错误样本，再判断新路径能否改善每个输出 token 的耗时。",
+      "keyTakeaway": "一次微基准的最优选择需要经过正确性、形状覆盖率和端到端性能三项验证。"
+    },
+    "papers": [],
+    "prs": [
+      {
+        "id": "vllm-69949",
+        "kind": "pr",
+        "prId": "github:vllm-project/vllm#69949",
+        "repository": "vllm-project/vllm",
+        "number": 69949,
+        "title": "[Perf] Run small-M block-FP8 GEMMs on FlashInfer's TRT-LLM kernel on SM100 and SM103",
+        "displayTitle": "按矩阵形状选择小 M 的块 FP8 内核",
+        "url": "https://github.com/vllm-project/vllm/pull/69949",
+        "state": "merged",
+        "vllmStatus": "merged_recent",
+        "ascendApplicability": "cuda_specific_needs_port",
+        "ascendEvidence": "涉及 FlashInfer 与 CUTLASS，迁移至昇腾需重新测量选择阈值。",
+        "hardwareDependency": "SM100 / SM103 · BF16 输出",
+        "summaryLine": "小矩阵能否切换到更快的实现，还受 K 维对齐、输出规模和具体慢速区间影响。",
+        "problem": "部分块 FP8 线性层在小 M 的 Decode 阶段难以用满带宽，直接切换所有形状还会遇到不支持的内核配置。",
+        "optimization": "在支持的设备上逐次判断 M × N ≤ 2¹⁸、K 是 256 的倍数，并排除 K ≥ 7168 且 6144 ≤ N ≤ 8192 的较慢区间。通过时走 FlashInfer TRT-LLM，否则保留 CUTLASS。",
+        "effectsAndLimits": {
+          "resultSummary": "作者报告部分小 M 形状可加速，并在重放不同尺寸的 CUDA 图时沿用各自的分派结果。",
+          "experimentalConditions": "Blackwell SM100 或 SM103，FlashInfer 可用，块 FP8 输入和 BF16 输出。",
+          "limitations": "分派规则针对这组硬件与实现。昇腾上的片上存储、精度和编译条件需要独立验证。"
+        },
+        "evidenceRefs": [
+          {
+            "refId": "vllm-69949",
+            "section": "Overview 与 Changes after review",
+            "quoteExcerpt": "方案将选择逻辑放在每次调用中，以矩阵形状和具体设备能力共同约束路径。",
+            "metrics": [
+              "M × N ≤ 2¹⁸",
+              "K 按 256 对齐"
+            ],
+            "sourceUrl": "https://github.com/vllm-project/vllm/pull/69949"
+          }
+        ]
+      }
+    ]
+  }
+]

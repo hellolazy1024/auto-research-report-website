@@ -11,6 +11,7 @@ import { DISTRIBUTED_PARALLEL_PROBLEMS } from "./distributed-parallel";
 import { INFERENCE_DIAGNOSIS_PROBLEMS } from "./inference-diagnosis";
 import { rsiPath, rsiProblemGroups, rsiRepositoryCounts, rsiStats } from "./rsi-analysis";
 import sloMaterial from "../../topics/slo-inference-execution/problems.json";
+import operatorMaterial from "../../topics/operator-optimization/problems.json";
 
 export function getTopicDirectoryStats() {
   const specCards = Object.values(specDecEvidence);
@@ -19,6 +20,7 @@ export function getTopicDirectoryStats() {
     specDec: { problems: specDecProblems.length, papers: specCards.filter(card => card.kind === "paper").length, prs: specCards.filter(card => card.kind === "pr").length },
     pipeline: { title: PIPELINE_TITLE, description: PIPELINE_DESCRIPTION, path: PIPELINE_PATH, sections: pipelineSections, stats: pipelineStats },
     slo: getAclGraphAnalysisStats(loadProblems([sloMaterial])),
+    operator: getAclGraphAnalysisStats(loadProblems([operatorMaterial])),
     kvQuantization: getAclGraphAnalysisStats(kvQuantizationProblems),
     kvEviction: { title: KV_EVICTION_TITLE, description: KV_EVICTION_DESCRIPTION, path: KV_EVICTION_PATH, stats: getAclGraphAnalysisStats(KV_EVICTION_PROBLEMS), repositories: getAclGraphRepositoryCounts(KV_EVICTION_PROBLEMS) },
     pd: getAclGraphAnalysisStats(pdProblems),

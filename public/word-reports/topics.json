@@ -5854,6 +5854,23 @@
         "byRepository": {}
       },
       "entries": []
+    },
+    {
+      "id": "operator-optimization",
+      "title": "算子优化",
+      "description": "沿着一次前馈计算，观察 OPset 如何省去矩阵清零、融合 Linear 与 SwiGLU，以及输入形状如何决定内核选择。",
+      "labels": {},
+      "coverage": {
+        "firstDay": "2026-12-12",
+        "lastDay": "2026-12-12",
+        "days": 0,
+        "prs": 0
+      },
+      "counts": {
+        "total": 0,
+        "byRepository": {}
+      },
+      "entries": []
     }
   ]
 }

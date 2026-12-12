@@ -8,6 +8,7 @@ const dedicatedCards = new Set([
   "aclgraph", "speculative-decoding", "distributed-inference-control-plane",
   "inference-diagnosis", "slo-inference-execution", "kv-quantization",
   "distributed-parallel-optimization", "pd-disaggregation", "rsi", "sparse-kv", "kv-eviction",
+  "operator-optimization",
 ]);
 
 export function projectTopicDirectoryIndex(index: TopicIndex): DirectoryIndex {
