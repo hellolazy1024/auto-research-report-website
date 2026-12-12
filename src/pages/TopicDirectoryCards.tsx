@@ -11,6 +11,13 @@ const sections = [{ label: "导引", search: "" }, { label: "专题剖析", sear
 type Counts = { upstreamPrs: number; ascendPrs: number };
 const repositories = (stats: Counts) => ({ vllm: stats.upstreamPrs, "vllm-ascend": stats.ascendPrs });
 
+export function OperatorOptimizationCard({ topic }: { topic: CardTopic }) {
+  const stats = data.operator;
+  return <TopicDirectoryCard title={topic.title} description={topic.description} path={`/topics/${topic.id}`}
+    summary={`${stats.problems} 个问题 · ${stats.prs} 条工程 PR`} detail={`${stats.papers} 篇论文 · 组内 OPset 实测对照`}
+    repositories={repositories(stats)} sections={sections} />;
+}
+
 export function PipelineReorderingTopicCard() {
   const { title, description, path, sections, stats } = data.pipeline;
   return <TopicDirectoryCard title={title} description={description} path={path}

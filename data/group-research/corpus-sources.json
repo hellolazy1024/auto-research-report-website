@@ -29,6 +29,7 @@
       "src/pages/aclgraph-data/problems-5-6.json",
       "src/pages/pipeline-reordering-data.json",
       "src/pages/inference-diagnosis-data/problems.json",
+      "topics/operator-optimization/problems.json",
       "topics/slo-inference-execution/problems.json",
       "src/pages/distributed-parallel-data/problems.json"
     ],
@@ -109,6 +110,16 @@
         "PR problem/optimization/effectsAndLimits/evidenceRefs"
       ],
       "boundary": "Only explicit PR card identities are admitted; prototype research opportunities remain labeled as unverified proposals. Papers and incidental PR links never become new identities."
+    },
+    {
+      "id": "operator-optimization-cards",
+      "path": "topics/operator-optimization/problems.json",
+      "adapter": "aclgraph_analysis",
+      "topicId": "operator-optimization",
+      "include": [
+        "problems[*].prs"
+      ],
+      "boundary": "Explicit community PR cards only. The two OPset experiments are separate benchmark sources."
     },
     {
       "id": "slo-execution-cards",

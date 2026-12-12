@@ -60,6 +60,8 @@ export function GroupModContent({bundle,index}:{bundle:Bundle;index:GroupIndex})
   {invalidObject?<Empty>未找到所指定的 MOD、视图、关系或问题。请核对链接；这里不会改为显示另一条记录。</Empty>:mod?<div>
    <Link className="gm-back" to={directoryHref}>返回 MOD 目录与筛选</Link>
    <div className="gm-card-top"><Badge>{kindLabels[mod.kind]}</Badge><Badge tone={mod.lifecycle==="implemented_restricted"?"warn":""}>{mod.lifecycle==="implemented_restricted"?"已实现，条件受限":"已实现并登记"}</Badge></div>
+   {mod.componentId === "vllm-hust-opset" && !requestedSnapshot &&
+    <Link className="gm-back" to="/topics/operator-optimization">算子优化专题 · 查看清零消除与融合实验</Link>}
    {mod.componentId === "pyramidkv-ascend-migration" && <section className="gm-mod-questions">
     <h2>MMLU-Pro · 短输入未触发 PyramidKV 压缩</h2>
     <p>Qwen3.5-35B-A3B BF16、910B2、TP2。12,032 条提示长度为 898–2,910 token，低于该配置超过 4,096 token 的准入条件。固定 70 题上，关闭与开启压缩分别答对 56 题和 55 题，两组压缩提交均为 0。</p>
