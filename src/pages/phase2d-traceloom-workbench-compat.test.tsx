@@ -33,7 +33,14 @@ const latestVersion = catalog.days[latestDay].versions.find(row => row.sha256 ==
 const dailyReport = JSON.parse(publicText(`word-reports/${latestVersion.path}`)) as Report;
 const groupIndex = JSON.parse(publicText("group-research/index.json")) as GroupIndex;
 const figures = ["online-diagnosis.svg", "timing-boundaries.svg", "workload-baseline.svg", "workload-optimization.svg"];
-const topicIds = ["inference-diagnosis", "aclgraph", "speculative-decoding", "distributed-inference-control-plane"];
+const topicHeadings = {
+  "inference-diagnosis": "推理优化定位",
+  aclgraph: "ACL Graph",
+  "speculative-decoding": "Speculative Decoding",
+  "distributed-inference-control-plane": "分布式推理控制面",
+  "operator-optimization": "算子优化",
+};
+const topicIds = Object.keys(topicHeadings);
 const diagnosis = "/topics/inference-diagnosis";
 const research = "/research?project=p1&session=s1&job=j1";
 const stamp = "2026-12-02T00:00:00Z";
@@ -245,7 +252,7 @@ afterEach(async () => {
 });
 
 describe("Phase 2D repo-local TraceLoom parity", () => {
-  it("keeps all four published topics and valid nonempty SVG figures", () => {
+  it("keeps the published topics and valid nonempty SVG figures", () => {
     expect(topics.topics.map(row => row.id)).toEqual(expect.arrayContaining(topicIds));
     for (const name of figures) {
       const svg = publicText(`topic-assets/inference-diagnosis/${name}`);
@@ -270,18 +277,19 @@ describe("Phase 2D repo-local TraceLoom parity", () => {
 });
 
 describe("Phase 2D real DocxPreview public deep links", () => {
-  it("opens the topic directory and all four topic destinations", async () => {
+  it("opens the topic directory and waits for each destination to render", async () => {
     const app = mount("/topics");
     await screen.findByRole("heading", { name: "推理优化定位" }, { timeout: 5000 });
     for (const id of topicIds) {
       expect(document.querySelector(`.topic-directory a[href='/topics/${id}']`)).toBeTruthy();
     }
-    for (const id of topicIds.filter(id => id !== "inference-diagnosis")) {
+    for (const [id, title] of Object.entries(topicHeadings)) {
       await app.go(`/topics/${id}`);
-      await waitFor(() => expect(document.querySelector(".topic-page h1")?.textContent).toBeTruthy());
+      // Suspense can keep the previous page's heading mounted while the detail bundle loads.
+      await waitFor(() => expect(document.querySelector(".topic-page h1")?.textContent?.trim()).toBe(title), { timeout: 5000 });
       expect(document.body.textContent).not.toMatch(/没有找到该专题|格式不受支持/);
     }
-  });
+  }, 15000);
   it("renders guide, optimization demo, explorer and all four figures across guide and analysis", async () => {
     mount(diagnosis);
     await screen.findByRole("heading", { name: "推理优化定位", level: 1 });
